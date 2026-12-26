@@ -217,7 +217,9 @@ dependencies = [
 name = "alien-backend"
 version = "0.1.0"
 dependencies = [
+ "alien-core",
  "thiserror 2.0.24",
+ "windows-registry 0.101.0",
 ]
 
 [[package]]
@@ -231,6 +233,8 @@ dependencies = [
 name = "alien-gpui"
 version = "0.1.0"
 dependencies = [
+ "alien-backend",
+ "alien-core",
  "gpui-kit",
  "gpui_platform_windows",
 ]

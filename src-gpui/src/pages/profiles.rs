@@ -19,7 +19,7 @@ impl Render for Page {
         empty_state(
             IconName::Users,
             "Profiles is not built yet",
-            "The hardware backend is not connected. Nothing is read or written.",
+            "No hardware is read or written.",
             cx,
         )
     }

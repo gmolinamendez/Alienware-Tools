@@ -19,7 +19,7 @@ impl Render for Page {
         empty_state(
             IconName::Fan,
             "Fans is not built yet",
-            "The hardware backend is not connected. Nothing is read or written.",
+            "No hardware is read or written.",
             cx,
         )
     }

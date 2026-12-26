@@ -27,6 +27,7 @@ const APP_NAME: &str = "Alienware Tools";
 const KEY_CONTEXT: &str = "Shell";
 
 pub fn open(cx: &mut App) {
+    crate::backend::init(cx);
     cx.bind_keys([
         KeyBinding::new("ctrl-1", ShowOverview, Some(KEY_CONTEXT)),
         KeyBinding::new("ctrl-2", ShowFans, Some(KEY_CONTEXT)),
@@ -91,7 +92,7 @@ impl Render for Shell {
             .h(STATUS_BAR_HEIGHT)
             .text_size(TYPE_LABEL)
             .text_color(cx.theme().muted_foreground)
-            .left("Backend not connected")
+            .left("Mock backend: no hardware is read")
             .right(status_pill(ControlState::ReadOnly, cx));
 
         div()

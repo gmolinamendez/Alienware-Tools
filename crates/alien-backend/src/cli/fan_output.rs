@@ -1,0 +1,218 @@
+//! Parsers for what `alienfan-cli` prints.
+
+use std::iter::Peekable;
+use std::str::Lines;
+
+use alien_core::{
+    Capabilities, Celsius, FanReading, FanRole, PowerMode, Rpm, TccReading, TemperatureReading,
+    ThermalSnapshot,
+};
+
+use crate::BackendError;
+
+const SUPPORTED: &str = "Supported hardware (";
+
+/// Reads the probe line. Everything after it (the usage text) is ignored.
+pub(super) fn parse_probe(text: &str) -> Result<Capabilities, BackendError> {
+    for line in text.lines() {
+        if line.ends_with("Hardware not compatible.") {
+            return Err(BackendError::NoFanDevice);
+        }
+        if line.starts_with(SUPPORTED) {
+            return parse_banner(line).ok_or(unexpected("probe line"));
+        }
+    }
+    Err(unexpected("no probe line"))
+}
+
+fn parse_banner(line: &str) -> Option<Capabilities> {
+    let (_, detected) = line.split_once(") detected, ")?;
+    let mut parts = detected.strip_suffix('.')?.split(", ");
+    let mut count = |unit: &str| parts.next()?.strip_suffix(unit)?.parse().ok();
+    let fan_count = count(" fans")?;
+    let sensor_count = count(" sensors")?;
+    let power_state_count = count(" power states")?;
+    let features: Vec<&str> = parts.collect();
+    Some(Capabilities {
+        fan_count,
+        sensor_count,
+        power_state_count,
+        g_mode: features.contains(&"G-Mode"),
+        tcc: features.contains(&"TCC"),
+        xmp: features.contains(&"XMP"),
+        lights: features.contains(&"Lights"),
+    })
+}
+
+/// Reads the answer to the snapshot commands. The counts come from the banner
+/// of this same run, and the order of the lines is the order of the commands:
+/// cooked and raw boost lines can only be told apart that way.
+pub(super) fn parse_snapshot(text: &str) -> Result<ThermalSnapshot, BackendError> {
+    let capabilities = parse_probe(text)?;
+    let mut lines = text.lines().peekable();
+    lines
+        .by_ref()
+        .find(|line| line.starts_with(SUPPORTED))
+        .ok_or(unexpected("no probe line"))?;
+
+    let fans = parse_fans(&mut lines, capabilities.fan_count)?;
+    let temperatures = parse_temperatures(&mut lines, capabilities.sensor_count)?;
+    let power_mode = parse_power_mode(next(&mut lines)?)?;
+    let g_mode = parse_g_mode(next(&mut lines)?)?;
+    let tcc = if capabilities.tcc {
+        parse_tcc(next(&mut lines)?)?
+    } else {
+        None
+    };
+    let xmp_profile = if capabilities.xmp {
+        parse_xmp(next(&mut lines)?)?
+    } else {
+        None
+    };
+
+    Ok(ThermalSnapshot {
+        fans,
+        temperatures,
+        // With a failed power read the tool reports G-mode as on.
+        g_mode: g_mode.filter(|_| capabilities.g_mode && power_mode.is_some()),
+        power_mode,
+        tcc,
+        xmp_profile,
+    })
+}
+
+type Cursor<'a> = Peekable<Lines<'a>>;
+
+struct FanLine {
+    role: FanRole,
+    index: usize,
+    /// `None` when the tool printed a negative number, meaning a failed read.
+    value: Option<u32>,
+}
+
+fn next<'a>(lines: &mut Cursor<'a>) -> Result<&'a str, BackendError> {
+    lines.next().ok_or(unexpected("output ended early"))
+}
+
+fn parse_fans(lines: &mut Cursor, count: usize) -> Result<Vec<FanReading>, BackendError> {
+    let rpm = fan_block(lines, "RPM", count)?;
+    let max_rpm = fan_block(lines, "Max. RPM", count)?;
+    let boost = fan_block(lines, "boost", count)?;
+    let raw_boost = fan_block(lines, "boost", count)?;
+
+    let readings = rpm.iter().zip(max_rpm).zip(boost.iter().zip(raw_boost));
+    Ok(readings
+        .map(|((rpm, max_rpm), (boost, raw_boost))| FanReading {
+            index: rpm.index,
+            role: rpm.role,
+            rpm: rpm.value.map(Rpm::new),
+            max_rpm: max_rpm.value.map(Rpm::new),
+            // A failed raw read makes the scaled value meaningless too.
+            boost: raw_boost.value.and(boost.value),
+            raw_boost: raw_boost.value,
+        })
+        .collect())
+}
+
+/// One line per fan, in index order.
+fn fan_block(lines: &mut Cursor, kind: &str, count: usize) -> Result<Vec<FanLine>, BackendError> {
+    let mut block = Vec::new();
+    for index in 0..count {
+        let fan = parse_fan_line(next(lines)?, kind)
+            .filter(|fan| fan.index == index)
+            .ok_or(unexpected("fan line"))?;
+        block.push(fan);
+    }
+    Ok(block)
+}
+
+fn parse_fan_line(line: &str, kind: &str) -> Option<FanLine> {
+    let rest = line.strip_prefix("Fan")?;
+    let (role, rest) = if let Some(rest) = rest.strip_prefix(" CPU ") {
+        (FanRole::Cpu, rest)
+    } else if let Some(rest) = rest.strip_prefix(" GPU ") {
+        (FanRole::Gpu, rest)
+    } else {
+        (FanRole::Other, rest.strip_prefix(' ')?)
+    };
+    let (index, rest) = rest.split_once(' ')?;
+    let value: i64 = rest.strip_prefix(kind)?.strip_prefix(": ")?.parse().ok()?;
+    Some(FanLine {
+        role,
+        index: index.parse().ok()?,
+        value: u32::try_from(value).ok(),
+    })
+}
+
+fn parse_temperatures(
+    lines: &mut Cursor,
+    count: usize,
+) -> Result<Vec<TemperatureReading>, BackendError> {
+    let mut temperatures = Vec::new();
+    for _ in 0..count {
+        let (name, degrees) = next(lines)?
+            .rsplit_once(": ")
+            .ok_or(unexpected("temperature line"))?;
+        let degrees: i16 = degrees
+            .parse()
+            .map_err(|_| unexpected("temperature value"))?;
+        temperatures.push(TemperatureReading {
+            name: name.to_owned(),
+            // -1 is how the tool reports a failed read.
+            temperature: (degrees != -1)
+                .then(|| Celsius::new(f32::from(degrees)).ok())
+                .flatten(),
+        });
+    }
+    Ok(temperatures)
+}
+
+fn parse_power_mode(line: &str) -> Result<Option<PowerMode>, BackendError> {
+    if line == "Power mode error." {
+        return Ok(None);
+    }
+    let mode = line
+        .strip_prefix("Power mode: ")
+        .and_then(|rest| rest.strip_suffix(')')?.rsplit_once(" ("))
+        .and_then(|(name, raw)| {
+            Some(PowerMode {
+                name: name.to_owned(),
+                raw: u8::from_str_radix(raw, 16).ok()?,
+            })
+        });
+    mode.map(Some).ok_or(unexpected("power mode line"))
+}
+
+fn parse_g_mode(line: &str) -> Result<Option<bool>, BackendError> {
+    match line {
+        "G-mode is On" => Ok(Some(true)),
+        "G-mode is Off" => Ok(Some(false)),
+        _ => Err(unexpected("G-mode line")),
+    }
+}
+
+fn parse_tcc(line: &str) -> Result<Option<TccReading>, BackendError> {
+    let (current, max) = line
+        .strip_prefix("Current TCC is ")
+        .and_then(|rest| rest.strip_suffix(')')?.split_once(" (max "))
+        .ok_or(unexpected("TCC line"))?;
+    // A failed read prints a value above the maximum, or a maximum of 255.
+    Ok(current
+        .parse()
+        .ok()
+        .zip(max.parse().ok())
+        .filter(|&(current, max): &(u8, u8)| current <= max && max < u8::MAX)
+        .map(|(current, max)| TccReading { current, max }))
+}
+
+fn parse_xmp(line: &str) -> Result<Option<u8>, BackendError> {
+    let value: i64 = line
+        .strip_prefix("Current XMP profile is ")
+        .and_then(|value| value.parse().ok())
+        .ok_or(unexpected("XMP line"))?;
+    Ok(u8::try_from(value).ok())
+}
+
+fn unexpected(what: &'static str) -> BackendError {
+    BackendError::UnexpectedOutput(what)
+}

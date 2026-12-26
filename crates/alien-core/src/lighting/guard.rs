@@ -8,14 +8,6 @@ use crate::LightingInventory;
 #[cfg(test)]
 mod tests;
 
-/// The lights a write is meant for.
-#[derive(Debug, Clone, Copy)]
-pub enum LightSelection<'a> {
-    /// The members of one zone. A zone holding a power button takes a 2-action chain.
-    Zone(&'a [LightAddress]),
-    Lights(&'a [LightAddress]),
-}
-
 /// The user's confirmation of the named power-button lights. Build it only from
 /// that action's own confirmation dialog. It is used up by one write.
 #[derive(Debug)]
@@ -27,41 +19,50 @@ impl PowerButtonConfirmation {
     }
 }
 
-/// A light write that has passed the guard. Its targets are single lights, never
-/// a zone, so that a writer cannot reach a skipped light through its zone.
+/// A light write that has passed the guard. It lists single lights, never a
+/// zone, so that a writer cannot reach a skipped light through its zone. Zone
+/// writes pass the zone's members.
 #[derive(Debug, PartialEq, Eq)]
 pub struct LightWrite {
     chain: EffectChain,
     targets: Vec<LightAddress>,
+    power_buttons: Vec<LightAddress>,
     skipped_power_buttons: Vec<LightAddress>,
 }
 
 impl LightWrite {
-    /// For every path without its own confirmation: skips all power-button lights.
+    /// For every path without its own confirmation: skips all power-button
+    /// lights and writes the rest.
     pub fn automatic(
         inventory: &LightingInventory,
-        selection: LightSelection<'_>,
+        lights: &[LightAddress],
         chain: EffectChain,
     ) -> Result<Self, LightingError> {
-        Self::guarded(inventory, selection, chain, &[])
+        Self::guarded(inventory, lights, chain, &[])
     }
 
     /// Includes the selected power-button lights that the confirmation names.
     pub fn confirmed(
         inventory: &LightingInventory,
-        selection: LightSelection<'_>,
+        lights: &[LightAddress],
         chain: EffectChain,
         confirmation: PowerButtonConfirmation,
     ) -> Result<Self, LightingError> {
-        Self::guarded(inventory, selection, chain, &confirmation.0)
+        Self::guarded(inventory, lights, chain, &confirmation.0)
     }
 
     pub fn chain(&self) -> &EffectChain {
         &self.chain
     }
 
+    /// The ordinary lights to write.
     pub fn targets(&self) -> &[LightAddress] {
         &self.targets
+    }
+
+    /// The confirmed power-button lights. Writing these is persistent.
+    pub fn power_buttons(&self) -> &[LightAddress] {
+        &self.power_buttons
     }
 
     pub fn skipped_power_buttons(&self) -> &[LightAddress] {
@@ -71,24 +72,19 @@ impl LightWrite {
     /// Refuses the whole write if any selected light is unknown or not connected.
     fn guarded(
         inventory: &LightingInventory,
-        selection: LightSelection<'_>,
+        lights: &[LightAddress],
         chain: EffectChain,
         confirmed: &[LightAddress],
     ) -> Result<Self, LightingError> {
-        let (lights, is_zone) = match selection {
-            LightSelection::Zone(lights) => (lights, true),
-            LightSelection::Lights(lights) => (lights, false),
-        };
         let mut targets = Vec::new();
+        let mut power_buttons = Vec::new();
         let mut skipped_power_buttons = Vec::new();
-        let mut needs_power_chain = false;
 
         for &address in lights {
-            let power_button = is_power_button(inventory, address)?;
-            let allowed = !power_button || confirmed.contains(&address);
-            needs_power_chain |= power_button && (is_zone || allowed);
-            let list = if allowed {
+            let list = if !is_power_button(inventory, address)? {
                 &mut targets
+            } else if confirmed.contains(&address) {
+                &mut power_buttons
             } else {
                 &mut skipped_power_buttons
             };
@@ -98,12 +94,13 @@ impl LightWrite {
         }
 
         let length = chain.actions().len();
-        if needs_power_chain && length != EffectChain::POWER_BUTTON_ACTIONS {
+        if !power_buttons.is_empty() && length != EffectChain::POWER_BUTTON_ACTIONS {
             return Err(LightingError::PowerButtonChainLength(length));
         }
         Ok(Self {
             chain,
             targets,
+            power_buttons,
             skipped_power_buttons,
         })
     }

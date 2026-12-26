@@ -9,5 +9,5 @@ mod identity;
 
 pub use effect::{Effect, EffectAction, EffectChain, EffectLength, EffectSpeed, Rgb};
 pub use error::LightingError;
-pub use guard::{LightSelection, LightWrite, PowerButtonConfirmation};
+pub use guard::{LightWrite, PowerButtonConfirmation};
 pub use identity::{DeviceId, LightAddress};

@@ -8,7 +8,7 @@ mod units;
 pub use error::UnitError;
 pub use lighting::{
     DeviceId, Effect, EffectAction, EffectChain, EffectLength, EffectSpeed, LightAddress,
-    LightSelection, LightWrite, LightingError, PowerButtonConfirmation, Rgb,
+    LightWrite, LightingError, PowerButtonConfirmation, Rgb,
 };
 pub use telemetry::{
     Capabilities, DetectedDevice, DetectedLight, DetectedZone, FanReading, FanRole,

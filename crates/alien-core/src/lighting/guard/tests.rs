@@ -50,60 +50,53 @@ fn chain(length: usize) -> Result<EffectChain, LightingError> {
     EffectChain::new(vec![action; length])
 }
 
-fn automatic(selection: LightSelection<'_>, length: usize) -> Result<LightWrite, LightingError> {
-    LightWrite::automatic(&inventory(Some(4)), selection, chain(length)?)
+fn automatic(lights: &[LightAddress], length: usize) -> Result<LightWrite, LightingError> {
+    LightWrite::automatic(&inventory(Some(4)), lights, chain(length)?)
 }
 
 fn confirmed(
-    selection: LightSelection<'_>,
+    lights: &[LightAddress],
     length: usize,
     named: &[LightAddress],
 ) -> Result<LightWrite, LightingError> {
     let confirmation = PowerButtonConfirmation::for_lights(named.to_vec());
-    LightWrite::confirmed(&inventory(Some(4)), selection, chain(length)?, confirmation)
+    LightWrite::confirmed(&inventory(Some(4)), lights, chain(length)?, confirmation)
 }
 
 #[test]
 fn automatic_write_skips_and_reports_the_power_button() -> Result<(), LightingError> {
-    let write = automatic(LightSelection::Zone(&[RING, POWER]), 2)?;
-    assert_eq!(write.targets(), [RING]);
-    assert_eq!(write.skipped_power_buttons(), [POWER]);
+    for length in [1, 2, 3] {
+        let write = automatic(&[RING, POWER], length)?;
+        assert_eq!(write.targets(), [RING]);
+        assert_eq!(write.power_buttons(), []);
+        assert_eq!(write.skipped_power_buttons(), [POWER]);
+    }
     Ok(())
 }
 
 #[test]
-fn confirmed_write_includes_the_named_power_button() -> Result<(), LightingError> {
-    let write = confirmed(LightSelection::Zone(&[RING, POWER]), 2, &[POWER])?;
-    assert_eq!(write.targets(), [RING, POWER]);
+fn confirmed_write_lists_the_named_power_button_apart() -> Result<(), LightingError> {
+    let write = confirmed(&[RING, POWER], 2, &[POWER])?;
+    assert_eq!(write.targets(), [RING]);
+    assert_eq!(write.power_buttons(), [POWER]);
     assert_eq!(write.skipped_power_buttons(), []);
     Ok(())
 }
 
 #[test]
 fn confirmation_of_another_light_does_not_cover_the_power_button() -> Result<(), LightingError> {
-    let write = confirmed(LightSelection::Lights(&[POWER]), 2, &[RING])?;
-    assert_eq!(write.targets(), []);
+    let write = confirmed(&[POWER], 2, &[RING])?;
+    assert_eq!(write.power_buttons(), []);
     assert_eq!(write.skipped_power_buttons(), [POWER]);
     Ok(())
 }
 
 #[test]
-fn power_button_zone_takes_exactly_2_actions() {
-    let zone = LightSelection::Zone(&[RING, POWER]);
+fn a_written_power_button_takes_exactly_2_actions() {
     for length in [1, 3] {
         let refused = Err(LightingError::PowerButtonChainLength(length));
-        assert_eq!(automatic(zone, length), refused);
+        assert_eq!(confirmed(&[RING, POWER], length, &[POWER]), refused);
     }
-}
-
-#[test]
-fn power_button_outside_a_zone_takes_exactly_2_actions_when_written() {
-    let lights = LightSelection::Lights(&[RING, POWER]);
-    assert_eq!(
-        confirmed(lights, 1, &[POWER]),
-        Err(LightingError::PowerButtonChainLength(1))
-    );
-    assert!(automatic(lights, 1).is_ok());
 }
 
 #[test]
@@ -113,16 +106,15 @@ fn unknown_light_is_refused() {
         light: 9,
     };
     assert_eq!(
-        automatic(LightSelection::Lights(&[RING, unknown]), 1),
+        automatic(&[RING, unknown], 1),
         Err(LightingError::UnknownLight(unknown))
     );
 }
 
 #[test]
 fn disconnected_device_is_refused() -> Result<(), LightingError> {
-    let selection = LightSelection::Lights(&[RING]);
     assert_eq!(
-        LightWrite::automatic(&inventory(None), selection, chain(1)?),
+        LightWrite::automatic(&inventory(None), &[RING], chain(1)?),
         Err(LightingError::DeviceNotConnected(DEVICE))
     );
     Ok(())
@@ -131,11 +123,13 @@ fn disconnected_device_is_refused() -> Result<(), LightingError> {
 #[test]
 fn flag_on_either_of_two_identical_devices_counts() -> Result<(), LightingError> {
     let mut inventory = inventory(Some(4));
-    let mut twin = inventory.devices[0].clone();
-    twin.lights[1].power_button = false;
-    inventory.devices.push(twin);
+    let mut twins = inventory.devices.clone();
+    for light in twins.iter_mut().flat_map(|twin| &mut twin.lights) {
+        light.power_button = false;
+    }
+    inventory.devices.append(&mut twins);
 
-    let write = LightWrite::automatic(&inventory, LightSelection::Lights(&[POWER]), chain(1)?)?;
+    let write = LightWrite::automatic(&inventory, &[POWER], chain(1)?)?;
     assert_eq!(write.skipped_power_buttons(), [POWER]);
     Ok(())
 }

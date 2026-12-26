@@ -4,9 +4,7 @@ use gpui_kit::component::input::{
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::prelude::*;
-use gpui_kit::{
-    Context, Entity, EventEmitter, SharedString, Subscription, Window, div, px, relative,
-};
+use gpui_kit::{Context, Entity, EventEmitter, SharedString, Subscription, Window, div, relative};
 
 use crate::theme::size::*;
 
@@ -189,14 +187,14 @@ impl Render for SliderField {
                                         .left(relative(applied_at))
                                         .top_0()
                                         .bottom_0()
-                                        .w(px(2.))
+                                        .w(APPLIED_TICK_WIDTH)
                                         .bg(theme.muted_foreground),
                                 )
                             }),
                     )
                     .child(
                         // The input ignores a width of its own.
-                        div().w(px(72.)).child(
+                        div().w(NUMBER_INPUT_WIDTH).child(
                             NumberInput::new(&self.input)
                                 .stepper(false)
                                 .large()

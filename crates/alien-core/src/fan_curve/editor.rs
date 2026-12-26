@@ -81,16 +81,25 @@ impl CurveEditor {
         Ok(())
     }
 
-    /// The temperature halfway from a point to the next one, rounded down.
-    /// From the last point, the previous gap is used. `None` if there is no
-    /// room.
-    pub fn insertion_temperature(&self, index: usize) -> Option<u8> {
+    /// Adds a point halfway from this one to the next, rounded down, with the
+    /// boost the curve already has there. From the last point, the previous
+    /// gap is used. Returns the new index, or `None` if there is no room.
+    pub fn insert_after(&mut self, index: usize) -> Result<Option<usize>, CurveError> {
         let points = &self.curve.points;
-        points.get(index)?;
-        let start = index.min(points.len().checked_sub(2)?);
-        let low = points.get(start)?.temperature;
-        let high = points.get(start + 1)?.temperature;
-        (high - low > 1).then(|| low + (high - low) / 2)
+        if index >= points.len() {
+            return Err(CurveError::NoSuchPoint(index));
+        }
+        let start = index.min(points.len().saturating_sub(2));
+        let gap = points.iter().skip(start).take(2);
+        let [low, high] = gap.map(|point| point.temperature).collect::<Vec<_>>()[..] else {
+            return Ok(None);
+        };
+        if high - low <= 1 {
+            return Ok(None);
+        }
+        let temperature = low + (high - low) / 2;
+        let point = CurvePoint::new(temperature, self.curve.boost_at(temperature));
+        self.add(point).map(Some)
     }
 
     /// Returns whether there was anything to undo.
@@ -144,8 +153,8 @@ mod tests {
     use super::*;
 
     fn editor(points: &[(u8, u8)]) -> Result<CurveEditor, CurveError> {
-        let points = points.iter().map(|&(t, b)| CurvePoint::new(t, b));
-        FanCurve::from_points(points.collect()).map(CurveEditor::new)
+        let points: Vec<_> = points.iter().map(|&(t, b)| CurvePoint::new(t, b)).collect();
+        FanCurve::from_points(&points).map(CurveEditor::new)
     }
 
     fn shape(editor: &CurveEditor) -> Vec<(u8, u8)> {
@@ -213,12 +222,29 @@ mod tests {
     }
 
     #[test]
-    fn finds_room_for_an_inserted_point() -> Result<(), CurveError> {
-        let editor = editor(&[(0, 0), (1, 0), (90, 50), (100, 100)])?;
+    fn inserts_on_the_curve_as_one_undo_step() -> Result<(), CurveError> {
+        let start = [(0, 0), (1, 0), (90, 50), (100, 100)];
+        let mut editor = editor(&start)?;
 
-        let found: Vec<Option<u8>> = (0..5).map(|i| editor.insertion_temperature(i)).collect();
+        assert_eq!(editor.insert_after(0), Ok(None));
+        assert_eq!(editor.insert_after(4), Err(CurveError::NoSuchPoint(4)));
+        assert_eq!(editor.insert_after(1), Ok(Some(2)));
 
-        assert_eq!(found, [None, Some(45), Some(95), Some(95), None]);
+        // Halfway from 1 to 90, where the curve gives 50 * 44 / 89 = 24.
+        assert_eq!(shape(&editor).get(2), Some(&(45, 24)));
+        assert!(editor.undo());
+        assert_eq!(shape(&editor), start);
+        assert!(!editor.undo());
+        Ok(())
+    }
+
+    #[test]
+    fn inserting_from_the_last_point_uses_the_previous_gap() -> Result<(), CurveError> {
+        let mut editor = editor(&[(0, 0), (90, 40), (100, 100)])?;
+
+        assert_eq!(editor.insert_after(2), Ok(Some(2)));
+
+        assert_eq!(shape(&editor), [(0, 0), (90, 40), (95, 70), (100, 100)]);
         Ok(())
     }
 

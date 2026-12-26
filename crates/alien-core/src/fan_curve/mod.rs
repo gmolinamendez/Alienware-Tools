@@ -66,8 +66,9 @@ impl Default for FanCurve {
 }
 
 impl FanCurve {
-    /// Takes an existing curve as it is.
-    pub fn from_points(points: Vec<CurvePoint>) -> Result<Self, CurveError> {
+    /// Takes an existing curve as it is. The points are borrowed, so a caller
+    /// can still show the ones that are refused.
+    pub fn from_points(points: &[CurvePoint]) -> Result<Self, CurveError> {
         let (Some(first), Some(last), true) = (points.first(), points.last(), points.len() >= 2)
         else {
             return Err(CurveError::TooFewPoints);
@@ -75,13 +76,15 @@ impl FanCurve {
         if first.temperature != 0 || last.temperature != MAX_TEMPERATURE {
             return Err(CurveError::MissingEndpoint);
         }
-        for point in &points {
+        for point in points {
             point.check_range()?;
         }
         if !points.is_sorted_by_key(|point| point.temperature) {
             return Err(CurveError::Unordered);
         }
-        Ok(Self { points })
+        Ok(Self {
+            points: points.to_vec(),
+        })
     }
 
     pub fn points(&self) -> &[CurvePoint] {
@@ -118,6 +121,9 @@ impl FanCurve {
 /// The boost for one fan driven by several sensors: the highest wins. Takes
 /// each active sensor's curve with its current temperature. `None` if there
 /// are none.
+///
+/// Do not simply leave out a sensor that could not be read: that could lower
+/// the fans. What to do then is for the control loop to decide.
 pub fn highest_boost<'a>(sensors: impl IntoIterator<Item = (&'a FanCurve, u8)>) -> Option<u8> {
     sensors
         .into_iter()
@@ -130,8 +136,8 @@ mod tests {
     use super::*;
 
     fn curve(points: &[(u8, u8)]) -> Result<FanCurve, CurveError> {
-        let points = points.iter().map(|&(t, b)| CurvePoint::new(t, b));
-        FanCurve::from_points(points.collect())
+        let points: Vec<_> = points.iter().map(|&(t, b)| CurvePoint::new(t, b)).collect();
+        FanCurve::from_points(&points)
     }
 
     #[test]

@@ -30,6 +30,22 @@ pub(super) fn registry_lists_light_device() -> bool {
     false
 }
 
+/// The power mode index `alienfan-cli` applies when G-mode is turned off. Like
+/// the tool, takes 0 if the value cannot be read.
+#[cfg(windows)]
+pub(super) fn stored_power_stage() -> u8 {
+    let stage = windows_registry::CURRENT_USER
+        .open(r"SOFTWARE\Alienfan")
+        .and_then(|key| key.get_u32("LastPowerStage"));
+    // The tool uses the lowest byte.
+    stage.map_or(0, |stage| stage.to_le_bytes()[0])
+}
+
+#[cfg(not(windows))]
+pub(super) fn stored_power_stage() -> u8 {
+    0
+}
+
 /// `values` holds each value's name and data size. The order the tool reads
 /// entries in is not known, so a light subkey only counts if it can read every
 /// subkey name, and a device value only if it can read every value.

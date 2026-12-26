@@ -1,10 +1,11 @@
-//! Read-only access through `alienfan-cli` and `alienrgb-cli`.
+//! Access through `alienfan-cli` and `alienrgb-cli`.
 
 mod fan_output;
 mod registry;
 mod rgb_output;
 #[cfg(test)]
 mod tests;
+mod write;
 
 use std::ffi::OsStr;
 use std::io;
@@ -12,14 +13,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, TryLockError};
 
 use alien_core::{Capabilities, LightingInventory, ThermalSnapshot};
-use registry::registry_lists_light_device;
+use registry::{registry_lists_light_device, stored_power_stage};
 
 use crate::{BackendError, ProcessError, ProcessLimits, ProcessOutput, ProcessRunner, ReadBackend};
 
 /// Windows `ERROR_ELEVATION_REQUIRED`.
 const ELEVATION_REQUIRED: i32 = 740;
 
-// The only arguments this backend ever passes. None of them writes hardware.
+// The arguments for reading. None of them writes hardware; writes are in
+// `write`.
 const PROBE_ARGS: [&str; 0] = [];
 const SNAPSHOT_ARGS: [&str; 6] = [
     "rpm",
@@ -31,7 +33,7 @@ const SNAPSHOT_ARGS: [&str; 6] = [
 ];
 const LIGHTING_ARGS: [&str; 2] = ["lowlevel", "status"];
 
-type Run = dyn Fn(&Path, &[&str]) -> Result<ProcessOutput, ProcessError> + Send + Sync;
+pub(crate) type Run = dyn Fn(&Path, &[&str]) -> Result<ProcessOutput, ProcessError> + Send + Sync;
 
 /// Runs the vendor tools. A read that starts while another is running is
 /// refused with [`BackendError::Busy`], so polls can never overlap.
@@ -41,9 +43,10 @@ pub struct CliBackend {
     run_fan: Box<Run>,
     run_rgb: Box<Run>,
     /// The last successful probe, so that each poll starts one process.
-    fans: Mutex<Option<Capabilities>>,
+    pub(crate) fans: Mutex<Option<Capabilities>>,
     lighting: Mutex<()>,
     registry_lists_light_device: fn() -> bool,
+    pub(crate) stored_power_stage: fn() -> u8,
 }
 
 impl CliBackend {
@@ -57,7 +60,7 @@ impl CliBackend {
         )
     }
 
-    fn with_runners(
+    pub(crate) fn with_runners(
         fan_cli: PathBuf,
         rgb_cli: PathBuf,
         run_fan: Box<Run>,
@@ -72,6 +75,7 @@ impl CliBackend {
             fans: Mutex::new(None),
             lighting: Mutex::new(()),
             registry_lists_light_device,
+            stored_power_stage,
         }
     }
 

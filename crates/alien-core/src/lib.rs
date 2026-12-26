@@ -1,10 +1,12 @@
 //! Domain types shared by the backend adapter and the UI.
 
+mod control;
 mod error;
 mod lighting;
 mod telemetry;
 mod units;
 
+pub use control::{CpuBoostMode, Readback, XmpProfile};
 pub use error::UnitError;
 pub use lighting::{
     DeviceId, Effect, EffectAction, EffectChain, EffectLength, EffectSpeed, LightAddress,

@@ -1,0 +1,61 @@
+//! Thermal and power writes. Nothing here runs unless the user enables
+//! cooling control: see [`CoolingControl`].
+
+mod g_mode;
+mod permit;
+mod restore;
+mod session;
+#[cfg(test)]
+mod tests;
+
+use alien_core::{CpuBoostMode, ThermalSnapshot, XmpProfile};
+
+use crate::{BackendError, ReadBackend};
+
+pub use permit::{CoolingPermit, OverclockingConfirmer, TccConfirmation, XmpConfirmation};
+pub use restore::{DisableError, DisableReport, ModeSource};
+pub use session::CoolingControl;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Action {
+    Manual,
+    Power(usize),
+    GMode(bool),
+    /// One value per fan, each a percentage.
+    FanBoost(Vec<u8>),
+    CpuBoost {
+        ac: CpuBoostMode,
+        dc: CpuBoostMode,
+    },
+    Tcc(u8),
+    Xmp(XmpProfile),
+}
+
+/// A validated write. Only [`CoolingControl`] can make one.
+#[derive(Debug)]
+pub struct Command(pub(crate) Action);
+
+/// What one write produced.
+#[derive(Debug)]
+pub struct Written {
+    /// For a power mode write, the mode code the tool announced.
+    pub(crate) sent: Result<Option<u8>, BackendError>,
+    /// The state read after the write, whether or not it succeeded.
+    pub(crate) after: Result<ThermalSnapshot, BackendError>,
+}
+
+/// The write side of a backend, kept apart from [`ReadBackend`] so that code
+/// holding only a reader cannot change anything.
+///
+/// Its methods take and return types that only this crate can build.
+pub trait ThermalWriter: ReadBackend {
+    /// Sends one command and reads the state back. Waits for a running read.
+    /// An error means nothing was sent.
+    fn write(&self, command: &Command) -> Result<Written, BackendError>;
+
+    /// Like `thermal_snapshot`, but waits for a running read.
+    fn settled_snapshot(&self) -> Result<ThermalSnapshot, BackendError>;
+
+    /// Index of the power mode the tool applies when G-mode is turned off.
+    fn g_mode_return_index(&self) -> u8;
+}

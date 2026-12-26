@@ -54,6 +54,13 @@ pub struct PowerMode {
     pub raw: u8,
 }
 
+impl PowerMode {
+    /// The code for manual mode, where the firmware's fan control is off.
+    pub const MANUAL_RAW: u8 = 0;
+    /// The code while G-mode is on.
+    pub const G_MODE_RAW: u8 = 0xab;
+}
+
 /// CPU temperature limit, in degrees Celsius.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TccReading {
@@ -69,6 +76,15 @@ pub struct ThermalSnapshot {
     pub g_mode: Option<bool>,
     pub tcc: Option<TccReading>,
     pub xmp_profile: Option<u8>,
+}
+
+impl ThermalSnapshot {
+    /// Whether the machine is in manual mode, for example left there by a
+    /// crash. `None` if the power mode could not be read.
+    pub fn is_manual_mode(&self) -> Option<bool> {
+        let mode = self.power_mode.as_ref()?;
+        Some(mode.raw == PowerMode::MANUAL_RAW)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

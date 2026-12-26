@@ -16,14 +16,14 @@ pub enum ModeSource {
     ReturnMode,
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DisableReport {
     /// The power mode code disabling returned to, if it had to change it.
     pub applied_mode: Option<(u8, ModeSource)>,
 }
 
 /// Control is off, but the machine needs attention.
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DisableError {
     /// This session changed neither the power mode nor the fans, so nothing was
     /// written: another program may be controlling the fans on purpose.

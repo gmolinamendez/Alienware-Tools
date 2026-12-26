@@ -9,7 +9,7 @@ pub(super) mod step;
 
 use alien_core::FanCurve;
 
-pub use runner::{FanLoop, LoopReport, LoopSettings, Restore, StartError, StopRequest};
+pub use runner::{FanLoop, LoopEvent, LoopReport, LoopSettings, Restore, StartError, StopRequest};
 
 /// One sensor driving one fan. Sensors are identified by position.
 #[derive(Debug, Clone)]

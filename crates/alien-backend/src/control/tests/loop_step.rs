@@ -1,5 +1,7 @@
 //! The decision alone: no clock, thread or program.
 
+use std::time::Duration;
+
 use alien_core::{
     Celsius, FanCurve, FanReading, FanRole, PowerMode, TemperatureReading, ThermalSnapshot,
 };
@@ -31,7 +33,7 @@ struct Bench {
 fn bench() -> Result<Bench, &'static str> {
     Ok(Bench {
         plan: plan().ok_or("plan")?,
-        state: LoopState::default(),
+        state: LoopState::new(Duration::from_secs(60)),
         shown: [0, 0],
     })
 }
@@ -70,7 +72,9 @@ impl Bench {
 
     /// One step whose write, if any, takes.
     fn read(&mut self, snapshot: Option<ThermalSnapshot>) -> Decision {
-        let decision = self.state.step(&self.plan, snapshot.as_ref());
+        let decision = self
+            .state
+            .step(&self.plan, snapshot.as_ref(), Duration::ZERO);
         if let Decision::Write(written) = &decision {
             for (shown, boost) in self.shown.iter_mut().zip(written) {
                 *shown = u32::from(boost.get());
@@ -279,7 +283,9 @@ fn three_failed_writes_in_a_row_leave_manual_mode() -> TestResult {
     let mut bench = bench()?;
     let snapshot = bench.snapshot(&[50.0, 50.0]);
     let mut attempt = || {
-        let decision = bench.state.step(&bench.plan, Some(&snapshot));
+        let decision = bench
+            .state
+            .step(&bench.plan, Some(&snapshot), Duration::ZERO);
         assert_eq!(decision, write([50, 50]));
         bench.state.record_write(false)
     };
@@ -309,14 +315,19 @@ fn writes_that_do_not_stay_leave_manual_mode() -> TestResult {
 }
 
 #[test]
-fn a_write_that_stays_clears_earlier_failures() -> TestResult {
+fn overrides_between_writes_that_stay_still_add_up() -> TestResult {
     let mut bench = bench()?;
     bench.step([50.0, 50.0]);
-    for _ in 0..3 {
+    for _ in 0..2 {
         bench.shown = [0, 0];
         bench.step([50.0, 50.0]);
         assert_eq!(bench.step([50.0, 50.0]), Decision::Keep);
     }
+    bench.shown = [0, 0];
+    assert_eq!(
+        bench.step([50.0, 50.0]),
+        Decision::Leave(LoopExit::WriteFailed)
+    );
     Ok(())
 }
 

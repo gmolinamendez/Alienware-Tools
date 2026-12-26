@@ -1,4 +1,5 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use alien_core::{
     Capabilities, Celsius, DetectedDevice, DetectedLight, DetectedZone, FanReading, FanRole,
@@ -175,6 +176,14 @@ impl ThermalWriter for MockBackend {
 
     fn settled_snapshot(&self) -> Result<ThermalSnapshot, BackendError> {
         self.thermal_snapshot()
+    }
+
+    fn loop_snapshot(&self) -> Result<ThermalSnapshot, BackendError> {
+        self.thermal_snapshot()
+    }
+
+    fn max_read_time(&self) -> Duration {
+        Duration::ZERO
     }
 
     fn g_mode_return_index(&self) -> u8 {

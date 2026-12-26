@@ -4,20 +4,27 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use alien_core::{PowerMode, Readback};
 
-use super::ending::{Claim, disable_session};
+use super::ending::{Claim, disable_session, retry_disable};
 use super::step::{Decision, LoopState};
 use super::{FanPlan, LoopExit};
 use crate::BackendError;
 use crate::control::{CoolingControl, CoolingPermit, DisableError, DisableReport};
 
+/// Tries after a stop was asked for, so that closing cannot hang.
+const CLOSING_TRIES: u8 = 3;
+const CLOSING_PAUSE: Duration = Duration::from_secs(1);
+
 #[derive(Debug, Clone, Copy)]
 pub struct LoopSettings {
     /// The pause after one step ends and before the next starts.
     pub interval: Duration,
+    /// The longest time without a good reading before manual mode is left.
+    /// It must exceed the interval plus the backend's longest read.
+    pub max_reading_gap: Duration,
     /// The user's setting, passed on to [`CoolingControl::disable`].
     pub restore_previous_mode: bool,
 }
@@ -34,7 +41,7 @@ pub enum StopRequest {
 }
 
 /// What became of the session when the loop ended.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Restore {
     /// The loop disabled control.
     Disabled(Result<DisableReport, DisableError>),
@@ -46,7 +53,17 @@ pub enum Restore {
     Panicked,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+/// Sent as it happens, so that the app does not have to poll.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoopEvent {
+    /// Leaving manual mode has not worked, and the fans may be low. The loop
+    /// keeps trying until it works or it is told to stop.
+    StuckInManualMode(Restore),
+    /// The loop has let go of the session.
+    Ended(LoopReport),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoopReport {
     pub exit: LoopExit,
     pub restore: Restore,
@@ -58,6 +75,8 @@ pub enum StartError {
     PlanDoesNotFit,
     #[error("the interval must not be zero")]
     ZeroInterval,
+    #[error("the reading limit is too short for the interval and the longest read")]
+    ReadingGapTooShort,
     #[error("a fan loop is already running")]
     AlreadyRunning,
     #[error("manual mode was not confirmed")]
@@ -93,9 +112,16 @@ impl FanLoop {
         permit: &CoolingPermit,
         plan: FanPlan,
         settings: LoopSettings,
+        events: Sender<LoopEvent>,
     ) -> Result<Self, StartError> {
         if settings.interval.is_zero() {
             return Err(StartError::ZeroInterval);
+        }
+        let longest_wait = settings
+            .interval
+            .saturating_add(control.backend.max_read_time());
+        if longest_wait >= settings.max_reading_gap {
+            return Err(StartError::ReadingGapTooShort);
         }
         let session = permit.session;
         // Held here too, so that a failed start is undone before it is freed.
@@ -105,7 +131,8 @@ impl FanLoop {
             control: Arc::clone(&control),
             permit: CoolingPermit { session },
             plan,
-            state: LoopState::default(),
+            state: LoopState::new(settings.max_reading_gap),
+            last_reading: Instant::now(),
             restore_previous_mode: settings.restore_previous_mode,
         };
         let entered = catch_unwind(AssertUnwindSafe(|| enter_manual_mode(&control, permit)));
@@ -114,7 +141,11 @@ impl FanLoop {
             let (stop, stopped) = mpsc::channel();
             let thread = thread::Builder::new()
                 .name("fan-loop".to_owned())
-                .spawn(move || engine.run(settings.interval, &stopped))
+                .spawn(move || {
+                    let mut engine = engine;
+                    engine.last_reading = Instant::now();
+                    engine.run(settings.interval, &stopped, &events)
+                })
                 .map_err(StartError::Thread)?;
             Ok(Self {
                 stop,
@@ -189,26 +220,38 @@ pub(crate) struct Engine {
     pub(crate) permit: CoolingPermit,
     pub(crate) plan: FanPlan,
     pub(crate) state: LoopState,
+    pub(crate) last_reading: Instant,
     pub(crate) restore_previous_mode: bool,
 }
 
 impl Engine {
-    fn run(mut self, interval: Duration, stopped: &Receiver<StopRequest>) -> LoopReport {
-        let exit = catch_unwind(AssertUnwindSafe(|| {
-            loop {
-                if let Some(exit) = self.tick() {
-                    return exit;
-                }
-                match stopped.recv_timeout(interval) {
-                    Ok(request) => return LoopExit::Requested(request),
-                    Err(RecvTimeoutError::Disconnected) => {
-                        return LoopExit::Requested(StopRequest::User);
-                    }
-                    Err(RecvTimeoutError::Timeout) => {}
-                }
+    fn run(
+        mut self,
+        interval: Duration,
+        stopped: &Receiver<StopRequest>,
+        events: &Sender<LoopEvent>,
+    ) -> LoopReport {
+        let exit = catch_unwind(AssertUnwindSafe(|| self.follow(interval, stopped)))
+            .unwrap_or(LoopExit::Panicked);
+        let report = self.finish(exit, interval, stopped, events);
+        // Fails only if nobody is listening.
+        let _ = events.send(LoopEvent::Ended(report.clone()));
+        report
+    }
+
+    fn follow(&mut self, interval: Duration, stopped: &Receiver<StopRequest>) -> LoopExit {
+        loop {
+            if let Some(exit) = self.tick() {
+                return exit;
             }
-        }));
-        self.finish(exit.unwrap_or(LoopExit::Panicked))
+            match stopped.recv_timeout(interval) {
+                Ok(request) => return LoopExit::Requested(request),
+                Err(RecvTimeoutError::Disconnected) => {
+                    return LoopExit::Requested(StopRequest::User);
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        }
     }
 
     /// One read, decision and write. Returns why the loop has to end, if it does.
@@ -216,8 +259,10 @@ impl Engine {
         if !self.control.is_active(&self.permit) {
             return Some(LoopExit::Revoked);
         }
-        let reading = self.control.backend.settled_snapshot().ok();
-        match self.state.step(&self.plan, reading.as_ref()) {
+        let reading = self.control.backend.loop_snapshot().ok();
+        let elapsed = self.last_reading.elapsed();
+        self.last_reading = Instant::now();
+        match self.state.step(&self.plan, reading.as_ref(), elapsed) {
             Decision::Keep => None,
             Decision::Leave(exit) => Some(exit),
             Decision::Write(boosts) => match self.control.set_fan_boost(&self.permit, &boosts) {
@@ -231,9 +276,48 @@ impl Engine {
     }
 
     /// Leaves manual mode. Dropping the engine then frees the claim.
-    pub(crate) fn finish(self, exit: LoopExit) -> LoopReport {
-        let restore = self.leave_manual_mode(exit);
+    pub(crate) fn finish(
+        self,
+        exit: LoopExit,
+        pause: Duration,
+        stopped: &Receiver<StopRequest>,
+        events: &Sender<LoopEvent>,
+    ) -> LoopReport {
+        let mut restore = self.leave_manual_mode(exit);
+        // A disable from outside may have failed.
+        if restore == Restore::AlreadyDisabled && self.control.has_leftover_changes() {
+            restore = retry_disable(&self.control);
+        }
+        let closing = matches!(exit, LoopExit::Requested(_));
+        let restore = self.keep_trying(restore, closing, pause, stopped, events);
         LoopReport { exit, restore }
+    }
+
+    /// Goes on until the fans are safe. Once a stop has been asked for, or
+    /// the handle is gone, only a few more times.
+    fn keep_trying(
+        &self,
+        mut restore: Restore,
+        closing: bool,
+        pause: Duration,
+        stopped: &Receiver<StopRequest>,
+        events: &Sender<LoopEvent>,
+    ) -> Restore {
+        if restore.left_fans_unsafe() {
+            let _ = events.send(LoopEvent::StuckInManualMode(restore.clone()));
+        }
+        let mut tries_left = closing.then_some(CLOSING_TRIES);
+        while restore.left_fans_unsafe() && tries_left != Some(0) {
+            if let Some(left) = &mut tries_left {
+                *left -= 1;
+                thread::sleep(pause.min(CLOSING_PAUSE));
+            } else if stopped.recv_timeout(pause) != Err(RecvTimeoutError::Timeout) {
+                tries_left = Some(CLOSING_TRIES);
+                continue;
+            }
+            restore = retry_disable(&self.control);
+        }
+        restore
     }
 
     fn leave_manual_mode(&self, exit: LoopExit) -> Restore {

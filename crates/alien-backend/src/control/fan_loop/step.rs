@@ -2,6 +2,7 @@
 //! to do now.
 
 use std::collections::VecDeque;
+use std::time::Duration;
 
 use alien_core::{Percent, PowerMode, ThermalSnapshot, highest_boost};
 
@@ -17,8 +18,14 @@ pub(crate) const HARD_LIMIT_CELSIUS: f32 = 90.0;
 /// glitch is tolerated.
 pub(crate) const MAX_BAD_READS: u8 = 3;
 
-/// Writes in a row that did not take or did not stay.
+/// Writes in a row that did not take.
 pub(crate) const MAX_BAD_WRITES: u8 = 3;
+
+/// Confirmed writes found changed again, within the last
+/// [`OVERRIDE_WINDOW`] steps. One or two can be a single outside change. A
+/// program that writes about as often as every 10 steps reaches three.
+pub(crate) const MAX_OVERRIDES: u32 = 3;
+pub(crate) const OVERRIDE_WINDOW: u32 = 20;
 
 /// A fan is given the highest target of this many steps, so it rises at once
 /// and falls only when every recent reading asks for less.
@@ -34,6 +41,11 @@ pub(crate) enum Decision {
 
 #[derive(Debug, Default)]
 pub(crate) struct LoopState {
+    /// The longest time allowed without a good reading.
+    max_reading_gap: Duration,
+    since_good_reading: Duration,
+    /// One bit per step, newest lowest: the last write had been changed.
+    overrides: u32,
     sensor_names: Option<Vec<String>>,
     /// The latest targets of each fan.
     recent: Vec<VecDeque<u8>>,
@@ -47,8 +59,22 @@ pub(crate) struct LoopState {
 }
 
 impl LoopState {
-    /// `None` means the whole reading failed.
-    pub(crate) fn step(&mut self, plan: &FanPlan, reading: Option<&ThermalSnapshot>) -> Decision {
+    pub(crate) fn new(max_reading_gap: Duration) -> Self {
+        Self {
+            max_reading_gap,
+            ..Self::default()
+        }
+    }
+
+    /// `None` means the whole reading failed. `elapsed` is the time since the
+    /// previous step's reading arrived, up to the arrival of this one.
+    pub(crate) fn step(
+        &mut self,
+        plan: &FanPlan,
+        reading: Option<&ThermalSnapshot>,
+        elapsed: Duration,
+    ) -> Decision {
+        self.since_good_reading = self.since_good_reading.saturating_add(elapsed);
         let Some(snapshot) = reading else {
             return self.missed_read(plan);
         };
@@ -63,6 +89,10 @@ impl LoopState {
             return Decision::Leave(LoopExit::HardwareChanged);
         }
 
+        if self.overdue() {
+            return Decision::Leave(LoopExit::ReadFailed);
+        }
+
         let temperatures = temperatures(snapshot);
         self.saw_manual_mode |= mode.is_some();
         // Without the mode, nothing shows that the reading can be trusted.
@@ -73,6 +103,7 @@ impl LoopState {
             }
         } else {
             self.bad_reads = 0;
+            self.since_good_reading = Duration::ZERO;
         }
         let targets = self.targets(plan, &temperatures, blind);
         let wanted = self.hold(targets);
@@ -92,32 +123,32 @@ impl LoopState {
             return None;
         }
         self.written = None;
-        self.strike()
+        self.bad_writes = self.bad_writes.saturating_add(1);
+        (self.bad_writes >= MAX_BAD_WRITES).then_some(LoopExit::WriteFailed)
     }
 
     /// With no earlier value to hold, the fans go to full at once: manual mode
-    /// may have left them stopped.
+    /// may have left them stopped. A write that was not confirmed is repeated.
     fn missed_read(&mut self, plan: &FanPlan) -> Decision {
-        if self.count_bad_read() {
+        if self.overdue() || self.count_bad_read() {
             return Decision::Leave(LoopExit::ReadFailed);
         }
-        if self.wanted.is_some() {
+        if self.wanted.is_some() && self.wanted == self.written {
             return Decision::Keep;
         }
-        let full = vec![Percent::MAX; plan.fans().len()];
-        self.wanted = Some(full.clone());
-        write(&full)
+        let full = || vec![Percent::MAX; plan.fans().len()];
+        let wanted = self.wanted.get_or_insert_with(full);
+        write(wanted)
+    }
+
+    fn overdue(&self) -> bool {
+        self.since_good_reading > self.max_reading_gap
     }
 
     /// Whether manual mode has to be left.
     fn count_bad_read(&mut self) -> bool {
         self.bad_reads = self.bad_reads.saturating_add(1);
         self.bad_reads >= MAX_BAD_READS
-    }
-
-    fn strike(&mut self) -> Option<LoopExit> {
-        self.bad_writes = self.bad_writes.saturating_add(1);
-        (self.bad_writes >= MAX_BAD_WRITES).then_some(LoopExit::WriteFailed)
     }
 
     /// Names may repeat, so two sensors with one name swapping places cannot
@@ -187,14 +218,16 @@ impl LoopState {
 
     /// Writes when a value changes, or the machine no longer shows the last one.
     fn write_if_needed(&mut self, snapshot: &ThermalSnapshot, wanted: Vec<u8>) -> Decision {
+        self.overrides = (self.overrides << 1) & ((1 << OVERRIDE_WINDOW) - 1);
         if let Some(written) = &self.written {
             let shown: Option<Vec<u32>> = snapshot.fans.iter().map(|fan| fan.boost).collect();
             if shown.is_some_and(|shown| boosts_match(written, &shown)) {
                 self.bad_writes = 0;
             } else {
                 self.written = None;
-                if let Some(exit) = self.strike() {
-                    return Decision::Leave(exit);
+                self.overrides |= 1;
+                if self.overrides.count_ones() >= MAX_OVERRIDES {
+                    return Decision::Leave(LoopExit::WriteFailed);
                 }
             }
         }

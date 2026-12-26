@@ -9,13 +9,15 @@ mod session;
 #[cfg(test)]
 mod tests;
 
+use std::time::Duration;
+
 use alien_core::{CpuBoostMode, ThermalSnapshot, XmpProfile};
 
 use crate::{BackendError, ReadBackend};
 
 pub use fan_loop::{
-    FanLoop, FanPlan, LoopExit, LoopReport, LoopSettings, Restore, SensorCurve, StartError,
-    StopRequest,
+    FanLoop, FanPlan, LoopEvent, LoopExit, LoopReport, LoopSettings, Restore, SensorCurve,
+    StartError, StopRequest,
 };
 pub use permit::{CoolingPermit, OverclockingConfirmer, TccConfirmation, XmpConfirmation};
 pub use restore::{DisableError, DisableReport, ModeSource};
@@ -60,6 +62,14 @@ pub trait ThermalWriter: ReadBackend {
 
     /// Like `thermal_snapshot`, but waits for a running read.
     fn settled_snapshot(&self) -> Result<ThermalSnapshot, BackendError>;
+
+    /// Like `settled_snapshot`, but gives up on a busy tool sooner, so that a
+    /// reading is never long overdue.
+    fn loop_snapshot(&self) -> Result<ThermalSnapshot, BackendError>;
+
+    /// The longest one `loop_snapshot` can take once no other call of this
+    /// process holds the tool.
+    fn max_read_time(&self) -> Duration;
 
     /// Index of the power mode the tool applies when G-mode is turned off.
     fn g_mode_return_index(&self) -> u8;

@@ -8,8 +8,34 @@ use super::runner::{Restore, StartError};
 use crate::control::session::State;
 use crate::control::{CoolingControl, CoolingPermit, DisableError, DisableReport};
 
-/// Extra tries when leaving manual mode fails.
+/// Extra tries, at once, when leaving manual mode fails.
 const RESTORE_RETRIES: usize = 2;
+
+impl Restore {
+    /// Whether the machine may still be in manual mode with its fans low.
+    pub(super) fn left_fans_unsafe(&self) -> bool {
+        match self {
+            Self::Disabled(result) | Self::DisabledAfterPanic(result) => {
+                *result
+                    == Err(DisableError::StillInManualMode {
+                        fans_at_full: false,
+                    })
+            }
+            Self::Panicked => true,
+            Self::AlreadyDisabled => false,
+        }
+    }
+}
+
+/// One more try at a session already revoked, by the loop or from outside.
+/// The previous mode is not put back: a mode found by now was chosen later.
+pub(super) fn retry_disable(control: &CoolingControl) -> Restore {
+    let Some(state) = control.revoke_if(None) else {
+        return Restore::AlreadyDisabled;
+    };
+    catch_unwind(AssertUnwindSafe(|| control.restore(state, false)))
+        .map_or(Restore::Panicked, Restore::Disabled)
+}
 
 /// A session's one running loop. Dropping it, even by a panic, lets control be
 /// enabled again.

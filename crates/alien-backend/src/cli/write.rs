@@ -13,13 +13,17 @@ use crate::control::{Action, Command, ThermalWriter, Written};
 /// How long to wait for a killed process to let go before giving up.
 const BUSY_WAIT: Duration = Duration::from_secs(10);
 const BUSY_RETRY: Duration = Duration::from_millis(50);
+/// The fan loop would rather miss a reading than wait long for one.
+const LOOP_BUSY_WAIT: Duration = Duration::from_secs(1);
 
 impl ThermalWriter for CliBackend {
     fn write(&self, command: &Command) -> Result<Written, BackendError> {
         let mut cached = self.wait_for_fans();
-        let capabilities = self.cached_probe(&mut cached)?;
+        let capabilities = self.cached_probe(&mut cached, BUSY_WAIT)?;
         let argument = argument(&command.0);
-        let sent = patiently(|| read(&*self.run_fan, &self.fan_cli, &[&argument]));
+        let sent = patiently(BUSY_WAIT, || {
+            read(&*self.run_fan, &self.fan_cli, &[&argument])
+        });
         // The tool never started, so there is nothing to read back.
         if let Err(
             error @ (BackendError::NotAdministrator
@@ -30,16 +34,26 @@ impl ThermalWriter for CliBackend {
             return Err(error);
         }
         let sent = sent.and_then(|text| fan_output::parse_write(&text));
-        let after = patiently(|| self.snapshot(capabilities));
+        let after = patiently(BUSY_WAIT, || self.snapshot(capabilities));
         // A failed read forces a new probe.
         *cached = after.is_ok().then_some(capabilities);
         Ok(Written { sent, after })
     }
 
     fn settled_snapshot(&self) -> Result<ThermalSnapshot, BackendError> {
-        let mut cached = self.wait_for_fans();
-        let capabilities = self.cached_probe(&mut cached)?;
-        patiently(|| self.snapshot(capabilities))
+        self.snapshot_within(BUSY_WAIT)
+    }
+
+    fn loop_snapshot(&self) -> Result<ThermalSnapshot, BackendError> {
+        self.snapshot_within(LOOP_BUSY_WAIT)
+    }
+
+    /// A new probe and the state read, each after a full busy wait.
+    fn max_read_time(&self) -> Duration {
+        LOOP_BUSY_WAIT
+            .saturating_add(BUSY_RETRY)
+            .saturating_add(self.process_timeout)
+            .saturating_mul(2)
     }
 
     fn g_mode_return_index(&self) -> u8 {
@@ -48,6 +62,12 @@ impl ThermalWriter for CliBackend {
 }
 
 impl CliBackend {
+    fn snapshot_within(&self, busy_wait: Duration) -> Result<ThermalSnapshot, BackendError> {
+        let mut cached = self.wait_for_fans();
+        let capabilities = self.cached_probe(&mut cached, busy_wait)?;
+        patiently(busy_wait, || self.snapshot(capabilities))
+    }
+
     fn wait_for_fans(&self) -> MutexGuard<'_, Option<Capabilities>> {
         self.fans.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -57,10 +77,11 @@ impl CliBackend {
     fn cached_probe(
         &self,
         cached: &mut Option<Capabilities>,
+        busy_wait: Duration,
     ) -> Result<Capabilities, BackendError> {
         let capabilities = match *cached {
             Some(capabilities) => capabilities,
-            None => patiently(|| self.probe())?,
+            None => patiently(busy_wait, || self.probe())?,
         };
         if capabilities.fan_count == 0 {
             return Err(BackendError::NoFanDevice);
@@ -70,11 +91,14 @@ impl CliBackend {
     }
 }
 
-fn patiently<T>(mut attempt: impl FnMut() -> Result<T, BackendError>) -> Result<T, BackendError> {
+fn patiently<T>(
+    busy_wait: Duration,
+    mut attempt: impl FnMut() -> Result<T, BackendError>,
+) -> Result<T, BackendError> {
     let started = Instant::now();
     loop {
         match attempt() {
-            Err(BackendError::Busy) if started.elapsed() < BUSY_WAIT => thread::sleep(BUSY_RETRY),
+            Err(BackendError::Busy) if started.elapsed() < busy_wait => thread::sleep(BUSY_RETRY),
             result => return result,
         }
     }

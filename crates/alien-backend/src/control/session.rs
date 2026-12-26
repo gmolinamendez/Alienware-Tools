@@ -254,6 +254,12 @@ impl CoolingControl {
         Some(state)
     }
 
+    /// Whether a revoked session still has changes that were never undone.
+    pub(super) fn has_leftover_changes(&self) -> bool {
+        let state = self.state();
+        state.active.is_none() && state.changes.is_some()
+    }
+
     pub(super) fn is_active(&self, permit: &CoolingPermit) -> bool {
         self.state().active == Some(permit.session)
     }

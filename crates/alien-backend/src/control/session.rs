@@ -102,8 +102,8 @@ impl CoolingControl {
     ) -> Result<Readback<PowerMode>, BackendError> {
         let mut state = self.state();
         state.changes(permit)?;
+        self.require_g_mode_off(&state)?;
         state.require_return_mode()?;
-        self.require_g_mode_off()?;
         let written = self.send(Action::Manual)?;
         state.changes(permit)?.mode = true;
         judge(written, power_mode, |mode| {
@@ -121,11 +121,11 @@ impl CoolingControl {
         if index >= state.changes(permit)?.capabilities.power_state_count {
             return Err(BackendError::InvalidValue("power mode index"));
         }
+        self.require_g_mode_off(&state)?;
         // Index 0 is manual mode on most machines.
         if index == 0 {
             state.require_return_mode()?;
         }
-        self.require_g_mode_off()?;
         let written = self.send(Action::Power(index))?;
         state.changes(permit)?.mode = true;
         let announced = written.sent.as_ref().ok().copied().flatten();
@@ -139,11 +139,13 @@ impl CoolingControl {
         Ok(result)
     }
 
+    /// Returns the power mode that was reached. Turning G-mode off never ends
+    /// in manual mode without an error.
     pub fn set_g_mode(
         &self,
         permit: &CoolingPermit,
         on: bool,
-    ) -> Result<Readback<bool>, BackendError> {
+    ) -> Result<Readback<PowerMode>, BackendError> {
         let mut state = self.state();
         let capabilities = state.changes(permit)?.capabilities;
         if !capabilities.g_mode {
@@ -155,12 +157,26 @@ impl CoolingControl {
         if return_index >= capabilities.power_state_count {
             return Err(BackendError::InvalidValue("stored G-mode return mode"));
         }
-        if return_index == 0 {
-            state.require_return_mode()?;
+        if return_index == 0 && state.return_mode.is_none() {
+            self.require_g_mode_off(&state)?;
+            return Err(BackendError::NoReturnMode);
         }
         let written = self.send(Action::GMode(on))?;
         state.changes(permit)?.mode = true;
-        judge(written, |after| after.g_mode, |&actual| actual == on)
+        if on {
+            return judge(written, power_mode, |mode| {
+                mode.raw == PowerMode::G_MODE_RAW
+            });
+        }
+        // Turning G-mode off applies a stored mode, which can be manual.
+        match written.after.ok().as_ref().and_then(power_mode) {
+            Some(mode) if mode.raw == PowerMode::G_MODE_RAW => {
+                written.sent?;
+                Ok(Readback::Differs(mode))
+            }
+            Some(mode) if mode.raw != PowerMode::MANUAL_RAW => Ok(Readback::Confirmed(mode)),
+            _ => self.leave_manual_mode(&mut state).map(Readback::Confirmed),
+        }
     }
 
     /// Takes one value per fan, in fan order.
@@ -241,13 +257,20 @@ impl CoolingControl {
 
     /// The tool's other mode commands leave part of G-mode switched on, so it
     /// is only ever left through its own command.
-    fn require_g_mode_off(&self) -> Result<(), BackendError> {
+    fn require_g_mode_off(&self, state: &State) -> Result<(), BackendError> {
         let snapshot = self.backend.settled_snapshot()?;
         let mode = snapshot
             .power_mode
             .ok_or(BackendError::Unreadable("power mode"))?;
         if mode.raw == PowerMode::G_MODE_RAW {
-            return Err(BackendError::GModeOn);
+            // With no return mode and stored index 0, turning G-mode off
+            // here would end in manual mode.
+            let stuck = state.return_mode.is_none() && self.backend.g_mode_return_index() == 0;
+            return Err(if stuck {
+                BackendError::GModeNeedsKeyboard
+            } else {
+                BackendError::GModeOn
+            });
         }
         Ok(())
     }

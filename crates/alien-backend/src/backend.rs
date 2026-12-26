@@ -25,6 +25,10 @@ pub enum BackendError {
     ControlOff,
     #[error("turn G-mode off first")]
     GModeOn,
+    #[error("turn G-mode off with the keyboard key first")]
+    GModeNeedsKeyboard,
+    #[error("the machine is still in manual mode (fans at full: {fans_at_full})")]
+    StillInManualMode { fans_at_full: bool },
     #[error("choose a power mode to return to first")]
     NoReturnMode,
     #[error("this machine has no {0}")]

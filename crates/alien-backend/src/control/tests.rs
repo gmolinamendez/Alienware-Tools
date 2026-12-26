@@ -39,7 +39,6 @@ impl Machine {
                 self.mode = MODES.get(number).copied().unwrap_or_default();
                 return format!("Power mode set to Some (name) ({:x})", self.mode);
             }
-            "setgmode" if self.refuses_power => return "Unknown command - setgmode".to_owned(),
             "setgmode" if number == 1 => self.mode = G_MODE,
             "setgmode" => self.mode = MODES.get(self.stage).copied().unwrap_or_default(),
             "setfans" => {
@@ -429,6 +428,63 @@ fn refuses_other_mode_writes_while_g_mode_is_on() -> TestResult {
     assert!(matches!(power, Err(BackendError::GModeOn)));
     assert!(matches!(manual, Err(BackendError::GModeOn)));
     assert_eq!(rig.writes(), ["setpower=2", "setgmode=1"]);
+    Ok(())
+}
+
+#[test]
+fn turning_g_mode_off_into_manual_mode_applies_the_return_mode() -> TestResult {
+    let rig = rig(|machine| machine.stage = 0);
+    let (permit, _) = rig.control.enable(false)?;
+    rig.control.set_power_mode(&permit, 2)?;
+    rig.control.set_g_mode(&permit, true)?;
+
+    let reached = rig.control.set_g_mode(&permit, false)?;
+
+    assert!(matches!(reached, Readback::Confirmed(mode) if mode.raw == 0xa1));
+    assert_eq!(
+        rig.writes(),
+        ["setpower=2", "setgmode=1", "setgmode=0", "setpower=2"]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_failed_exit_from_manual_mode_after_g_mode_sets_the_fans_to_full() -> TestResult {
+    let rig = rig(|machine| machine.stage = 0);
+    let (permit, _) = rig.control.enable(false)?;
+    rig.control.set_power_mode(&permit, 2)?;
+    rig.control.set_g_mode(&permit, true)?;
+    rig.machine().refuses_power = true;
+
+    let result = rig.control.set_g_mode(&permit, false);
+
+    assert!(matches!(
+        result,
+        Err(BackendError::StillInManualMode { fans_at_full: true })
+    ));
+    assert_eq!(rig.machine().boost, [100, 100]);
+    assert!(!rig.writes().contains(&"setfans=0,0".to_owned()));
+    Ok(())
+}
+
+#[test]
+fn g_mode_that_cannot_be_left_safely_asks_for_the_keyboard_key() -> TestResult {
+    let rig = rig(|machine| {
+        machine.mode = G_MODE;
+        machine.stage = 0;
+    });
+    let (permit, _) = rig.control.enable(false)?;
+
+    let results = [
+        rig.control.set_g_mode(&permit, false).map(drop),
+        rig.control.set_power_mode(&permit, 1).map(drop),
+        rig.control.set_manual_mode(&permit).map(drop),
+    ];
+
+    for result in results {
+        assert!(matches!(result, Err(BackendError::GModeNeedsKeyboard)));
+    }
+    assert!(rig.writes().is_empty());
     Ok(())
 }
 

@@ -5,6 +5,7 @@ use alien_core::{Capabilities, Percent, PowerMode};
 
 use super::session::{State, boosts_match, fan_boosts};
 use super::{Action, CoolingControl};
+use crate::BackendError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModeSource {
@@ -100,6 +101,31 @@ impl CoolingControl {
         };
         let restored = self.apply_mode(state, current, mode);
         (restored, restored.then_some((mode, source)))
+    }
+
+    /// Applies the previous BIOS mode, or else the one the user chose. If that
+    /// fails, sets every fan to full.
+    pub(super) fn leave_manual_mode(&self, state: &mut State) -> Result<PowerMode, BackendError> {
+        let Some(changes) = &state.changes else {
+            return Err(BackendError::ControlOff);
+        };
+        let (previous, fan_count) = (changes.previous, changes.capabilities.fan_count);
+        // A previous G-mode is not a way out: the user just asked to leave it.
+        let restore_previous = previous != PowerMode::G_MODE_RAW;
+        let applied = target(state, previous, restore_previous)
+            .filter(|&(mode, _)| mode != PowerMode::G_MODE_RAW)
+            .is_some_and(|(mode, _)| self.apply_mode(state, None, mode));
+        let reached = applied.then(|| self.backend.settled_snapshot().ok());
+        if let Some(mode) = reached.flatten().and_then(|snapshot| snapshot.power_mode)
+            && mode.raw != PowerMode::MANUAL_RAW
+        {
+            return Ok(mode);
+        }
+        let fans_at_full = self.set_every_fan(fan_count, Percent::MAX);
+        if let Some(changes) = &mut state.changes {
+            changes.boost = true;
+        }
+        Err(BackendError::StillInManualMode { fans_at_full })
     }
 
     fn current_mode(&self) -> Option<u8> {

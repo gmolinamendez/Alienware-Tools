@@ -1,0 +1,12 @@
+//! Components shared by the pages. Section 3 of the design.
+
+pub mod banner;
+pub mod button;
+pub mod card;
+pub mod confirm;
+pub mod empty;
+pub mod locked;
+pub mod meter;
+pub mod metric_tile;
+pub mod slider_field;
+pub mod status_pill;

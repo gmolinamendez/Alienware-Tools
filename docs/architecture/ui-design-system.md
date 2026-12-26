@@ -608,8 +608,12 @@ computer in manual fan mode."
 On success a notification reads "Cooling control is off. Power mode: {mode}." When disabling had
 to change the mode, add "Your previous mode was restored." or "Returned to the mode you picked."
 
-If disable fails while the window is closing, the window stays open with the message. Closing it
-again quits.
+If disable fails while the window is closing, the window stays open with the message. What a
+second close does depends on whether the computer may still be in manual fan mode (still in manual
+mode, manual mode not set since the app opened, or an unreadable mode). If it may, the second close
+opens the confirmation "Quit and leave manual fan mode on?" with focus on "Cancel" and a danger
+button "Quit anyway", so a double click cannot skip the warning. For the other results the second
+close quits.
 
 ### 6.3 Messages
 
@@ -621,7 +625,7 @@ and writes nothing else.
 |---|---|---|
 | Manual mode, fans at full | "The computer is still in manual fan mode. The fans are set to full." | Try again |
 | Manual mode, full not confirmed | "The computer is still in manual fan mode, and the fans could not be confirmed at full. Watch the temperatures, and shut the computer down if they keep rising." | Try again |
-| Manual mode not set by this session | "The computer is in manual fan mode, which this app did not set. Nothing was changed; another program may be controlling the fans." | Dismiss |
+| Manual mode not set since the app opened | "The computer is in manual fan mode, which was not set since the app opened. Nothing was changed; another program may be controlling the fans." | Dismiss |
 | Same, mode unreadable | "The power mode could not be read, so the app cannot tell whether manual fan mode is on. Nothing was changed." | Try again |
 | G-mode needs the keyboard key | "G-Mode is still on. Turn it off with the G-Mode key on the keyboard." plus "No fan boost from this app remains." or "Fan boost could not be reset." | Try again |
 | Restore incomplete: mode | "The power mode was not restored. No fan boost from this app remains." | Try again |
@@ -662,9 +666,36 @@ asked for." If it is still on: "G-Mode is still on."
 ### 6.4 Manual mode found at startup
 
 If the first reading shows manual fan mode, every tab shows a warning banner: "The computer is in
-manual fan mode, which this app did not set. The app changes nothing. If no other fan program is
+manual fan mode, which was not set since the app opened. The app changes nothing. If no other fan program is
 running, turn on cooling control and choose a normal power mode." The app never fixes this on its
 own. The banner can be dismissed and goes away when a later reading shows another mode.
+
+### 6.5 While manual mode is held
+
+From the moment this session puts the computer in manual mode until it has left it, these rules
+override every other rule in this document, including the pause-when-hidden rules in section 8.
+
+- **Reading and curve control continue** whether the window is visible, hidden, minimised or in
+  the tray. Only painting may stop.
+- **The control interval is separate** from the display interval and is still to be measured. The
+  5 s display default must not be assumed safe for it, and the polling setting does not change it.
+- **A needed sensor is never left out.** A sensor is needed if an active curve uses it. If it
+  cannot be read, the app does not compute a boost from the remaining sensors. After 3 failed
+  reads in a row (a proposal, to be checked against the measured interval) it leaves manual mode
+  through disable and shows the matching banner from 6.3, plus "Fan control stopped because a
+  temperature could not be read." A read that is still running when the next one is due counts as
+  failed. If disable cannot leave manual mode, the fans are set to full (6.3).
+- **Before the computer sleeps**, the app leaves manual mode through disable. Whether Windows
+  allows enough time for this is unverified.
+- **"Pause fan control" on battery** leaves manual mode through disable. It never just stops the
+  loop with the last boost in place.
+- After either of these, cooling control is off and stays off until the user enables it again. A
+  notification says why: "Cooling control was turned off before sleep." or "Cooling control was
+  turned off on battery power."
+
+**Applying a curve stays locked** until the curve control loop exists. The button's tooltip reads
+"Fan curves cannot be applied yet." and enabling control reports "Skipped: fan curve." Editing and
+saving drafts still work.
 
 ## 7. Accessibility
 
@@ -697,12 +728,13 @@ Targets (not yet measured): **under 80 MB private working set, under 1 % CPU whe
 
 - Repaint only when data or input changes. No continuous animation frames.
 - Poll at the configured interval while the window is visible, default 5 s, and stop when it is
-  hidden or minimised. 5 s replaces the legacy 750 ms until polling cost is measured. Skip a tick
+  hidden or minimised, **except while manual mode is held: section 6.5 then applies and nothing
+  here may pause reading or curve control.** 5 s replaces the legacy 750 ms until polling cost is measured. Skip a tick
   while the previous read is still running. Notify only views whose values changed.
 - History: ring buffers of 60 samples (tiles) and 300 samples (history chart) per series.
 - Paint the light grid and curve as custom elements, not one view per cell.
 - Virtualise any list over 50 rows.
-- Minimised or in tray: stop all painting and UI timers. Screen and audio capture run only while
+- Minimised or in tray: stop all painting and UI timers (never the control loop of section 6.5). Screen and audio capture run only while
   an enabled effect needs them.
 - Build a tab's view state when first opened.
 - Ambient, haptics and grid effects are exempt from the idle CPU target while running; show

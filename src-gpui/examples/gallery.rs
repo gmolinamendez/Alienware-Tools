@@ -158,7 +158,13 @@ impl Render for Gallery {
                     .items_center()
                     .child(status_pill(ControlState::ReadOnly, cx))
                     .child(status_pill(ControlState::Enabled(domains), cx))
-                    .child(locked_control("locked-apply", "Apply", window, cx))
+                    .child(locked_control(
+                        "locked-apply",
+                        "Apply",
+                        "Read-only. Enable control to apply.",
+                        window,
+                        cx,
+                    ))
                     .child(open_confirm),
             )
     }

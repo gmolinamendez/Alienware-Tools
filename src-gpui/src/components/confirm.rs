@@ -6,7 +6,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, FontWeight, SharedString, Window, div};
+use gpui_kit::{App, SharedString, Window, div};
 
 use crate::components::button::secondary_button;
 use crate::theme::size::*;
@@ -61,15 +61,8 @@ pub fn confirm(
         dialog
             .w(DIALOG_WIDTH)
             .bg(cx.theme().popover)
-            // A styled title is the only way to the design's 18 px, and the
-            // library then no longer takes the dialog's accessible name from
-            // it.
-            .title(
-                div()
-                    .text_size(TYPE_TITLE)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(title),
-            )
+            // A plain string keeps the dialog's accessible name.
+            .title(title)
             // Enter reaching the dialog must not confirm anything.
             .on_ok(|_, _, _| false)
             .child(div().flex().flex_col().gap(SPACE_1).children(changes))

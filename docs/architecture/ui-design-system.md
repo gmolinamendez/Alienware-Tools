@@ -40,7 +40,7 @@ home in the five tabs; the placement given is a proposal.
 | Restore the previous power mode on exit and suspend | Settings, Cooling | Default on |
 | Enable overclocking controls | Settings, Cooling | Default off |
 | Enable disk sensors | Settings, Monitoring | Default on |
-| NumLock blink on power mode change | Settings, Application | Default on |
+| CapsLock blink on power mode change | Settings, Application | Default on. Legacy calls it "NumLock indicator", but the code toggles CapsLock |
 
 ### 1.2 Lighting (`alienrgb-gui`, Lights tab)
 
@@ -367,6 +367,9 @@ The point table is horizontal: a 72 wide label column ("°C", "%"), then one 56 
 point with two 28 high number inputs and a remove button in a 24 high footer. It scrolls
 sideways and keeps the selected point visible.
 
+The Fans centre column (toolbar, plot, point table) is **not** a padded card: it has no padding or
+header of its own, because the heights above only fit that way. The side columns are cards.
+
 ### 4.3 Lighting
 
 ```
@@ -507,17 +510,28 @@ user enables control. This is a deliberate change of behaviour.
 lighting" (`write_fg`). Clicking it opens a popover with one Enable or Disable button per domain.
 While a domain is enabled, its tab shows a slim `write_bg` banner with "Disable".
 
-**Enable dialog** states what will start (the active profile's settings, listed), what stops on
+**Enable dialog** states what will start (the active profile's settings, listed; never the
+guarded settings below, which it shows as skipped), what stops on
 Disable or exit (fan boost is reset; the previous power mode is restored if that setting is on),
 and buttons "Cancel" and "Enable cooling control". Saved preference never enables a domain.
 
 **Two-step editing.** Edits to curves, TCC, XMP, power mode and CPU boost are drafts. **Apply**
 opens a confirmation listing each change as old → new. Lighting edits preview on screen; with
 lighting enabled they apply to devices as they are made, because the dialog already granted
-continuous writes.
+continuous writes. Power-button lights are the exception (below).
 
 **Always confirmed, even when enabled:** TCC, XMP, G-Mode from the UI, maximum boost
 calibration, power-button light settings, clearing a device or all curves.
+
+**Guarded settings: TCC, XMP and power-button light settings.** Each is written only after that
+action's own confirmation. No automatic path ever writes them: not enabling a domain, profile
+auto switch, AC/battery change, resume from sleep, hotkeys, tray, a settings toggle or restarting
+monitoring. TCC and XMP also need the "Enable overclocking controls" setting, without which they
+cannot be written at all. When a profile holds such values, these paths apply the rest, skip the
+guarded ones and show it: "Skipped: TCC, XMP. Apply them from Fans." The skipped values stay
+marked as not applied until the user applies and confirms them. Any colour or effect write to a
+light flagged as power button counts as a power-button setting, so those lights are left
+unchanged.
 
 **Paths with no dialog** (hotkeys, F17, F18, tray, profile auto switch, AC/battery change, resume
 from sleep, settings toggles that restart monitoring) act only inside enabled domains. Otherwise

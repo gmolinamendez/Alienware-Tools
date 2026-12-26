@@ -5,7 +5,6 @@ use alien_core::{Capabilities, Percent, PowerMode};
 
 use super::session::{State, boosts_match, fan_boosts};
 use super::{Action, CoolingControl};
-use crate::BackendError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModeSource {
@@ -21,9 +20,16 @@ pub struct DisableReport {
     pub applied_mode: Option<(u8, ModeSource)>,
 }
 
-/// Control is off, but not everything was undone. Call `disable` again.
+/// Control is off, but the machine needs attention.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum DisableError {
+    /// This session changed neither the power mode nor the fans, so nothing was
+    /// written: another program may be controlling the fans on purpose.
+    #[error("manual mode was not set by this session (mode readable: {readable})")]
+    ManualModeNotOurs { readable: bool },
+    /// G-mode is still on because turning it off could end in manual mode.
+    #[error("turn G-mode off with the keyboard key first (fan boost reset: {boost_reset})")]
+    GModeNeedsKeyboard { boost_reset: bool },
     /// Fans were set to full instead of being reset.
     #[error("the machine is still in manual mode (fans at full: {fans_at_full})")]
     StillInManualMode { fans_at_full: bool },
@@ -34,117 +40,134 @@ pub enum DisableError {
     },
 }
 
+enum ModeOutcome {
+    /// The mode is as it should be. Holds what was applied to get there.
+    Restored(Option<(u8, ModeSource)>),
+    Failed,
+    NeedsKeyboard,
+}
+
+struct FanWrite {
+    confirmed: bool,
+    /// The power mode code read after the write.
+    mode_after: Option<u8>,
+}
+
 impl CoolingControl {
     /// Revokes the permit, then returns to a BIOS power mode and resets fan
     /// boost. `restore_previous_mode` is the user's setting. It only decides
-    /// between BIOS modes: manual mode is always left.
+    /// between BIOS modes: manual mode this session changed is always left.
+    /// After an error that left changes behind, call it again.
     pub fn disable(&self, restore_previous_mode: bool) -> Result<DisableReport, DisableError> {
         let mut state = self.revoke();
         let Some(changes) = &state.changes else {
             return Ok(DisableReport::default());
         };
-        let capabilities = changes.capabilities;
-        let fan_count = capabilities.fan_count;
-        let mut boost_changed = changes.boost;
+        let boost_changed = changes.boost;
         if !changes.mode && !boost_changed {
+            let mode = self.settled_power_mode().map(|mode| mode.raw);
+            if is_manual(mode) {
+                let readable = mode.is_some();
+                return Err(DisableError::ManualModeNotOurs { readable });
+            }
             state.changes = None;
             return Ok(DisableReport::default());
         }
 
-        let (mode_restored, applied_mode) = self.restore_mode(&state, restore_previous_mode);
-
+        let outcome = self.restore_mode(&state, restore_previous_mode);
         if is_manual(self.current_mode()) {
-            let fans_at_full = self.set_every_fan(fan_count, Percent::MAX);
-            if let Some(changes) = &mut state.changes {
-                changes.boost = true;
-            }
+            let fans_at_full = self.hold_fans_full(&mut state);
             return Err(DisableError::StillInManualMode { fans_at_full });
         }
-        if boost_changed {
-            boost_changed = !self.set_every_fan(fan_count, 0);
-        }
-        if !mode_restored || boost_changed {
-            return Err(DisableError::Incomplete {
-                mode_restored,
-                boost_reset: !boost_changed,
-            });
-        }
+        let boost_reset = !boost_changed || self.reset_boost(&mut state)?;
+        let applied_mode = match outcome {
+            ModeOutcome::Restored(applied) if boost_reset => applied,
+            ModeOutcome::NeedsKeyboard => {
+                return Err(DisableError::GModeNeedsKeyboard { boost_reset });
+            }
+            outcome => {
+                return Err(DisableError::Incomplete {
+                    mode_restored: matches!(outcome, ModeOutcome::Restored(_)),
+                    boost_reset,
+                });
+            }
+        };
         state.changes = None;
         Ok(DisableReport { applied_mode })
     }
 
-    /// Changes the power mode if it has to. Returns whether that succeeded and
-    /// which mode was applied.
-    fn restore_mode(
-        &self,
-        state: &State,
-        restore_previous: bool,
-    ) -> (bool, Option<(u8, ModeSource)>) {
+    /// Another program can switch to manual mode at any moment, so the mode is
+    /// read again with the fans at 0.
+    fn reset_boost(&self, state: &mut State) -> Result<bool, DisableError> {
         let Some(changes) = &state.changes else {
-            return (true, None);
+            return Ok(true);
+        };
+        let reset = self.set_every_fan(changes.capabilities.fan_count, 0);
+        if is_manual(reset.mode_after) {
+            let fans_at_full = self.hold_fans_full(state);
+            return Err(DisableError::StillInManualMode { fans_at_full });
+        }
+        Ok(reset.confirmed)
+    }
+
+    /// Changes the power mode if it has to.
+    fn restore_mode(&self, state: &State, restore_previous: bool) -> ModeOutcome {
+        let Some(changes) = &state.changes else {
+            return ModeOutcome::Restored(None);
         };
         let previous = changes.previous;
         let restores = restore_previous && changes.mode;
         let mut current = self.current_mode();
         let mut applied = None;
         if restores && current == Some(PowerMode::G_MODE_RAW) && previous != PowerMode::G_MODE_RAW {
-            current = self.leave_g_mode(changes.capabilities);
+            if !self.can_leave_g_mode(state, changes.capabilities) {
+                return ModeOutcome::NeedsKeyboard;
+            }
+            // A failure shows in the read-back.
+            let _ = self.send(Action::GMode(false));
+            current = self.current_mode();
             if current == Some(previous) {
                 applied = Some((previous, ModeSource::Previous));
             }
         }
         if !(restores && current != Some(previous) || is_manual(current)) {
-            return (true, applied);
+            return ModeOutcome::Restored(applied);
         }
-        let Some((mode, source)) = target(state, previous, restore_previous) else {
-            return (false, applied);
-        };
-        let restored = self.apply_mode(state, current, mode);
-        (restored, restored.then_some((mode, source)))
+        match target(state, previous, restore_previous) {
+            Some((mode, source)) if self.apply_mode(state, current, mode) => {
+                ModeOutcome::Restored(Some((mode, source)))
+            }
+            _ => ModeOutcome::Failed,
+        }
     }
 
-    /// Applies the previous BIOS mode, or else the one the user chose. If that
-    /// fails, sets every fan to full.
-    pub(super) fn leave_manual_mode(&self, state: &mut State) -> Result<PowerMode, BackendError> {
-        let Some(changes) = &state.changes else {
-            return Err(BackendError::ControlOff);
+    /// The tool does not check the stored index it applies, and index 0 is
+    /// manual mode, which needs a mode to go to afterwards.
+    fn can_leave_g_mode(&self, state: &State, capabilities: Capabilities) -> bool {
+        let index = usize::from(self.backend.g_mode_return_index());
+        index < capabilities.power_state_count && (index != 0 || after_g_mode(state).is_some())
+    }
+
+    /// Sets every fan to full, for a machine that may be in manual mode.
+    pub(super) fn hold_fans_full(&self, state: &mut State) -> bool {
+        let Some(changes) = &mut state.changes else {
+            return false;
         };
-        let (previous, fan_count) = (changes.previous, changes.capabilities.fan_count);
-        // A previous G-mode is not a way out: the user just asked to leave it.
-        let restore_previous = previous != PowerMode::G_MODE_RAW;
-        let applied = target(state, previous, restore_previous)
-            .filter(|&(mode, _)| mode != PowerMode::G_MODE_RAW)
-            .is_some_and(|(mode, _)| self.apply_mode(state, None, mode));
-        let reached = applied.then(|| self.backend.settled_snapshot().ok());
-        if let Some(mode) = reached.flatten().and_then(|snapshot| snapshot.power_mode)
-            && mode.raw != PowerMode::MANUAL_RAW
-        {
-            return Ok(mode);
-        }
-        let fans_at_full = self.set_every_fan(fan_count, Percent::MAX);
-        if let Some(changes) = &mut state.changes {
-            changes.boost = true;
-        }
-        Err(BackendError::StillInManualMode { fans_at_full })
+        changes.boost = true;
+        let fan_count = changes.capabilities.fan_count;
+        self.set_every_fan(fan_count, Percent::MAX).confirmed
+    }
+
+    pub(super) fn settled_power_mode(&self) -> Option<PowerMode> {
+        self.backend.settled_snapshot().ok()?.power_mode
     }
 
     fn current_mode(&self) -> Option<u8> {
-        let snapshot = self.backend.settled_snapshot().ok()?;
-        snapshot.power_mode.map(|mode| mode.raw)
-    }
-
-    /// Returns the mode the machine is in afterwards.
-    fn leave_g_mode(&self, capabilities: Capabilities) -> Option<u8> {
-        // The tool does not check the stored index it applies here.
-        if usize::from(self.backend.g_mode_return_index()) < capabilities.power_state_count {
-            // A failure shows in the read-back.
-            let _ = self.send(Action::GMode(false));
-        }
-        self.current_mode()
+        self.settled_power_mode().map(|mode| mode.raw)
     }
 
     /// Applies a BIOS mode and confirms it by reading back.
-    fn apply_mode(&self, state: &State, current: Option<u8>, mode: u8) -> bool {
+    pub(super) fn apply_mode(&self, state: &State, current: Option<u8>, mode: u8) -> bool {
         if mode == PowerMode::G_MODE_RAW {
             // A failure shows in the read-back below.
             let _ = self.send(Action::GMode(true));
@@ -158,13 +181,20 @@ impl CoolingControl {
         self.current_mode() == Some(mode)
     }
 
-    fn set_every_fan(&self, fan_count: usize, boost: u8) -> bool {
+    fn set_every_fan(&self, fan_count: usize, boost: u8) -> FanWrite {
         let wanted = vec![boost; fan_count];
         let Ok(written) = self.send(Action::FanBoost(wanted.clone())) else {
-            return false;
+            return FanWrite {
+                confirmed: false,
+                mode_after: self.current_mode(),
+            };
         };
-        let actual = written.after.ok().as_ref().and_then(fan_boosts);
-        actual.is_some_and(|actual| boosts_match(&wanted, &actual))
+        let after = written.after.ok();
+        let actual = after.as_ref().and_then(fan_boosts);
+        FanWrite {
+            confirmed: actual.is_some_and(|actual| boosts_match(&wanted, &actual)),
+            mode_after: after.and_then(|after| after.power_mode.map(|mode| mode.raw)),
+        }
     }
 }
 
@@ -185,4 +215,12 @@ fn target(state: &State, previous: u8, restore_previous: bool) -> Option<(u8, Mo
     } else {
         chosen.or(previous)
     }
+}
+
+/// The confirmed BIOS mode to apply after turning G-mode off. A previous
+/// G-mode is not one: the point is to leave it.
+pub(super) fn after_g_mode(state: &State) -> Option<u8> {
+    let previous = state.changes.as_ref()?.previous;
+    let (mode, _) = target(state, previous, previous != PowerMode::G_MODE_RAW)?;
+    (mode != PowerMode::G_MODE_RAW).then_some(mode)
 }

@@ -1,6 +1,7 @@
 //! Thermal and power writes. Nothing here runs unless the user enables
 //! cooling control: see [`CoolingControl`].
 
+mod g_mode;
 mod permit;
 mod restore;
 mod session;

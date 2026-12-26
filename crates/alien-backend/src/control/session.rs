@@ -34,7 +34,7 @@ pub(super) struct State {
 }
 
 impl State {
-    fn changes(&mut self, permit: &CoolingPermit) -> Result<&mut Changes, BackendError> {
+    pub(super) fn changes(&mut self, permit: &CoolingPermit) -> Result<&mut Changes, BackendError> {
         if self.active != Some(permit.session) {
             return Err(BackendError::ControlOff);
         }
@@ -139,46 +139,6 @@ impl CoolingControl {
         Ok(result)
     }
 
-    /// Returns the power mode that was reached. Turning G-mode off never ends
-    /// in manual mode without an error.
-    pub fn set_g_mode(
-        &self,
-        permit: &CoolingPermit,
-        on: bool,
-    ) -> Result<Readback<PowerMode>, BackendError> {
-        let mut state = self.state();
-        let capabilities = state.changes(permit)?.capabilities;
-        if !capabilities.g_mode {
-            return Err(BackendError::Unsupported("G-mode"));
-        }
-        // Turning G-mode off applies this stored index, which the tool does
-        // not check, and index 0 is manual mode.
-        let return_index = usize::from(self.backend.g_mode_return_index());
-        if return_index >= capabilities.power_state_count {
-            return Err(BackendError::InvalidValue("stored G-mode return mode"));
-        }
-        if return_index == 0 && state.return_mode.is_none() {
-            self.require_g_mode_off(&state)?;
-            return Err(BackendError::NoReturnMode);
-        }
-        let written = self.send(Action::GMode(on))?;
-        state.changes(permit)?.mode = true;
-        if on {
-            return judge(written, power_mode, |mode| {
-                mode.raw == PowerMode::G_MODE_RAW
-            });
-        }
-        // Turning G-mode off applies a stored mode, which can be manual.
-        match written.after.ok().as_ref().and_then(power_mode) {
-            Some(mode) if mode.raw == PowerMode::G_MODE_RAW => {
-                written.sent?;
-                Ok(Readback::Differs(mode))
-            }
-            Some(mode) if mode.raw != PowerMode::MANUAL_RAW => Ok(Readback::Confirmed(mode)),
-            _ => self.leave_manual_mode(&mut state).map(Readback::Confirmed),
-        }
-    }
-
     /// Takes one value per fan, in fan order.
     pub fn set_fan_boost(
         &self,
@@ -255,26 +215,6 @@ impl CoolingControl {
         )
     }
 
-    /// The tool's other mode commands leave part of G-mode switched on, so it
-    /// is only ever left through its own command.
-    fn require_g_mode_off(&self, state: &State) -> Result<(), BackendError> {
-        let snapshot = self.backend.settled_snapshot()?;
-        let mode = snapshot
-            .power_mode
-            .ok_or(BackendError::Unreadable("power mode"))?;
-        if mode.raw == PowerMode::G_MODE_RAW {
-            // With no return mode and stored index 0, turning G-mode off
-            // here would end in manual mode.
-            let stuck = state.return_mode.is_none() && self.backend.g_mode_return_index() == 0;
-            return Err(if stuck {
-                BackendError::GModeNeedsKeyboard
-            } else {
-                BackendError::GModeOn
-            });
-        }
-        Ok(())
-    }
-
     /// Revokes the permit and returns the state for undoing the changes.
     pub(super) fn revoke(&self) -> MutexGuard<'_, State> {
         let mut state = self.state();
@@ -286,7 +226,7 @@ impl CoolingControl {
         self.backend.write(&Command(action))
     }
 
-    fn state(&self) -> MutexGuard<'_, State> {
+    pub(super) fn state(&self) -> MutexGuard<'_, State> {
         // The state stays usable for restoring if a holder panicked.
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -294,7 +234,7 @@ impl CoolingControl {
 
 /// A matching read-back wins even if the tool reported a failure, such as a
 /// timeout after the write had landed.
-fn judge<T>(
+pub(super) fn judge<T>(
     written: Written,
     read: impl FnOnce(&ThermalSnapshot) -> Option<T>,
     matches: impl FnOnce(&T) -> bool,
@@ -308,7 +248,7 @@ fn judge<T>(
     }
 }
 
-fn power_mode(snapshot: &ThermalSnapshot) -> Option<PowerMode> {
+pub(super) fn power_mode(snapshot: &ThermalSnapshot) -> Option<PowerMode> {
     snapshot.power_mode.clone()
 }
 

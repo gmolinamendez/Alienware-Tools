@@ -1,0 +1,95 @@
+//! G-mode. The tool leaves it by applying a stored power mode of its own,
+//! which can be manual mode, so where it ended up is checked every time.
+
+use alien_core::{PowerMode, Readback};
+
+use super::restore::after_g_mode;
+use super::session::{State, judge, power_mode};
+use super::{Action, CoolingControl, CoolingPermit, Written};
+use crate::BackendError;
+
+impl CoolingControl {
+    /// Returns the power mode that was reached. Turning G-mode off then applies
+    /// the previous mode, or else the one the user chose, if either is known.
+    /// It never ends in manual mode without an error.
+    pub fn set_g_mode(
+        &self,
+        permit: &CoolingPermit,
+        on: bool,
+    ) -> Result<Readback<PowerMode>, BackendError> {
+        let mut state = self.state();
+        let capabilities = state.changes(permit)?.capabilities;
+        if !capabilities.g_mode {
+            return Err(BackendError::Unsupported("G-mode"));
+        }
+        // The tool does not check the stored index, and 0 is manual mode.
+        let return_index = usize::from(self.backend.g_mode_return_index());
+        if return_index >= capabilities.power_state_count {
+            return Err(BackendError::InvalidValue("stored G-mode return mode"));
+        }
+        if return_index == 0 && state.return_mode.is_none() {
+            self.require_g_mode_off(&state)?;
+            return Err(BackendError::NoReturnMode);
+        }
+        let written = self.send(Action::GMode(on))?;
+        state.changes(permit)?.mode = true;
+        if on {
+            return judge(written, power_mode, |mode| {
+                mode.raw == PowerMode::G_MODE_RAW
+            });
+        }
+        self.settle_after_g_mode(&mut state, written)
+    }
+
+    fn settle_after_g_mode(
+        &self,
+        state: &mut State,
+        written: Written,
+    ) -> Result<Readback<PowerMode>, BackendError> {
+        let mut reached = written.after.ok().as_ref().and_then(power_mode);
+        let raw = reached.as_ref().map(|mode| mode.raw);
+        if raw == Some(PowerMode::G_MODE_RAW) {
+            written.sent?;
+            return Ok(reached.map_or(Readback::Unknown, Readback::Differs));
+        }
+        let wanted = after_g_mode(state);
+        if let Some(wanted) = wanted.filter(|&wanted| raw != Some(wanted)) {
+            // A failure shows in the read-back.
+            self.apply_mode(state, raw, wanted);
+            reached = self.settled_power_mode();
+        }
+        match reached {
+            Some(mode) if mode.raw != PowerMode::MANUAL_RAW => {
+                Ok(if wanted.is_none_or(|wanted| wanted == mode.raw) {
+                    Readback::Confirmed(mode)
+                } else {
+                    Readback::Differs(mode)
+                })
+            }
+            _ => Err(BackendError::StillInManualMode {
+                fans_at_full: self.hold_fans_full(state),
+            }),
+        }
+    }
+
+    /// The tool's other mode commands leave part of G-mode switched on, so it
+    /// is only ever left through its own command.
+    pub(super) fn require_g_mode_off(&self, state: &State) -> Result<(), BackendError> {
+        let mode = self
+            .backend
+            .settled_snapshot()?
+            .power_mode
+            .ok_or(BackendError::Unreadable("power mode"))?;
+        if mode.raw != PowerMode::G_MODE_RAW {
+            return Ok(());
+        }
+        // With no return mode and stored index 0, turning G-mode off here
+        // would end in manual mode.
+        let stuck = state.return_mode.is_none() && self.backend.g_mode_return_index() == 0;
+        Err(if stuck {
+            BackendError::GModeNeedsKeyboard
+        } else {
+            BackendError::GModeOn
+        })
+    }
+}

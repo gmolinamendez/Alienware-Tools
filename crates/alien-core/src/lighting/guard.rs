@@ -8,20 +8,32 @@ use crate::LightingInventory;
 #[cfg(test)]
 mod tests;
 
-/// The user's confirmation of the named power-button lights. Build it only from
-/// that action's own confirmation dialog. It is used up by one write.
+/// The user's confirmation of one effect chain on the named power-button
+/// lights. The device stores this write. Build it only from that action's own
+/// confirmation dialog. It is used up by one write.
 #[derive(Debug)]
-pub struct PowerButtonConfirmation(Vec<LightAddress>);
+pub struct PowerButtonConfirmation {
+    lights: Vec<LightAddress>,
+    chain: EffectChain,
+}
 
 impl PowerButtonConfirmation {
-    pub fn for_lights(lights: Vec<LightAddress>) -> Self {
-        Self(lights)
+    /// Refuses a chain that does not hold exactly 2 actions.
+    pub fn new(lights: Vec<LightAddress>, chain: EffectChain) -> Result<Self, LightingError> {
+        let length = chain.actions().len();
+        if length != EffectChain::POWER_BUTTON_ACTIONS {
+            return Err(LightingError::PowerButtonChainLength(length));
+        }
+        Ok(Self { lights, chain })
     }
 }
 
 /// A light write that has passed the guard. It lists single lights, never a
 /// zone, so that a writer cannot reach a skipped light through its zone. Zone
 /// writes pass the zone's members.
+///
+/// A writer must also make no low-level write while any registered device is
+/// absent, because the vendor tool can crash then. That is not checked here.
 #[derive(Debug, PartialEq, Eq)]
 pub struct LightWrite {
     chain: EffectChain,
@@ -42,13 +54,17 @@ impl LightWrite {
     }
 
     /// Includes the selected power-button lights that the confirmation names.
+    /// Refuses a chain other than the confirmed one.
     pub fn confirmed(
         inventory: &LightingInventory,
         lights: &[LightAddress],
         chain: EffectChain,
         confirmation: PowerButtonConfirmation,
     ) -> Result<Self, LightingError> {
-        Self::guarded(inventory, lights, chain, &confirmation.0)
+        if chain != confirmation.chain {
+            return Err(LightingError::ChainNotConfirmed);
+        }
+        Self::guarded(inventory, lights, chain, &confirmation.lights)
     }
 
     pub fn chain(&self) -> &EffectChain {
@@ -93,10 +109,6 @@ impl LightWrite {
             }
         }
 
-        let length = chain.actions().len();
-        if !power_buttons.is_empty() && length != EffectChain::POWER_BUTTON_ACTIONS {
-            return Err(LightingError::PowerButtonChainLength(length));
-        }
         Ok(Self {
             chain,
             targets,

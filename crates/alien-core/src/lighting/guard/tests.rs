@@ -59,7 +59,7 @@ fn confirmed(
     length: usize,
     named: &[LightAddress],
 ) -> Result<LightWrite, LightingError> {
-    let confirmation = PowerButtonConfirmation::for_lights(named.to_vec());
+    let confirmation = PowerButtonConfirmation::new(named.to_vec(), chain(length)?)?;
     LightWrite::confirmed(&inventory(Some(4)), lights, chain(length)?, confirmation)
 }
 
@@ -92,11 +92,31 @@ fn confirmation_of_another_light_does_not_cover_the_power_button() -> Result<(),
 }
 
 #[test]
-fn a_written_power_button_takes_exactly_2_actions() {
+fn only_a_2_action_chain_can_be_confirmed() -> Result<(), LightingError> {
     for length in [1, 3] {
-        let refused = Err(LightingError::PowerButtonChainLength(length));
-        assert_eq!(confirmed(&[RING, POWER], length, &[POWER]), refused);
+        let refused = PowerButtonConfirmation::new(vec![POWER], chain(length)?);
+        assert_eq!(
+            refused.map(drop),
+            Err(LightingError::PowerButtonChainLength(length))
+        );
     }
+    Ok(())
+}
+
+#[test]
+fn a_changed_chain_is_not_covered_by_the_confirmation() -> Result<(), LightingError> {
+    let agreed = chain(2)?;
+    let mut actions = agreed.actions().to_vec();
+    for action in &mut actions {
+        action.colour.blue = 255;
+    }
+    let changed = EffectChain::new(actions)?;
+    let confirmation = PowerButtonConfirmation::new(vec![POWER], agreed)?;
+
+    let write = LightWrite::confirmed(&inventory(Some(4)), &[POWER], changed, confirmation);
+
+    assert_eq!(write, Err(LightingError::ChainNotConfirmed));
+    Ok(())
 }
 
 #[test]

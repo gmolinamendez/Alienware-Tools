@@ -8,6 +8,8 @@ pub enum LightingError {
     ChainTooLong(usize),
     #[error("a power-button chain holds exactly 2 actions (AC, battery), got {0}")]
     PowerButtonChainLength(usize),
+    #[error("the effect chain is not the one that was confirmed")]
+    ChainNotConfirmed,
     #[error("{0:?} is not in the lighting inventory")]
     UnknownLight(LightAddress),
     #[error("{0:?} is not connected")]

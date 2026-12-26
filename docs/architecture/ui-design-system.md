@@ -36,11 +36,11 @@ home in the five tabs; the placement given is a proposal.
 | Maximum boost calibration, stoppable | Fans, curve toolbar | Takes minutes; drives the fan |
 | Restore default boost | Fans, curve toolbar | Sets the fan's maximum boost to 100 |
 | Polling interval | Settings, Monitoring | Default 750 ms |
-| Forced control (curves act outside Manual) | Settings, Cooling | Advanced |
+| Forced control (curves act outside Manual) | Settings, Cooling | Advanced, default off |
 | Restore the previous power mode on exit and suspend | Settings, Cooling | Default on |
 | Enable overclocking controls | Settings, Cooling | Default off |
-| Enable disk sensors | Settings, Monitoring | |
-| NumLock blink on power mode change | Settings, Application | |
+| Enable disk sensors | Settings, Monitoring | Default on |
+| NumLock blink on power mode change | Settings, Application | Default on |
 
 ### 1.2 Lighting (`alienrgb-gui`, Lights tab)
 
@@ -83,9 +83,9 @@ home in the five tabs; the placement given is a proposal.
 | Start with Windows, start minimised, check for updates | Settings, Application | off, off, on |
 | Profile auto switch; ignore desktop | Settings, Application | off, off |
 | Global hotkeys on/off | Settings, Shortcuts. **Flag** | on. List every binding read-only |
-| Lights on; keep power/indicator lights on | Settings, Lighting; quick toggle on Overview | lights on; stored `OffPowerButton` loads 0 and the legacy checkbox shows its inverse, while the backend treats a non-zero value as lit. Verify before wiring |
-| Dim lights and level; dim power/indicator too | Settings, Lighting | level 0-255, default 164 |
-| Lights follow screen state; gamma correction; names on grid; off after N seconds | Settings, Lighting | off, on, off, 30 s |
+| Lights on; keep power/indicator lights on | Settings, Lighting; quick toggle on Overview | on, on. Keep-on is stored inverted: `OffPowerButton = 0` means keep them on |
+| Dim lights and level; dim power/indicator too | Settings, Lighting | off, level 0-255 default 164; power/indicator off |
+| Lights follow screen state; gamma correction; names on grid; off after N seconds | Settings, Lighting | off, on, off; off-after disabled, 30 s when enabled |
 | Software effects master switch | Settings, Lighting | on |
 | On battery: lights off, dim, pause fan control, pause effects | Settings, Battery | all off |
 | Display refresh rate on battery (`dcFreq`) | Settings, Battery. **Flag** | Keep (default), 60, 90, 120, 144, 165, 240, 300, 360 Hz |
@@ -123,10 +123,19 @@ sizes or durations.
 
 ### 2.1 Colour: library theme
 
-`theme.rs` must load this as a `gpui_component` `ThemeConfig` (embedded JSON) and call
-`Theme::apply_config`. That sets both `Theme::colors` and `Theme::tokens`; components read both,
-so assigning `colors` fields directly leaves `tokens` stale. Keys that are not listed fall back
-to the library's dark values or its derived fallbacks.
+`theme.rs` loads this as a `gpui_component` `ThemeConfig` (embedded JSON). Once, after the
+library's `init` (which starts in light mode):
+
+```rust
+let config = Rc::new(serde_json::from_str::<ThemeConfig>(ALIEN_DARK_JSON)?);
+Theme::update(cx, |theme| theme.apply_config(&config));
+```
+
+`Theme::update` keeps `colors`, `tokens` and the Base layer (scrollbar, resize handles) in step
+and refreshes windows; writing through `Theme::global_mut` does not. `apply_config` registers the
+file as the dark theme and switches to dark mode. **Never call `Theme::sync_system_appearance`**:
+on a light-mode PC it would load the light theme. Keys that are not listed fall back to the
+library's dark values or its derived fallbacks.
 
 ```json
 {
@@ -274,8 +283,9 @@ Nothing loops while idle: no pulses, glows or shimmer. Spinners appear only duri
 ## 3. Shared components
 
 Every interactive component has: rest, hover, pressed, focus-visible (2 px `ring`), disabled
-(45% opacity, not focusable), and where relevant selected, loading and error. A control disabled
-by the read-only state shows a lock icon and the tooltip "Read-only. Enable control to apply."
+(45% opacity, not focusable), and where relevant selected, loading and error. A control locked
+by the read-only state is different: it **stays focusable**, ignores activation, and shows a lock
+icon and the tooltip "Read-only. Enable control to apply." on hover and on focus.
 Draft editing stays enabled in read-only state (section 6).
 
 | Component | Build from | Specification and extra states |
@@ -453,7 +463,8 @@ Endpoints move vertically only. A hover readout shows "62 °C, 45 %". Double-cli
 **Editing rule.** New edits keep temperatures strictly increasing: a point stops 1 C short of its
 neighbours. Boost is unrestricted; if a later point is lower than an earlier one, show the
 warning "Boost drops as temperature rises". Imported curves with equal temperatures or other
-shapes are shown unchanged until edited. (Legacy lets points cross and re-sorts them; this is a
+shapes are shown unchanged until edited. The first edit of a point that shares a temperature may
+change its boost only, or move it away from the shared value; other points are not altered. (Legacy lets points cross and re-sorts them; this is a
 deliberate change.)
 
 **Keyboard.** The plot is one tab stop.

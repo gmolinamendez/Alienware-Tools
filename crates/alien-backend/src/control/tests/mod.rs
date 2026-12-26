@@ -44,7 +44,11 @@ struct Machine {
     /// Reads of the power mode that fail once manual mode is entered.
     blind_after_unlock: u8,
     blind: u8,
-    panics_next_read: bool,
+    /// This many of the next state reads panic.
+    read_panics: u8,
+    panics_after_unlock: bool,
+    /// Every run of the tool, as its arguments.
+    launches: Vec<String>,
     writes: Vec<String>,
 }
 
@@ -56,6 +60,9 @@ impl Machine {
             "unlock" => {
                 self.mode = 0;
                 self.blind = self.blind_after_unlock;
+                if std::mem::take(&mut self.panics_after_unlock) {
+                    self.read_panics = 1;
+                }
             }
             "setpower" if self.refuses_power => return "Power mode error.".to_owned(),
             "setpower" => {
@@ -69,7 +76,9 @@ impl Machine {
             "setgmode" => self.mode = MODES.get(self.stage).copied().unwrap_or_default(),
             "setfans" if self.ignores_boost => {}
             "setfans" => {
-                self.panics_next_read = std::mem::take(&mut self.panics_after_a_boost_write);
+                if std::mem::take(&mut self.panics_after_a_boost_write) {
+                    self.read_panics = 1;
+                }
                 for (fan, boost) in self.boost.iter_mut().zip(value.split(',')) {
                     *fan = boost.parse().unwrap_or_default();
                 }
@@ -112,6 +121,7 @@ impl Machine {
     }
 
     fn run(&mut self, args: &[&str]) -> Result<ProcessOutput, ProcessError> {
+        self.launches.push(args.join(" "));
         if std::mem::take(&mut self.busy_once) {
             return Err(ProcessError::StillRunning);
         }
@@ -140,10 +150,10 @@ impl Machine {
                 }
             }
             _ => {
-                assert!(
-                    !std::mem::take(&mut self.panics_next_read),
-                    "scripted panic"
-                );
+                if self.read_panics > 0 {
+                    self.read_panics -= 1;
+                    panic!("scripted panic");
+                }
                 text += &self.snapshot();
             }
         }
@@ -223,6 +233,16 @@ fn boosts(values: [u8; 2]) -> Vec<Percent> {
         .iter()
         .filter_map(|&value| Percent::new(value).ok())
         .collect()
+}
+
+/// Lets the tests that return a `BackendError` use `?` on `enable`.
+impl From<EnableError> for BackendError {
+    fn from(error: EnableError) -> Self {
+        match error {
+            EnableError::Backend(error) => error,
+            EnableError::LoopRunning => Self::Busy,
+        }
+    }
 }
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;

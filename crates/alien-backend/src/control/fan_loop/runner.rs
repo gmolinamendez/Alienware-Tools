@@ -8,13 +8,11 @@ use std::time::Duration;
 
 use alien_core::{PowerMode, Readback};
 
+use super::ending::{Claim, disable_session};
 use super::step::{Decision, LoopState};
 use super::{FanPlan, LoopExit};
 use crate::BackendError;
 use crate::control::{CoolingControl, CoolingPermit, DisableError, DisableReport};
-
-/// Extra tries when leaving manual mode fails.
-const RESTORE_RETRIES: usize = 2;
 
 #[derive(Debug, Clone, Copy)]
 pub struct LoopSettings {
@@ -42,11 +40,10 @@ pub enum Restore {
     Disabled(Result<DisableReport, DisableError>),
     /// Someone else had already disabled it.
     AlreadyDisabled,
-    /// Control was enabled again, which restores nothing. `fans_at_full` is
-    /// set when the machine was still in manual mode.
-    PermitReplaced { fans_at_full: Option<bool> },
-    /// Leaving manual mode itself panicked.
-    Unknown,
+    /// Leaving manual mode panicked, and this is how the second try went.
+    DisabledAfterPanic(Result<DisableReport, DisableError>),
+    /// Both tries panicked. Call [`CoolingControl::disable`].
+    Panicked,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -65,6 +62,8 @@ pub enum StartError {
     AlreadyRunning,
     #[error("manual mode was not confirmed")]
     ManualNotConfirmed,
+    #[error("entering manual mode panicked")]
+    Panicked,
     #[error("the fan loop thread could not start")]
     Thread(#[source] std::io::Error),
     /// The start failed with the machine in manual mode, so control was
@@ -72,7 +71,7 @@ pub enum StartError {
     #[error("{cause}")]
     Undone {
         cause: Box<StartError>,
-        restore: Result<DisableReport, DisableError>,
+        restore: Restore,
     },
     #[error(transparent)]
     Backend(#[from] BackendError),
@@ -99,15 +98,19 @@ impl FanLoop {
             return Err(StartError::ZeroInterval);
         }
         let session = permit.session;
-        claim(&control, permit, &plan)?;
+        // Held here too, so that a failed start is undone before it is freed.
+        let claim = Claim::take(&control, permit, &plan)?;
         let engine = Engine {
+            _claim: Arc::clone(&claim),
             control: Arc::clone(&control),
             permit: CoolingPermit { session },
             plan,
             state: LoopState::default(),
             restore_previous_mode: settings.restore_previous_mode,
         };
-        let started = enter_manual_mode(&control, permit).and_then(|()| {
+        let entered = catch_unwind(AssertUnwindSafe(|| enter_manual_mode(&control, permit)));
+        let entered = entered.unwrap_or(Err(StartError::Panicked));
+        let started = entered.and_then(|()| {
             let (stop, stopped) = mpsc::channel();
             let thread = thread::Builder::new()
                 .name("fan-loop".to_owned())
@@ -132,7 +135,7 @@ impl FanLoop {
     pub fn stop(mut self, request: StopRequest) -> LoopReport {
         self.end(request).unwrap_or(LoopReport {
             exit: LoopExit::Panicked,
-            restore: Restore::Unknown,
+            restore: Restore::Panicked,
         })
     }
 
@@ -147,24 +150,6 @@ impl Drop for FanLoop {
     fn drop(&mut self) {
         self.end(StopRequest::User);
     }
-}
-
-/// Checks the plan and takes the one loop a session may have.
-fn claim(
-    control: &CoolingControl,
-    permit: &CoolingPermit,
-    plan: &FanPlan,
-) -> Result<(), StartError> {
-    let mut state = control.state();
-    let capabilities = state.changes(permit)?.capabilities;
-    if !plan.fits(capabilities.fan_count, capabilities.sensor_count) {
-        return Err(StartError::PlanDoesNotFit);
-    }
-    if state.looping == Some(permit.session) {
-        return Err(StartError::AlreadyRunning);
-    }
-    state.looping = Some(permit.session);
-    Ok(())
 }
 
 fn enter_manual_mode(control: &CoolingControl, permit: &CoolingPermit) -> Result<(), StartError> {
@@ -182,52 +167,24 @@ fn abandon(
     restore_previous_mode: bool,
     cause: StartError,
 ) -> StartError {
-    let mode = control.settled_power_mode().map(|mode| mode.raw);
-    let manual = mode.is_none_or(|mode| mode == PowerMode::MANUAL_RAW);
-    let restore = manual
-        .then(|| disable_session(control, session, restore_previous_mode))
-        .flatten();
-    release(control, session);
-    match restore {
-        Some(restore) => StartError::Undone {
+    // A read that panics leaves the mode unknown, which counts as manual.
+    let mode = catch_unwind(AssertUnwindSafe(|| control.settled_power_mode()));
+    let mode = mode.ok().flatten().map(|mode| mode.raw);
+    if mode.is_some_and(|mode| mode != PowerMode::MANUAL_RAW) {
+        return cause;
+    }
+    match disable_session(control, session, restore_previous_mode, false) {
+        Restore::AlreadyDisabled => cause,
+        restore => StartError::Undone {
             cause: Box::new(cause),
             restore,
         },
-        None => cause,
-    }
-}
-
-/// Disables control if `session` still holds it, trying again if the machine
-/// could not be put right.
-fn disable_session(
-    control: &CoolingControl,
-    session: u64,
-    restore_previous_mode: bool,
-) -> Option<Result<DisableReport, DisableError>> {
-    let state = control.revoke_if(Some(session))?;
-    let mut result = control.restore(state, restore_previous_mode);
-    for _ in 0..RESTORE_RETRIES {
-        let failed = matches!(
-            result,
-            Err(DisableError::StillInManualMode { .. } | DisableError::Incomplete { .. })
-        );
-        // Another session may have taken over since.
-        let Some(state) = failed.then(|| control.revoke_if(None)).flatten() else {
-            break;
-        };
-        result = control.restore(state, restore_previous_mode);
-    }
-    Some(result)
-}
-
-fn release(control: &CoolingControl, session: u64) {
-    let mut state = control.state();
-    if state.looping == Some(session) {
-        state.looping = None;
     }
 }
 
 pub(crate) struct Engine {
+    /// Held only so that dropping the engine frees it.
+    pub(crate) _claim: Arc<Claim>,
     pub(crate) control: Arc<CoolingControl>,
     pub(crate) permit: CoolingPermit,
     pub(crate) plan: FanPlan,
@@ -273,9 +230,9 @@ impl Engine {
         }
     }
 
+    /// Leaves manual mode. Dropping the engine then frees the claim.
     pub(crate) fn finish(self, exit: LoopExit) -> LoopReport {
         let restore = self.leave_manual_mode(exit);
-        release(&self.control, self.permit.session);
         LoopReport { exit, restore }
     }
 
@@ -283,24 +240,9 @@ impl Engine {
         // Restoring the previous mode would undo what someone else just chose.
         let chosen_elsewhere = matches!(exit, LoopExit::ModeChanged | LoopExit::GModeOn);
         let restore_previous = self.restore_previous_mode && !chosen_elsewhere;
-        match disable_session(&self.control, self.permit.session, restore_previous) {
-            Some(result) => Restore::Disabled(result),
-            None => self.after_losing_the_session(),
-        }
-    }
-
-    /// Without a permit the curves are no longer followed. If the session was
-    /// replaced, nothing else may be driving the fans.
-    fn after_losing_the_session(&self) -> Restore {
-        let mut state = self.control.state();
-        if state.is_disabled() {
-            return Restore::AlreadyDisabled;
-        }
-        let another_loop = state.looping.is_some_and(|s| s != self.permit.session);
-        let mode = self.control.settled_power_mode().map(|mode| mode.raw);
-        let manual = mode.is_none_or(|mode| mode == PowerMode::MANUAL_RAW);
-        let fans_at_full =
-            (manual && !another_loop).then(|| self.control.hold_fans_full(&mut state));
-        Restore::PermitReplaced { fans_at_full }
+        // Windows may suspend before a slower stop has written anything.
+        let urgent =
+            exit == LoopExit::Requested(StopRequest::Sleep) && self.state.saw_manual_mode();
+        disable_session(&self.control, self.permit.session, restore_previous, urgent)
     }
 }

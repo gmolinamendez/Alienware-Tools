@@ -19,7 +19,7 @@ pub use fan_loop::{
 };
 pub use permit::{CoolingPermit, OverclockingConfirmer, TccConfirmation, XmpConfirmation};
 pub use restore::{DisableError, DisableReport, ModeSource};
-pub use session::CoolingControl;
+pub use session::{CoolingControl, EnableError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Action {

@@ -3,6 +3,7 @@
 //! [`step`] decides what to do from one reading, without clocks or threads.
 //! [`runner`] is the thread that reads, asks it, and writes.
 
+pub(super) mod ending;
 pub(super) mod runner;
 pub(super) mod step;
 

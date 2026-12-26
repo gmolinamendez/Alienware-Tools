@@ -107,6 +107,25 @@ impl CoolingControl {
         Ok(DisableReport { applied_mode })
     }
 
+    /// Like [`restore`](Self::restore), for when there may be no time for a
+    /// read first: the mode to return to is written at once. Use only for a
+    /// machine last seen in manual mode. A mode chosen since then is lost.
+    pub(super) fn restore_urgently(
+        &self,
+        state: MutexGuard<'_, State>,
+        restore_previous_mode: bool,
+    ) -> Result<DisableReport, DisableError> {
+        let sent = first_target(&state, restore_previous_mode);
+        if let Some((_, _, index)) = sent {
+            // A failure shows in the reads that follow.
+            let _ = self.send(Action::Power(index));
+        }
+        let mut report = self.restore(state, restore_previous_mode)?;
+        let applied = sent.map(|(mode, source, _)| (mode, source));
+        report.applied_mode = report.applied_mode.or(applied);
+        Ok(report)
+    }
+
     /// Another program can switch to manual mode at any moment, so the mode is
     /// read again with the fans at 0.
     fn reset_boost(&self, state: &mut State) -> Result<bool, DisableError> {
@@ -226,6 +245,16 @@ fn target(state: &State, previous: u8, restore_previous: bool) -> Option<(u8, Mo
     } else {
         chosen.or(previous)
     }
+}
+
+/// The BIOS mode a restore would choose and the index that selects it, if the
+/// session changed the mode and a single `setpower` can reach it.
+fn first_target(state: &State, restore_previous: bool) -> Option<(u8, ModeSource, usize)> {
+    let changes = state.changes.as_ref().filter(|changes| changes.mode)?;
+    let (mode, source) = target(state, changes.previous, restore_previous)?;
+    let index = state.known_modes.get(&mode).copied();
+    let index = index.filter(|_| mode != PowerMode::G_MODE_RAW)?;
+    Some((mode, source, index))
 }
 
 /// The confirmed BIOS mode to apply after turning G-mode off. A previous

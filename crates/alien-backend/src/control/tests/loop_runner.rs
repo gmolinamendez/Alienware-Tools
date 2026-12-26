@@ -8,11 +8,12 @@ use std::time::Duration;
 use alien_core::FanCurve;
 
 use super::{G_MODE, Rig, TestResult, boosts, rig};
+use crate::control::fan_loop::ending::Claim;
 use crate::control::fan_loop::runner::Engine;
 use crate::control::fan_loop::step::LoopState;
 use crate::control::{
-    CoolingPermit, DisableError, FanLoop, FanPlan, LoopExit, LoopSettings, Restore, SensorCurve,
-    StartError, StopRequest,
+    CoolingPermit, DisableError, EnableError, FanLoop, FanPlan, LoopExit, LoopSettings, ModeSource,
+    Restore, SensorCurve, StartError, StopRequest,
 };
 
 const SETTINGS: LoopSettings = LoopSettings {
@@ -31,7 +32,7 @@ fn plan() -> Result<FanPlan, &'static str> {
 }
 
 /// Two sensors at 50 and 60 degrees, and a BIOS mode already chosen.
-fn warm() -> Result<(Rig, CoolingPermit), crate::BackendError> {
+fn warm() -> Result<(Rig, CoolingPermit), Box<dyn std::error::Error>> {
     let rig = rig(|machine| machine.temperatures = vec![50, 60]);
     let (permit, _) = rig.control.enable(false)?;
     rig.control.set_power_mode(&permit, 2)?;
@@ -42,10 +43,12 @@ fn warm() -> Result<(Rig, CoolingPermit), crate::BackendError> {
 fn engine() -> Result<(Rig, Engine), Box<dyn std::error::Error>> {
     let (rig, permit) = warm()?;
     rig.control.set_manual_mode(&permit)?;
+    let plan = plan()?;
     let engine = Engine {
+        _claim: Claim::take(&rig.control, &permit, &plan)?,
         control: Arc::clone(&rig.control),
         permit,
-        plan: plan()?,
+        plan,
         state: LoopState::default(),
         restore_previous_mode: true,
     };
@@ -95,6 +98,7 @@ fn a_panic_in_a_step_leaves_manual_mode() -> TestResult {
 
     assert_eq!(report.exit, LoopExit::Panicked);
     assert_eq!(state_of(&rig), (0xa1, [0, 0]));
+    assert!(rig.control.enable(false).is_ok());
     Ok(())
 }
 
@@ -142,7 +146,10 @@ fn a_start_that_cannot_confirm_manual_mode_is_undone() -> TestResult {
 
     assert!(matches!(
         refused,
-        Err(StartError::Undone { restore: Ok(_), .. })
+        Err(StartError::Undone {
+            restore: Restore::Disabled(Ok(_)),
+            ..
+        })
     ));
     assert_eq!(state_of(&rig), (0xa1, [0, 0]));
     Ok(())
@@ -159,7 +166,7 @@ fn an_undone_start_reports_a_restore_that_failed() -> TestResult {
     let held = DisableError::StillInManualMode { fans_at_full: true };
     assert!(matches!(
         refused,
-        Err(StartError::Undone { restore: Err(error), .. }) if error == held
+        Err(StartError::Undone { restore: Restore::Disabled(Err(error)), .. }) if error == held
     ));
     let tries = rig.writes().iter().filter(|w| *w == "setpower=2").count();
     assert_eq!(tries, 4);
@@ -210,20 +217,123 @@ fn stops_writing_once_control_is_disabled() -> TestResult {
 }
 
 #[test]
-fn a_replaced_session_is_not_disabled_and_fans_are_held_full() -> TestResult {
+fn control_cannot_be_enabled_while_a_loop_holds_it() -> TestResult {
     let (rig, engine) = engine()?;
-    let (newer, _) = rig.control.enable(false)?;
+    let refused = rig.control.enable(false);
+    assert!(matches!(refused, Err(EnableError::LoopRunning)));
+
+    // Disabled, but the loop has not finished yet.
+    rig.control.disable(true)?;
+    let refused = rig.control.enable(false);
+    assert!(matches!(refused, Err(EnableError::LoopRunning)));
+
+    engine.finish(LoopExit::Revoked);
+    assert!(rig.control.enable(false).is_ok());
+    Ok(())
+}
+
+#[test]
+fn a_sleep_stop_writes_the_power_mode_before_reading() -> TestResult {
+    let (rig, mut engine) = engine()?;
+    assert_eq!(engine.tick(), None);
+    // With this off, nothing but the first write has to change the mode.
+    engine.restore_previous_mode = false;
+    rig.machine().launches.clear();
+
+    let report = engine.finish(LoopExit::Requested(StopRequest::Sleep));
+
+    let launches = rig.machine().launches.clone();
+    assert_eq!(launches.first().map(String::as_str), Some("setpower=2"));
+    let position = |command: &str| launches.iter().position(|l| l.starts_with(command));
+    assert!(position("setfans=0,0") > position("rpm"));
+    assert_eq!(launches.iter().filter(|l| *l == "setpower=2").count(), 1);
+    let Restore::Disabled(Ok(disabled)) = report.restore else {
+        return Err("not disabled".into());
+    };
+    assert_eq!(disabled.applied_mode, Some((0xa1, ModeSource::ReturnMode)));
+    assert_eq!(state_of(&rig), (0xa1, [0, 0]));
+    Ok(())
+}
+
+#[test]
+fn a_sleep_stop_whose_first_write_fails_holds_the_fans_full() -> TestResult {
+    let (rig, mut engine) = engine()?;
+    assert_eq!(engine.tick(), None);
+    rig.machine().refuses_power = true;
+
+    let report = engine.finish(LoopExit::Requested(StopRequest::Sleep));
+
+    let held = DisableError::StillInManualMode { fans_at_full: true };
+    assert_eq!(report.restore, Restore::Disabled(Err(held)));
+    assert_eq!(state_of(&rig), (0, [100, 100]));
+    Ok(())
+}
+
+#[test]
+fn other_stops_and_an_unseen_manual_mode_read_first() -> TestResult {
+    for (request, stepped) in [(StopRequest::User, true), (StopRequest::Sleep, false)] {
+        let (rig, mut engine) = engine()?;
+        if stepped {
+            engine.tick();
+        }
+        rig.machine().launches.clear();
+
+        engine.finish(LoopExit::Requested(request));
+
+        let first = rig.machine().launches.first().cloned();
+        assert!(first.is_some_and(|first| first.starts_with("rpm")));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_panic_while_leaving_is_tried_again() -> TestResult {
+    let (rig, mut engine) = engine()?;
+    assert_eq!(engine.tick(), None);
+    rig.machine().read_panics = 1;
 
     let report = engine.finish(LoopExit::Requested(StopRequest::User));
 
-    assert_eq!(
-        report.restore,
-        Restore::PermitReplaced {
-            fans_at_full: Some(true)
-        }
-    );
-    assert_eq!(state_of(&rig), (0, [100, 100]));
-    assert!(rig.control.set_fan_boost(&newer, &boosts([9, 9])).is_ok());
+    assert!(matches!(report.restore, Restore::DisabledAfterPanic(Ok(_))));
+    assert_eq!(state_of(&rig), (0xa1, [0, 0]));
+    assert!(rig.control.enable(false).is_ok());
+    Ok(())
+}
+
+#[test]
+fn two_panics_are_reported_and_control_stays_usable() -> TestResult {
+    let (rig, mut engine) = engine()?;
+    assert_eq!(engine.tick(), None);
+    rig.machine().read_panics = 2;
+
+    let report = engine.finish(LoopExit::Requested(StopRequest::User));
+
+    assert_eq!(report.restore, Restore::Panicked);
+    rig.control.disable(true)?;
+    assert_eq!(state_of(&rig), (0xa1, [0, 0]));
+    assert!(rig.control.enable(false).is_ok());
+    Ok(())
+}
+
+#[test]
+fn a_panic_entering_manual_mode_is_undone() -> TestResult {
+    let (rig, _) = warm()?;
+    rig.control.disable(true)?;
+    // A new session that has changed nothing before entering manual mode.
+    let (permit, _) = rig.control.enable(false)?;
+    rig.machine().panics_after_unlock = true;
+
+    let refused = FanLoop::start(Arc::clone(&rig.control), &permit, plan()?, SETTINGS);
+
+    assert!(matches!(
+        refused,
+        Err(StartError::Undone {
+            restore: Restore::Disabled(Ok(_)),
+            ..
+        })
+    ));
+    assert_eq!(state_of(&rig), (0xa1, [0, 0]));
+    assert!(rig.control.enable(false).is_ok());
     Ok(())
 }
 

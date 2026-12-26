@@ -43,6 +43,7 @@ pub(crate) struct LoopState {
     written: Option<Vec<u8>>,
     bad_reads: u8,
     bad_writes: u8,
+    saw_manual_mode: bool,
 }
 
 impl LoopState {
@@ -63,6 +64,7 @@ impl LoopState {
         }
 
         let temperatures = temperatures(snapshot);
+        self.saw_manual_mode |= mode.is_some();
         // Without the mode, nothing shows that the reading can be trusted.
         let blind = mode.is_none();
         if blind || plan.sensors().any(|sensor| unread(&temperatures, sensor)) {
@@ -75,6 +77,12 @@ impl LoopState {
         let targets = self.targets(plan, &temperatures, blind);
         let wanted = self.hold(targets);
         self.write_if_needed(snapshot, wanted)
+    }
+
+    /// Whether a reading has shown manual mode. Any other mode ends the loop,
+    /// so this holds until it does.
+    pub(crate) fn saw_manual_mode(&self) -> bool {
+        self.saw_manual_mode
     }
 
     /// Takes the result of the write the last step asked for.

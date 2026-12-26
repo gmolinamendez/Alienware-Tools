@@ -12,6 +12,15 @@ use super::{
 };
 use crate::BackendError;
 
+#[derive(Debug, thiserror::Error)]
+pub enum EnableError {
+    /// Stop the loop, or disable control and let the loop end, then try again.
+    #[error("a fan loop is running or still finishing")]
+    LoopRunning,
+    #[error(transparent)]
+    Backend(#[from] BackendError),
+}
+
 /// What was changed since control was first enabled and still needs undoing.
 #[derive(Debug)]
 pub(super) struct Changes {
@@ -41,10 +50,6 @@ impl State {
             return Err(BackendError::ControlOff);
         }
         self.changes.as_mut().ok_or(BackendError::ControlOff)
-    }
-
-    pub(super) fn is_disabled(&self) -> bool {
-        self.active.is_none()
     }
 
     fn require_return_mode(&self) -> Result<(), BackendError> {
@@ -77,11 +82,14 @@ impl CoolingControl {
     pub fn enable(
         &self,
         overclocking: bool,
-    ) -> Result<(CoolingPermit, Option<OverclockingConfirmer>), BackendError> {
+    ) -> Result<(CoolingPermit, Option<OverclockingConfirmer>), EnableError> {
         let mut state = self.state();
+        if state.looping.is_some() {
+            return Err(EnableError::LoopRunning);
+        }
         let capabilities = self.backend.capabilities()?;
         if capabilities.fan_count == 0 {
-            return Err(BackendError::NoFanDevice);
+            return Err(BackendError::NoFanDevice.into());
         }
         let snapshot = self.backend.thermal_snapshot()?;
         let previous = snapshot
@@ -110,8 +118,12 @@ impl CoolingControl {
         state.changes(permit)?;
         self.require_g_mode_off(&state)?;
         state.require_return_mode()?;
-        let written = self.send(Action::Manual)?;
-        state.changes(permit)?.mode = true;
+        // Marked first, so that a panic during the write is still undone.
+        let changes = state.changes(permit)?;
+        let marked = std::mem::replace(&mut changes.mode, true);
+        let written = self
+            .send(Action::Manual)
+            .inspect_err(|_| changes.mode = marked)?;
         judge(written, power_mode, |mode| {
             mode.raw == PowerMode::MANUAL_RAW
         })

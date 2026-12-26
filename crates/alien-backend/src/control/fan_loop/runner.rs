@@ -67,6 +67,13 @@ pub enum StartError {
     ManualNotConfirmed,
     #[error("the fan loop thread could not start")]
     Thread(#[source] std::io::Error),
+    /// The start failed with the machine in manual mode, so control was
+    /// disabled. `restore` says how that went.
+    #[error("{cause}")]
+    Undone {
+        cause: Box<StartError>,
+        restore: Result<DisableReport, DisableError>,
+    },
     #[error(transparent)]
     Backend(#[from] BackendError),
 }
@@ -111,10 +118,7 @@ impl FanLoop {
                 thread: Some(thread),
             })
         });
-        if started.is_err() {
-            abandon(&control, session, settings.restore_previous_mode);
-        }
-        started
+        started.map_err(|cause| abandon(&control, session, settings.restore_previous_mode, cause))
     }
 
     pub fn is_running(&self) -> bool {
@@ -172,15 +176,48 @@ fn enter_manual_mode(control: &CoolingControl, permit: &CoolingPermit) -> Result
 
 /// Undoes a start that failed. A machine that is not in manual mode is left
 /// alone, so that the user can correct the cause and try again.
-fn abandon(control: &CoolingControl, session: u64, restore_previous_mode: bool) {
+fn abandon(
+    control: &CoolingControl,
+    session: u64,
+    restore_previous_mode: bool,
+    cause: StartError,
+) -> StartError {
     let mode = control.settled_power_mode().map(|mode| mode.raw);
-    if mode.is_none_or(|mode| mode == PowerMode::MANUAL_RAW)
-        && let Some(state) = control.revoke_if(Some(session))
-    {
-        // Disabling holds the fans at full if it cannot leave manual mode.
-        let _ = control.restore(state, restore_previous_mode);
-    }
+    let manual = mode.is_none_or(|mode| mode == PowerMode::MANUAL_RAW);
+    let restore = manual
+        .then(|| disable_session(control, session, restore_previous_mode))
+        .flatten();
     release(control, session);
+    match restore {
+        Some(restore) => StartError::Undone {
+            cause: Box::new(cause),
+            restore,
+        },
+        None => cause,
+    }
+}
+
+/// Disables control if `session` still holds it, trying again if the machine
+/// could not be put right.
+fn disable_session(
+    control: &CoolingControl,
+    session: u64,
+    restore_previous_mode: bool,
+) -> Option<Result<DisableReport, DisableError>> {
+    let state = control.revoke_if(Some(session))?;
+    let mut result = control.restore(state, restore_previous_mode);
+    for _ in 0..RESTORE_RETRIES {
+        let failed = matches!(
+            result,
+            Err(DisableError::StillInManualMode { .. } | DisableError::Incomplete { .. })
+        );
+        // Another session may have taken over since.
+        let Some(state) = failed.then(|| control.revoke_if(None)).flatten() else {
+            break;
+        };
+        result = control.restore(state, restore_previous_mode);
+    }
+    Some(result)
 }
 
 fn release(control: &CoolingControl, session: u64) {
@@ -243,26 +280,13 @@ impl Engine {
     }
 
     fn leave_manual_mode(&self, exit: LoopExit) -> Restore {
-        let session = self.permit.session;
         // Restoring the previous mode would undo what someone else just chose.
         let chosen_elsewhere = matches!(exit, LoopExit::ModeChanged | LoopExit::GModeOn);
         let restore_previous = self.restore_previous_mode && !chosen_elsewhere;
-        let Some(state) = self.control.revoke_if(Some(session)) else {
-            return self.after_losing_the_session();
-        };
-        let mut result = self.control.restore(state, restore_previous);
-        for _ in 0..RESTORE_RETRIES {
-            let failed = matches!(
-                result,
-                Err(DisableError::StillInManualMode { .. } | DisableError::Incomplete { .. })
-            );
-            // Another session may have taken over since.
-            let Some(state) = failed.then(|| self.control.revoke_if(None)).flatten() else {
-                break;
-            };
-            result = self.control.restore(state, restore_previous);
+        match disable_session(&self.control, self.permit.session, restore_previous) {
+            Some(result) => Restore::Disabled(result),
+            None => self.after_losing_the_session(),
         }
-        Restore::Disabled(result)
     }
 
     /// Without a permit the curves are no longer followed. If the session was

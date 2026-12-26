@@ -50,9 +50,9 @@ impl Bench {
                 boost: Some(boost),
                 raw_boost: Some(boost),
             });
-        let temperatures = temperatures.iter().map(|&degrees| TemperatureReading {
-            // Names may repeat, so these two differ only to test reordering.
-            name: if degrees < 0.0 { "A" } else { "B" }.to_owned(),
+        let temperatures = temperatures.iter().enumerate();
+        let temperatures = temperatures.map(|(position, &degrees)| TemperatureReading {
+            name: format!("Sensor {position}"),
             temperature: Celsius::new(degrees).ok(),
         });
         ThermalSnapshot {
@@ -135,15 +135,56 @@ fn a_change_of_one_point_is_written() -> TestResult {
 }
 
 #[test]
-fn an_unread_sensor_with_no_history_means_full() -> TestResult {
+fn an_unread_sensor_with_no_history_means_full_for_its_fans() -> TestResult {
     let mut bench = bench()?;
-    let mut snapshot = bench.snapshot(&[40.0, 40.0]);
-    if let Some(sensor) = snapshot.temperatures.get_mut(1) {
-        sensor.temperature = None;
-    }
 
-    // Only the second fan has the unread sensor, but no fan may be low.
+    // Only the second fan follows the unread sensor.
+    assert_eq!(bench.step([40.0, 0.0]), write([40, 100]));
+    Ok(())
+}
+
+#[test]
+fn a_dead_sensor_that_drives_no_fan_is_ignored() -> TestResult {
+    let mut bench = bench()?;
+    bench.plan = FanPlan::new(vec![vec![follow(0)], vec![follow(0)]]).ok_or("plan")?;
+
+    assert_eq!(bench.step([40.0, 0.0]), write([40, 40]));
+    for _ in 0..3 {
+        assert_eq!(bench.step([40.0, 0.0]), Decision::Keep);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_failed_first_reading_sends_the_fans_to_full() -> TestResult {
+    let mut bench = bench()?;
+
+    assert_eq!(bench.read(None), write([100, 100]));
+    assert_eq!(bench.read(None), Decision::Keep);
+    Ok(())
+}
+
+#[test]
+fn the_limit_holds_while_the_mode_is_unreadable() -> TestResult {
+    let mut bench = bench()?;
+    bench.step([50.0, 50.0]);
+    let mut snapshot = bench.snapshot(&[95.0, 50.0]);
+    snapshot.power_mode = None;
+
     assert_eq!(bench.read(Some(snapshot)), write([100, 100]));
+    Ok(())
+}
+
+#[test]
+fn an_unreadable_mode_never_lowers_a_fan() -> TestResult {
+    let mut bench = bench()?;
+    bench.step([80.0, 80.0]);
+    bench.step([40.0, 40.0]);
+    bench.step([40.0, 40.0]);
+    let mut snapshot = bench.snapshot(&[40.0, 40.0]);
+    snapshot.power_mode = None;
+
+    assert_eq!(bench.read(Some(snapshot)), Decision::Keep);
     Ok(())
 }
 
@@ -154,8 +195,9 @@ fn an_unread_sensor_never_lowers_a_fan() -> TestResult {
     bench.step([40.0, 40.0]);
     bench.step([40.0, 40.0]);
 
-    // A zero is a failed read, not a cold sensor.
-    assert_eq!(bench.step([40.0, 0.0]), Decision::Keep);
+    // A zero is a failed read, not a cold sensor. Only the second fan follows
+    // that sensor, so only it is held.
+    assert_eq!(bench.step([40.0, 0.0]), write([40, 80]));
     Ok(())
 }
 
@@ -163,12 +205,13 @@ fn an_unread_sensor_never_lowers_a_fan() -> TestResult {
 fn three_missed_readings_in_a_row_leave_manual_mode() -> TestResult {
     let mut bench = bench()?;
     let leave = Decision::Leave(LoopExit::ReadFailed);
+    bench.step([50.0, 50.0]);
     let mut no_mode = bench.snapshot(&[50.0, 50.0]);
     no_mode.power_mode = None;
 
     assert_eq!(bench.read(None), Decision::Keep);
     assert_eq!(bench.read(None), Decision::Keep);
-    assert_ne!(bench.step([50.0, 50.0]), leave);
+    assert_eq!(bench.step([50.0, 50.0]), Decision::Keep);
     assert_eq!(bench.read(None), Decision::Keep);
     assert_eq!(bench.read(Some(no_mode)), Decision::Keep);
     assert_eq!(bench.step([50.0, 0.0]), leave);
@@ -215,19 +258,19 @@ fn leaves_when_someone_else_chooses_a_mode() -> TestResult {
 }
 
 #[test]
-fn leaves_when_the_sensors_change() -> TestResult {
+fn leaves_when_the_fans_or_sensors_change() -> TestResult {
     let leave = Decision::Leave(LoopExit::HardwareChanged);
     let mut bench = bench()?;
     bench.step([50.0, 50.0]);
 
     let added = bench.snapshot(&[50.0, 50.0, 50.0]);
     assert_eq!(bench.read(Some(added)), leave);
-    let mut renamed = bench.snapshot(&[50.0, 50.0]);
-    renamed.temperatures.reverse();
-    if let Some(sensor) = renamed.temperatures.first_mut() {
-        sensor.name = "C".to_owned();
-    }
-    assert_eq!(bench.read(Some(renamed)), leave);
+    let mut swapped = bench.snapshot(&[50.0, 50.0]);
+    swapped.temperatures.reverse();
+    assert_eq!(bench.read(Some(swapped)), leave);
+    let mut fewer_fans = bench.snapshot(&[50.0, 50.0]);
+    fewer_fans.fans.pop();
+    assert_eq!(bench.read(Some(fewer_fans)), leave);
     Ok(())
 }
 

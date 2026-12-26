@@ -49,16 +49,13 @@ impl LoopState {
     /// `None` means the whole reading failed.
     pub(crate) fn step(&mut self, plan: &FanPlan, reading: Option<&ThermalSnapshot>) -> Decision {
         let Some(snapshot) = reading else {
-            return self.missed_read();
+            return self.missed_read(plan);
         };
         let mode = snapshot.power_mode.as_ref().map(|mode| mode.raw);
         if snapshot.g_mode == Some(true) || mode == Some(PowerMode::G_MODE_RAW) {
             return Decision::Leave(LoopExit::GModeOn);
         }
-        let Some(mode) = mode else {
-            return self.missed_read();
-        };
-        if mode != PowerMode::MANUAL_RAW {
+        if mode.is_some_and(|mode| mode != PowerMode::MANUAL_RAW) {
             return Decision::Leave(LoopExit::ModeChanged);
         }
         if !self.same_hardware(plan, snapshot) {
@@ -66,15 +63,16 @@ impl LoopState {
         }
 
         let temperatures = temperatures(snapshot);
-        if temperatures.iter().any(Option::is_none) {
-            self.bad_reads = self.bad_reads.saturating_add(1);
-            if self.bad_reads >= MAX_BAD_READS {
+        // Without the mode, nothing shows that the reading can be trusted.
+        let blind = mode.is_none();
+        if blind || plan.sensors().any(|sensor| unread(&temperatures, sensor)) {
+            if self.count_bad_read() {
                 return Decision::Leave(LoopExit::ReadFailed);
             }
         } else {
             self.bad_reads = 0;
         }
-        let targets = self.targets(plan, &temperatures);
+        let targets = self.targets(plan, &temperatures, blind);
         let wanted = self.hold(targets);
         self.write_if_needed(snapshot, wanted)
     }
@@ -89,13 +87,24 @@ impl LoopState {
         self.strike()
     }
 
-    fn missed_read(&mut self) -> Decision {
-        self.bad_reads = self.bad_reads.saturating_add(1);
-        if self.bad_reads >= MAX_BAD_READS {
-            Decision::Leave(LoopExit::ReadFailed)
-        } else {
-            Decision::Keep
+    /// With no earlier value to hold, the fans go to full at once: manual mode
+    /// may have left them stopped.
+    fn missed_read(&mut self, plan: &FanPlan) -> Decision {
+        if self.count_bad_read() {
+            return Decision::Leave(LoopExit::ReadFailed);
         }
+        if self.wanted.is_some() {
+            return Decision::Keep;
+        }
+        let full = vec![Percent::MAX; plan.fans().len()];
+        self.wanted = Some(full.clone());
+        write(&full)
+    }
+
+    /// Whether manual mode has to be left.
+    fn count_bad_read(&mut self) -> bool {
+        self.bad_reads = self.bad_reads.saturating_add(1);
+        self.bad_reads >= MAX_BAD_READS
     }
 
     fn strike(&mut self) -> Option<LoopExit> {
@@ -119,14 +128,14 @@ impl LoopState {
         }
     }
 
-    /// An unread sensor could be the hottest, so while one is missing no fan
-    /// goes below its last value, or below full if it has none.
-    fn targets(&self, plan: &FanPlan, temperatures: &[Option<f32>]) -> Vec<u8> {
+    /// An unread sensor could be the hottest, so while one of a fan's sensors
+    /// is missing, that fan does not go below its last value, or below full if
+    /// it has none. A blind reading holds every fan so.
+    fn targets(&self, plan: &FanPlan, temperatures: &[Option<f32>], blind: bool) -> Vec<u8> {
         let hot = temperatures
             .iter()
             .flatten()
             .any(|&degrees| degrees >= HARD_LIMIT_CELSIUS);
-        let unread = temperatures.iter().any(Option::is_none);
         plan.fans()
             .iter()
             .enumerate()
@@ -140,7 +149,11 @@ impl LoopState {
                     Some((&entry.curve, degrees.ceil() as u8))
                 });
                 let from_curves = highest_boost(readable).unwrap_or(0);
-                if !unread {
+                let hold = blind
+                    || curves
+                        .iter()
+                        .any(|entry| unread(temperatures, entry.sensor));
+                if !hold {
                     return from_curves;
                 }
                 let last = self.wanted.as_ref().and_then(|wanted| wanted.get(fan));
@@ -182,12 +195,17 @@ impl LoopState {
         if unchanged {
             return Decision::Keep;
         }
-        let boosts = wanted
-            .iter()
-            .filter_map(|&value| Percent::new(value).ok())
-            .collect();
-        Decision::Write(boosts)
+        write(&wanted)
     }
+}
+
+fn write(values: &[u8]) -> Decision {
+    let boosts = values.iter().filter_map(|&v| Percent::new(v).ok());
+    Decision::Write(boosts.collect())
+}
+
+fn unread(temperatures: &[Option<f32>], sensor: usize) -> bool {
+    temperatures.get(sensor).copied().flatten().is_none()
 }
 
 /// A running machine is never at zero degrees or below, so such a value is a

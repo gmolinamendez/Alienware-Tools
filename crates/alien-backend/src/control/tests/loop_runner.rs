@@ -140,8 +140,30 @@ fn a_start_that_cannot_confirm_manual_mode_is_undone() -> TestResult {
 
     let refused = FanLoop::start(Arc::clone(&rig.control), &permit, plan()?, SETTINGS);
 
-    assert!(refused.is_err());
+    assert!(matches!(
+        refused,
+        Err(StartError::Undone { restore: Ok(_), .. })
+    ));
     assert_eq!(state_of(&rig), (0xa1, [0, 0]));
+    Ok(())
+}
+
+#[test]
+fn an_undone_start_reports_a_restore_that_failed() -> TestResult {
+    let (rig, permit) = warm()?;
+    rig.machine().blind_after_unlock = 1;
+    rig.machine().refuses_power = true;
+
+    let refused = FanLoop::start(Arc::clone(&rig.control), &permit, plan()?, SETTINGS);
+
+    let held = DisableError::StillInManualMode { fans_at_full: true };
+    assert!(matches!(
+        refused,
+        Err(StartError::Undone { restore: Err(error), .. }) if error == held
+    ));
+    let tries = rig.writes().iter().filter(|w| *w == "setpower=2").count();
+    assert_eq!(tries, 4);
+    assert_eq!(state_of(&rig), (0, [100, 100]));
     Ok(())
 }
 

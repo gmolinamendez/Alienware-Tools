@@ -33,6 +33,11 @@ impl FanPlan {
         &self.0
     }
 
+    /// The sensors that drive a fan.
+    pub(super) fn sensors(&self) -> impl Iterator<Item = usize> {
+        self.0.iter().flatten().map(|entry| entry.sensor)
+    }
+
     /// Whether the plan suits a machine with these counts.
     pub(super) fn fits(&self, fan_count: usize, sensor_count: usize) -> bool {
         self.0.len() == fan_count

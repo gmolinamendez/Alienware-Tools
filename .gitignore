@@ -393,3 +393,6 @@ ASALocalRun/
 /Win32/Release x86/LightFX
 /alienfan-tools/alienfan-SDK_v2/Release x86
 /AlienRGB-SDK/AlienRGB_SDK/Win32/Release x86/ACPI
+
+# Rust build output
+/target/

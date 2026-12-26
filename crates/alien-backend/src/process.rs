@@ -1,0 +1,187 @@
+//! Runs an external program directly, never through a shell, with a time
+//! limit and a size limit on its output.
+
+use std::ffi::OsStr;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Sender};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(10);
+
+#[derive(Debug, Clone, Copy)]
+pub struct ProcessLimits {
+    pub timeout: Duration,
+    /// Applies to standard output and standard error separately.
+    pub max_output_bytes: usize,
+}
+
+/// What a finished program returned. A non-zero exit code is not an error
+/// here: only the caller knows what each program means by it.
+#[derive(Debug)]
+pub struct ProcessOutput {
+    pub exit_code: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutputStream {
+    Stdout,
+    Stderr,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProcessError {
+    #[error("program must be an absolute path to an executable: {}", .0.display())]
+    ProgramNotAllowed(PathBuf),
+    #[error("could not start {}", .program.display())]
+    Spawn {
+        program: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("program did not finish within {0:?}")]
+    Timeout(Duration),
+    #[error("{stream:?} exceeded {limit} bytes")]
+    OutputTooLarge { stream: OutputStream, limit: usize },
+    #[error("could not read {stream:?}")]
+    Read {
+        stream: OutputStream,
+        #[source]
+        source: io::Error,
+    },
+    #[error("could not wait for the program")]
+    Wait(#[source] io::Error),
+}
+
+type ReadResult = (OutputStream, io::Result<Vec<u8>>);
+
+/// Runs `program` with `args` and collects its output.
+///
+/// The program is killed if it breaks a limit. Processes it started itself are
+/// not killed, but they cannot make this call outlive the timeout.
+pub fn run_process<A: AsRef<OsStr>>(
+    program: &Path,
+    args: &[A],
+    limits: ProcessLimits,
+) -> Result<ProcessOutput, ProcessError> {
+    if !is_allowed_program(program) {
+        return Err(ProcessError::ProgramNotAllowed(program.to_path_buf()));
+    }
+
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    hide_console_window(&mut command);
+
+    let started = Instant::now();
+    let child = command.spawn().map_err(|source| ProcessError::Spawn {
+        program: program.to_path_buf(),
+        source,
+    })?;
+    let mut child = KillOnDrop(child);
+
+    let (sender, receiver) = mpsc::channel();
+    let limit = limits.max_output_bytes;
+    if let Some(pipe) = child.0.stdout.take() {
+        read_in_background(pipe, OutputStream::Stdout, limit, sender.clone());
+    }
+    if let Some(pipe) = child.0.stderr.take() {
+        read_in_background(pipe, OutputStream::Stderr, limit, sender.clone());
+    }
+    drop(sender);
+
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+    for _ in 0..2 {
+        let remaining = limits.timeout.saturating_sub(started.elapsed());
+        let (stream, result) = receiver
+            .recv_timeout(remaining)
+            .map_err(|_| ProcessError::Timeout(limits.timeout))?;
+        let bytes = result.map_err(|source| ProcessError::Read { stream, source })?;
+        if bytes.len() > limit {
+            return Err(ProcessError::OutputTooLarge { stream, limit });
+        }
+        match stream {
+            OutputStream::Stdout => stdout = bytes,
+            OutputStream::Stderr => stderr = bytes,
+        }
+    }
+
+    let status = wait_until(&mut child.0, started, limits.timeout)?;
+    Ok(ProcessOutput {
+        exit_code: status.code(),
+        stdout,
+        stderr,
+    })
+}
+
+/// Rejects relative paths, which would be resolved by searching, and on
+/// Windows anything but `.exe`, because batch files run through `cmd.exe`.
+fn is_allowed_program(program: &Path) -> bool {
+    let is_native = !cfg!(windows)
+        || program
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"));
+    program.is_absolute() && is_native
+}
+
+#[cfg(windows)]
+fn hide_console_window(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(not(windows))]
+fn hide_console_window(_command: &mut Command) {}
+
+/// Reads one byte past `limit` at most, so the caller can detect overflow.
+fn read_in_background(
+    pipe: impl Read + Send + 'static,
+    stream: OutputStream,
+    limit: usize,
+    sender: Sender<ReadResult>,
+) {
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let cap = u64::try_from(limit).map_or(u64::MAX, |limit| limit.saturating_add(1));
+        let result = pipe.take(cap).read_to_end(&mut bytes).map(|_| bytes);
+        // The receiver is gone if the call already failed.
+        let _ = sender.send((stream, result));
+    });
+}
+
+fn wait_until(
+    child: &mut Child,
+    started: Instant,
+    timeout: Duration,
+) -> Result<ExitStatus, ProcessError> {
+    loop {
+        if let Some(status) = child.try_wait().map_err(ProcessError::Wait)? {
+            return Ok(status);
+        }
+        if started.elapsed() >= timeout {
+            return Err(ProcessError::Timeout(timeout));
+        }
+        thread::sleep(EXIT_POLL_INTERVAL);
+    }
+}
+
+/// Makes sure no early return leaves the program running.
+struct KillOnDrop(Child);
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        // Both fail harmlessly if the program already exited.
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}

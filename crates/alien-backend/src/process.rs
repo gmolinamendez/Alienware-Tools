@@ -5,7 +5,8 @@ use std::ffi::OsStr;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::mpsc::{self, Sender};
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -43,6 +44,8 @@ pub enum ProcessError {
         #[source]
         source: io::Error,
     },
+    #[error("the previous run has not finished cleaning up")]
+    StillRunning,
     #[error("program did not finish within {0:?}")]
     Timeout(Duration),
     #[error("{stream:?} exceeded {limit} bytes")]
@@ -53,25 +56,106 @@ pub enum ProcessError {
         #[source]
         source: io::Error,
     },
+    #[error("could not collect the program's output")]
+    Collect(#[source] io::Error),
     #[error("could not wait for the program")]
     Wait(#[source] io::Error),
 }
 
 type ReadResult = (OutputStream, io::Result<Vec<u8>>);
 
-/// Runs `program` with `args` and collects its output.
-///
-/// The program is killed if it breaks a limit. Processes it started itself are
-/// not killed, but they cannot make this call outlive the timeout.
-pub fn run_process<A: AsRef<OsStr>>(
-    program: &Path,
-    args: &[A],
+/// Held by everything a run leaves working in the background. While a copy is
+/// alive the runner starts nothing new, so a stuck program or a pipe held open
+/// by a grandchild cannot make threads or processes pile up.
+type Slot = Arc<()>;
+
+#[derive(Debug)]
+pub struct ProcessRunner {
     limits: ProcessLimits,
-) -> Result<ProcessOutput, ProcessError> {
-    if !is_allowed_program(program) {
-        return Err(ProcessError::ProgramNotAllowed(program.to_path_buf()));
+    slot: Slot,
+}
+
+impl ProcessRunner {
+    pub fn new(limits: ProcessLimits) -> Self {
+        Self {
+            limits,
+            slot: Arc::new(()),
+        }
     }
 
+    /// Runs `program` with `args` and collects its output.
+    ///
+    /// The program is killed if it breaks a limit, and the call does not wait
+    /// for it to die. Processes it started itself are not killed.
+    pub fn run<A: AsRef<OsStr>>(
+        &self,
+        program: &Path,
+        args: &[A],
+    ) -> Result<ProcessOutput, ProcessError> {
+        if !is_allowed_program(program) {
+            return Err(ProcessError::ProgramNotAllowed(program.to_path_buf()));
+        }
+        // Not safe against two threads racing here; `CliBackend` serialises
+        // its calls.
+        if Arc::strong_count(&self.slot) > 1 {
+            return Err(ProcessError::StillRunning);
+        }
+        let slot = Arc::clone(&self.slot);
+
+        let started = Instant::now();
+        let mut child = spawn(program, args)?;
+        let result = self.collect(&mut child, started, &slot);
+        if result.is_err() {
+            stop(child, slot);
+        }
+        result
+    }
+
+    fn collect(
+        &self,
+        child: &mut Child,
+        started: Instant,
+        slot: &Slot,
+    ) -> Result<ProcessOutput, ProcessError> {
+        let ProcessLimits {
+            timeout,
+            max_output_bytes: limit,
+        } = self.limits;
+        let receiver = read_pipes(child, limit, slot)?;
+
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        for _ in 0..2 {
+            let remaining = timeout.saturating_sub(started.elapsed());
+            let (stream, result) =
+                receiver
+                    .recv_timeout(remaining)
+                    .map_err(|error| match error {
+                        RecvTimeoutError::Timeout => ProcessError::Timeout(timeout),
+                        RecvTimeoutError::Disconnected => {
+                            ProcessError::Collect(io::ErrorKind::BrokenPipe.into())
+                        }
+                    })?;
+            let bytes = result.map_err(|source| ProcessError::Read { stream, source })?;
+            if bytes.len() > limit {
+                return Err(ProcessError::OutputTooLarge { stream, limit });
+            }
+            match stream {
+                OutputStream::Stdout => stdout = bytes,
+                OutputStream::Stderr => stderr = bytes,
+            }
+        }
+
+        let status = wait_until(child, started, timeout)?;
+        Ok(ProcessOutput {
+            exit_code: status.code(),
+            stdout,
+            stderr,
+        })
+    }
+}
+
+fn spawn<A: AsRef<OsStr>>(program: &Path, args: &[A]) -> Result<Child, ProcessError> {
     let mut command = Command::new(program);
     command
         .args(args)
@@ -79,46 +163,9 @@ pub fn run_process<A: AsRef<OsStr>>(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     hide_console_window(&mut command);
-
-    let started = Instant::now();
-    let child = command.spawn().map_err(|source| ProcessError::Spawn {
+    command.spawn().map_err(|source| ProcessError::Spawn {
         program: program.to_path_buf(),
         source,
-    })?;
-    let mut child = KillOnDrop(child);
-
-    let (sender, receiver) = mpsc::channel();
-    let limit = limits.max_output_bytes;
-    if let Some(pipe) = child.0.stdout.take() {
-        read_in_background(pipe, OutputStream::Stdout, limit, sender.clone());
-    }
-    if let Some(pipe) = child.0.stderr.take() {
-        read_in_background(pipe, OutputStream::Stderr, limit, sender.clone());
-    }
-    drop(sender);
-
-    let mut stdout = Vec::new();
-    let mut stderr = Vec::new();
-    for _ in 0..2 {
-        let remaining = limits.timeout.saturating_sub(started.elapsed());
-        let (stream, result) = receiver
-            .recv_timeout(remaining)
-            .map_err(|_| ProcessError::Timeout(limits.timeout))?;
-        let bytes = result.map_err(|source| ProcessError::Read { stream, source })?;
-        if bytes.len() > limit {
-            return Err(ProcessError::OutputTooLarge { stream, limit });
-        }
-        match stream {
-            OutputStream::Stdout => stdout = bytes,
-            OutputStream::Stderr => stderr = bytes,
-        }
-    }
-
-    let status = wait_until(&mut child.0, started, limits.timeout)?;
-    Ok(ProcessOutput {
-        exit_code: status.code(),
-        stdout,
-        stderr,
     })
 }
 
@@ -143,20 +190,44 @@ fn hide_console_window(command: &mut Command) {
 #[cfg(not(windows))]
 fn hide_console_window(_command: &mut Command) {}
 
+fn read_pipes(
+    child: &mut Child,
+    limit: usize,
+    slot: &Slot,
+) -> Result<Receiver<ReadResult>, ProcessError> {
+    let (sender, receiver) = mpsc::channel();
+    if let Some(pipe) = child.stdout.take() {
+        let stream = OutputStream::Stdout;
+        read_in_background(pipe, stream, limit, sender.clone(), Arc::clone(slot))?;
+    }
+    if let Some(pipe) = child.stderr.take() {
+        let stream = OutputStream::Stderr;
+        read_in_background(pipe, stream, limit, sender, Arc::clone(slot))?;
+    }
+    Ok(receiver)
+}
+
 /// Reads one byte past `limit` at most, so the caller can detect overflow.
 fn read_in_background(
     pipe: impl Read + Send + 'static,
     stream: OutputStream,
     limit: usize,
     sender: Sender<ReadResult>,
-) {
-    thread::spawn(move || {
+    slot: Slot,
+) -> Result<(), ProcessError> {
+    let read = move || {
         let mut bytes = Vec::new();
         let cap = u64::try_from(limit).map_or(u64::MAX, |limit| limit.saturating_add(1));
         let result = pipe.take(cap).read_to_end(&mut bytes).map(|_| bytes);
+        // Freed before sending, so a finished run never looks busy.
+        drop(slot);
         // The receiver is gone if the call already failed.
         let _ = sender.send((stream, result));
-    });
+    };
+    thread::Builder::new()
+        .spawn(read)
+        .map(drop)
+        .map_err(ProcessError::Collect)
 }
 
 fn wait_until(
@@ -175,13 +246,14 @@ fn wait_until(
     }
 }
 
-/// Makes sure no early return leaves the program running.
-struct KillOnDrop(Child);
-
-impl Drop for KillOnDrop {
-    fn drop(&mut self) {
-        // Both fail harmlessly if the program already exited.
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
+/// Kills the program and waits for it elsewhere: one stuck in a driver call
+/// can take arbitrarily long to die.
+fn stop(mut child: Child, slot: Slot) {
+    // Fails harmlessly if the program already exited.
+    let _ = child.kill();
+    // If no thread can be started there is nothing left to do but let go.
+    let _ = thread::Builder::new().spawn(move || {
+        let _ = child.wait();
+        drop(slot);
+    });
 }

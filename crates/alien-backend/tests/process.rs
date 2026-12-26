@@ -2,17 +2,19 @@
 //! it again, filtered to the `helper` test, with a mode after `--`.
 
 use std::error::Error;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use alien_backend::{OutputStream, ProcessError, ProcessLimits, ProcessOutput, run_process};
+use alien_backend::{OutputStream, ProcessError, ProcessLimits, ProcessOutput, ProcessRunner};
 
 const MODE_PREFIX: &str = "mode=";
 const HELPER_ARGS: [&str; 3] = ["helper", "--exact", "--nocapture"];
 const HELPER_SLEEP: Duration = Duration::from_secs(10);
+const ORPHAN_NAP: Duration = Duration::from_secs(3);
 const SHORT_TIMEOUT: Duration = Duration::from_millis(500);
 /// Far above the timeout but below the sleep, so a slow machine does not fail.
 const RETURNED_EARLY: Duration = Duration::from_secs(8);
@@ -42,16 +44,22 @@ fn helper() -> TestResult {
             std::process::exit(3);
         }
         "sleep" => thread::sleep(HELPER_SLEEP),
+        "nap" => thread::sleep(ORPHAN_NAP),
         "flood" => {
             let block = vec![b'x'; LARGE];
             io::stdout().write_all(&block)?;
             io::stderr().write_all(&block)?;
         }
+        "connect" => {
+            let address = args.last().ok_or("missing address")?;
+            let _open_until_exit = TcpStream::connect(address)?;
+            thread::sleep(HELPER_SLEEP);
+        }
         "orphan" => {
             // The child inherits the output pipes and outlives this process.
             Command::new(std::env::current_exe()?)
                 .args(HELPER_ARGS)
-                .args(["--", "mode=sleep"])
+                .args(["--", "mode=nap"])
                 .spawn()?;
         }
         other => return Err(format!("unknown helper mode {other}").into()),
@@ -65,10 +73,18 @@ fn run_helper(
     limits: ProcessLimits,
 ) -> Result<Result<ProcessOutput, ProcessError>, io::Error> {
     let mode = format!("{MODE_PREFIX}{mode}");
+    run_with(&ProcessRunner::new(limits), &mode, extra)
+}
+
+fn run_with(
+    runner: &ProcessRunner,
+    mode: &str,
+    extra: &[&str],
+) -> Result<Result<ProcessOutput, ProcessError>, io::Error> {
     let mut args = HELPER_ARGS.to_vec();
-    args.extend(["--", &mode]);
+    args.extend(["--", mode]);
     args.extend(extra);
-    Ok(run_process(&std::env::current_exe()?, &args, limits))
+    Ok(runner.run(&std::env::current_exe()?, &args))
 }
 
 #[test]
@@ -117,33 +133,61 @@ fn rejects_output_over_the_limit() -> TestResult {
     Ok(())
 }
 
-fn assert_times_out(mode: &str) -> TestResult {
+const SHORT: ProcessLimits = ProcessLimits {
+    timeout: SHORT_TIMEOUT,
+    ..GENEROUS
+};
+
+#[test]
+fn kills_a_program_that_runs_too_long() -> TestResult {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?.to_string();
     let limits = ProcessLimits {
-        timeout: SHORT_TIMEOUT,
+        // Long enough for the helper to start and connect.
+        timeout: Duration::from_secs(2),
         ..GENEROUS
     };
     let started = Instant::now();
-    let result = run_helper(mode, &[], limits)?;
+
+    let result = run_helper("connect", &[&address], limits)?;
 
     assert!(matches!(result, Err(ProcessError::Timeout(_))));
-    assert!(started.elapsed() < RETURNED_EARLY);
+    let (mut connection, _) = listener.accept()?;
+    connection.set_read_timeout(Some(RETURNED_EARLY))?;
+    // The socket closes, cleanly or by reset, only when the helper is gone.
+    let closed = match connection.read(&mut [0]) {
+        Ok(read) => read == 0,
+        Err(error) => error.kind() == io::ErrorKind::ConnectionReset,
+    };
+    assert!(closed);
+    assert!(started.elapsed() < HELPER_SLEEP);
     Ok(())
 }
 
 #[test]
-fn stops_a_program_that_runs_too_long() -> TestResult {
-    assert_times_out("sleep")
-}
+fn starts_nothing_new_while_a_grandchild_keeps_the_pipes_open() -> TestResult {
+    let runner = ProcessRunner::new(SHORT);
+    let mode = format!("{MODE_PREFIX}orphan");
+    let started = Instant::now();
 
-#[test]
-fn times_out_when_a_grandchild_keeps_the_pipes_open() -> TestResult {
-    assert_times_out("orphan")
+    let first = run_with(&runner, &mode, &[])?;
+    let second = run_with(&runner, &mode, &[])?;
+
+    assert!(matches!(first, Err(ProcessError::Timeout(_))));
+    assert!(matches!(second, Err(ProcessError::StillRunning)));
+    assert!(started.elapsed() < ORPHAN_NAP);
+    // Once the grandchild exits, the runner works again.
+    thread::sleep(ORPHAN_NAP);
+    let echo = format!("{MODE_PREFIX}echo");
+    let third = run_with(&runner, &echo, &[])?;
+    assert!(!matches!(third, Err(ProcessError::StillRunning)));
+    Ok(())
 }
 
 #[test]
 fn reports_a_program_that_cannot_start() -> TestResult {
     let missing = std::env::current_exe()?.with_file_name("no-such-program.exe");
-    let result = run_process(&missing, &[""; 0], GENEROUS);
+    let result = ProcessRunner::new(GENEROUS).run(&missing, &[""; 0]);
 
     assert!(matches!(result, Err(ProcessError::Spawn { .. })));
     Ok(())
@@ -159,7 +203,7 @@ fn rejects_relative_paths_and_batch_files() {
     }
 
     for program in rejected {
-        let result = run_process(Path::new(&program), &[""; 0], GENEROUS);
+        let result = ProcessRunner::new(GENEROUS).run(Path::new(&program), &[""; 0]);
         assert!(matches!(result, Err(ProcessError::ProgramNotAllowed(_))));
     }
 }

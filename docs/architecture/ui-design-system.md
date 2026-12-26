@@ -556,7 +556,7 @@ While a domain is enabled, its tab shows a slim `write_bg` banner with "Disable"
 
 **Enable dialog** states what will start (the active profile's settings, listed; never the
 guarded settings below, which it shows as skipped), what happens on
-Disable or exit ("Manual fan mode is always left and fan boost is reset. The previous power mode
+Disable or exit ("The app leaves manual fan mode and resets fan boost, and says so if it cannot. The previous power mode
 is restored if that setting is on. CPU boost mode is not restored."),
 and buttons "Cancel" and "Enable cooling control". Saved preference never enables a domain.
 
@@ -609,10 +609,9 @@ and reports: "Skipped: fan boost. Choose a normal power mode on the Fans tab."
 
 ### 6.2 Turning control off
 
-Disable and exit always leave manual mode if this session changed the mode or the boost, even with
+Disable and exit always try to leave manual mode if this session changed the mode or the boost, even with
 "Restore previous power mode" off. That setting only chooses between normal modes. The Settings
-help text reads: "When off, the app goes to the power mode you picked. It never leaves the
-computer in manual fan mode."
+help text reads: "When off, the app goes to the power mode you picked. It always tries to leave manual fan mode, and says so if it could not."
 
 On success a notification reads "Cooling control is off. Power mode: {mode}." When disabling had
 to change the mode, add "Your previous mode was restored." or "Returned to the mode you picked."
@@ -620,7 +619,7 @@ to change the mode, add "Your previous mode was restored." or "Returned to the m
 If disable fails while the window is closing, the window stays open with the message. What a
 second close does depends on whether the computer may still be in manual fan mode (still in manual
 mode, manual mode not set since the app opened, or an unreadable mode). If it may, the second close
-opens the confirmation "Quit and leave manual fan mode on?" with focus on "Cancel" and a danger
+opens the confirmation "Quit while manual fan mode may still be on?" with focus on "Cancel" and a danger
 button "Quit anyway", so a double click cannot skip the warning. For the other results the second
 close quits.
 
@@ -632,8 +631,8 @@ and writes nothing else.
 
 | Result | Banner text | Action |
 |---|---|---|
-| Manual mode, fans at full | "The computer is still in manual fan mode. The fans are set to full." | Try again |
-| Manual mode, full not confirmed | "The computer is still in manual fan mode, and the fans could not be confirmed at full. Watch the temperatures, and shut the computer down if they keep rising." | Try again |
+| Manual or unconfirmed mode, fans at full | "The computer is, or may be, in manual fan mode: a normal power mode could not be confirmed. The fans are set to full." | Try again |
+| Manual or unconfirmed mode, full not confirmed | "The computer is, or may be, in manual fan mode. Neither a normal power mode nor fans at full could be confirmed. Watch the temperatures, and shut the computer down if they keep rising." | Try again |
 | Manual mode not set since the app opened | "The computer is in manual fan mode, which was not set since the app opened. Nothing was changed; another program may be controlling the fans." | Dismiss |
 | Same, mode unreadable | "The power mode could not be read, so the app cannot tell whether manual fan mode is on. Nothing was changed." | Try again |
 | G-mode needs the keyboard key | "G-Mode is still on. Turn it off with the G-Mode key on the keyboard." plus "No fan boost from this app remains." or "Fan boost could not be reset." | Try again |
@@ -668,14 +667,14 @@ and writes nothing else.
 
 A failure after a write was sent never says "Nothing was changed".
 
-**A G-Mode write that ends in manual mode.** Cooling control is still on, so this has its own
+**A G-Mode write after which a normal mode cannot be confirmed.** Cooling control is still on, so this has its own
 banner with one button, "Turn off cooling control". The button runs disable and then shows its
 result as above. Until then no curve or fixed boost is written over the fans.
 
 | Fans | Banner text |
 |---|---|
-| At full | "G-Mode is off, but the computer is in manual fan mode. The fans are set to full. Turn cooling control off to return to a normal power mode." |
-| Full not confirmed | "G-Mode is off, but the computer is in manual fan mode, and the fans could not be confirmed at full. Turn cooling control off now. Shut the computer down if temperatures keep rising." |
+| At full | "The computer is, or may be, in manual fan mode: the power mode after the G-Mode change could not be confirmed. The fans are set to full. Turn cooling control off to return to a normal power mode." |
+| Full not confirmed | "The computer is, or may be, in manual fan mode. Neither the power mode after the G-Mode change nor fans at full could be confirmed. Turn cooling control off now. Shut the computer down if temperatures keep rising." |
 
 **Turning G-Mode off** reports the mode that was reached: "G-Mode is off. Power mode: {mode}." If
 it is not the mode the app asked for: "G-Mode is off, but the computer is in {mode}, not the mode
@@ -683,7 +682,7 @@ asked for." If it is still on: "G-Mode is still on."
 
 ### 6.4 Manual mode found at startup
 
-If the first reading shows manual fan mode, every tab shows a warning banner: "The computer is in
+If the first reading shows manual fan mode, every tab shows a banner in the error style: "The computer is in
 manual fan mode, which was not set since the app opened. The app changes nothing. If no other fan program is
 running, turn on cooling control and choose a normal power mode." The app never fixes this on its
 own. The banner can be dismissed and goes away when a later reading shows another mode.
@@ -700,8 +699,7 @@ override every other rule in this document, including the pause-when-hidden rule
 - **A needed sensor is never left out.** A sensor is needed if an active curve uses it. If it
   cannot be read, the app does not compute a boost from the remaining sensors. After 3 failed
   reads in a row (a proposal, to be checked against the measured interval) it leaves manual mode
-  through disable and shows the matching banner from 6.3, plus "Fan control stopped because a
-  temperature could not be read." A read that is still running when the next one is due counts as
+  through disable and shows the matching banner from 6.3, plus "Fan control stopped because a needed reading failed." A read that is still running when the next one is due counts as
   failed. If disable cannot leave manual mode, the fans are set to full (6.3). Once the control
   interval is measured, this document must also state the longest time without a reading.
 - **A fixed boost with no curve** follows the same 3-failures rule for the power mode and
@@ -721,6 +719,11 @@ saving drafts still work.
 **Turning off "Enable fan control and monitoring"** (Settings) while cooling control is enabled
 first turns control off through disable. Monitoring stops only after the computer has left manual
 mode. If disable fails, the setting stays on and the 6.3 result shows.
+
+The setting stays locked on for as long as the computer is, or may be, in manual mode because of
+this session, also after a failed disable, when control already reads off. Its tooltip reads
+"Monitoring stays on until a normal power mode is confirmed." It unlocks when a retry of disable
+succeeds or a later reading shows a normal power mode.
 
 ## 7. Accessibility
 

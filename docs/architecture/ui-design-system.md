@@ -70,7 +70,7 @@ home in the five tabs; the placement given is a proposal.
 | Add (copy of selected), remove, rename | Profiles, list | Default and last profile cannot be removed |
 | Default profile, priority profile | Profiles, detail | |
 | Dim lights; software effects; keep fan settings in profile | Profiles, detail | |
-| Run a script or program on activation | Profiles, detail. **Flag** (security) | |
+| Run a script or program on activation | Out of scope for the first version | It launches any program and the app may run as administrator |
 | Display refresh rate per profile | Profiles, detail. **Flag** | Keep, 60, 90, 120, 144, 165, 240, 300, 360 Hz |
 | Triggers: AC, battery, key, applications or folders, only when active, lock screen | Profiles, Triggers | |
 | Copy from active / reset: colours, monitoring, ambient, haptics, grid effects, fans, settings, triggers, applications | Profiles, detail menu | Confirmed |
@@ -501,7 +501,7 @@ user enables control. This is a deliberate change of behaviour.
 
 - **Cooling and power:** power mode, G-Mode, fan boost, TCC, XMP, CPU boost mode.
 - **Lighting:** every write to a light device.
-- **System:** display refresh rate, AWCC service, run action, start with Windows.
+- **System:** display refresh rate, AWCC service, start with Windows.
 
 **Status pill** (status bar, always visible): "Read-only" (lock icon) or "Control: cooling,
 lighting" (`write_fg`). Clicking it opens a popover with one Enable or Disable button per domain.
@@ -517,7 +517,7 @@ lighting enabled they apply to devices as they are made, because the dialog alre
 continuous writes.
 
 **Always confirmed, even when enabled:** TCC, XMP, G-Mode from the UI, maximum boost
-calibration, power-button light settings, clearing a device or all curves, enabling a run action.
+calibration, power-button light settings, clearing a device or all curves.
 
 **Paths with no dialog** (hotkeys, F17, F18, tray, profile auto switch, AC/battery change, resume
 from sleep, settings toggles that restart monitoring) act only inside enabled domains. Otherwise
@@ -587,10 +587,12 @@ Targets (not yet measured): **under 80 MB private working set, under 1 % CPU whe
 `impeccable` was used for direction (a utility to operate, so scanability comes first). Its
 `init` step was skipped because `PRODUCT.md` is outside this document's scope.
 
-## 10. Open questions for the owner
+## 10. Owner decisions (2026-12-26)
 
-1. Read-only on every launch means saved fan curves and lights are not applied unattended at
-   boot. Should a later opt-in "enable control at startup" exist?
-2. Should "Run action" stay? It launches any program on profile activation, and fan control requires
-   administrator rights.
-3. Is a light theme required?
+1. One confirmation per session is approved. Once a domain is enabled, lighting edits, hotkeys and
+   tray actions apply without another dialog. The "always confirmed" list in section 6 still
+   applies.
+2. The first version has no option to enable control at startup.
+3. The run action is out of scope for the first version: it launches any program and the app may
+   run as administrator.
+4. Dark theme only.

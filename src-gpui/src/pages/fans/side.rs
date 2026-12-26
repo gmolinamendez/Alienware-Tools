@@ -1,6 +1,6 @@
 //! The mode bar and the fan and sensor lists.
 
-use alien_core::{FanReading, FanRole, PowerMode};
+use alien_core::{FanReading, FanRole, PowerMode, TemperatureReading};
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{ActiveTheme as _, Selectable as _};
@@ -53,7 +53,13 @@ impl Page {
                 bar.child(format!("G-Mode: {g_mode}"))
             })
             .children(states)
-            .child(locked_control("apply-mode", "Apply mode", window, cx))
+            .child(locked_control(
+                "apply-mode",
+                "Apply mode",
+                "Read-only. Enable control to apply.",
+                window,
+                cx,
+            ))
     }
 
     pub(super) fn fan_list(&self, data: &Data, cx: &mut Context<Self>) -> impl IntoElement {
@@ -89,62 +95,11 @@ impl Page {
             return card("Sensors", CardState::Empty(message), cx).into_any_element();
         }
         let muted = cx.theme().muted_foreground;
-        let selected = cx.theme().list_active;
-        let rows = sensors.iter().enumerate().map(|(index, sensor)| {
-            let maximum = self.maxima.get(index).copied().flatten();
-            let temperature = format!(
-                "{} · max {}",
-                degrees(sensor.temperature.map(|celsius| celsius.get())),
-                degrees(maximum)
-            );
-            let drives = Checkbox::new(("drives", index))
-                .checked(self.draft.is_active(index))
-                .label(sensor.name.clone())
-                .on_click(cx.listener(move |page, active: &bool, window, cx| {
-                    page.draft.set_active(index, *active);
-                    page.after_edit(Ok(()), window, cx);
-                }));
-            div()
-                .flex()
-                .flex_col()
-                .gap(SPACE_1)
-                .p(SPACE_1)
-                .when(self.draft.sensor == Some(index), |row| row.bg(selected))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(SPACE_2)
-                        .child(
-                            div()
-                                .size(SPACE_2)
-                                .rounded_full()
-                                .bg(series_color(index, cx)),
-                        )
-                        .child(drives),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(SPACE_2)
-                        .child(div().flex_1().text_color(muted).child(temperature))
-                        .when(
-                            self.draft.is_active(index) && self.draft.sensor != Some(index),
-                            |row| {
-                                row.child(
-                                    secondary_button(("edit", index), "Edit curve", cx).on_click(
-                                        cx.listener(move |page, _, window, cx| {
-                                            page.draft.sensor = Some(index);
-                                            page.draft.point = 0;
-                                            page.after_edit(Ok(()), window, cx);
-                                        }),
-                                    ),
-                                )
-                            },
-                        ),
-                )
-        });
+        let rows: Vec<_> = sensors
+            .iter()
+            .enumerate()
+            .map(|(index, sensor)| self.sensor_row(index, sensor, cx))
+            .collect();
         let body = div().flex().flex_col().gap(SPACE_2).children(rows).child(
             div()
                 .text_size(TYPE_LABEL)
@@ -152,6 +107,62 @@ impl Page {
                 .child("Unused curves are not saved"),
         );
         card("Sensors", CardState::Ready(body.into_any_element()), cx).into_any_element()
+    }
+
+    fn sensor_row(
+        &self,
+        index: usize,
+        sensor: &TemperatureReading,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let maximum = self.maxima.get(index).copied().flatten();
+        let reading = format!(
+            "{} · max {}",
+            degrees(sensor.temperature.map(|celsius| celsius.get())),
+            degrees(maximum)
+        );
+        let drives = Checkbox::new(("drives", index))
+            .checked(self.draft.is_active(index))
+            .label(sensor.name.clone())
+            .on_click(cx.listener(move |page, active: &bool, window, cx| {
+                page.draft.set_active(index, *active);
+                page.after_edit(Ok(()), window, cx);
+            }));
+        let editable = self.draft.is_active(index) && self.draft.sensor != Some(index);
+        let edit = secondary_button(("edit", index), "Edit curve", cx).on_click(cx.listener(
+            move |page, _, window, cx| {
+                page.draft.sensor = Some(index);
+                page.draft.point = 0;
+                page.after_edit(Ok(()), window, cx);
+            },
+        ));
+        let dot = div()
+            .size(SPACE_2)
+            .rounded_full()
+            .bg(series_color(index, cx));
+        let theme = cx.theme();
+        let title = div().flex().items_center().gap(SPACE_2);
+        let detail = div()
+            .flex()
+            .items_center()
+            .gap(SPACE_2)
+            .child(
+                div()
+                    .flex_1()
+                    .text_color(theme.muted_foreground)
+                    .child(reading),
+            )
+            .when(editable, |row| row.child(edit));
+        div()
+            .flex()
+            .flex_col()
+            .gap(SPACE_1)
+            .p(SPACE_1)
+            .when(self.draft.sensor == Some(index), |row| {
+                row.bg(theme.list_active)
+            })
+            .child(title.child(dot).child(drives))
+            .child(detail)
     }
 
     /// Whether the machine is known to be in a mode where curves do not act.

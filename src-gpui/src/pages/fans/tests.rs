@@ -1,9 +1,11 @@
 use std::sync::Arc;
 
 use alien_backend::{BackendError, MockBackend, MockScenario};
-use gpui_kit::{Entity, TestAppContext, VisualTestContext};
+use alien_core::CurvePoint;
+use gpui_kit::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, point};
 
 use super::Page;
+use super::draft::Command;
 
 fn page(scenario: MockScenario, cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
     cx.update(|cx| {
@@ -78,5 +80,79 @@ fn only_a_drawn_page_is_polled(cx: &mut TestAppContext) {
         page.drawn = true;
         page.poll(cx);
         assert!(page.reading.is_some());
+    });
+}
+
+/// A page with one curve of three points, drawn and ready for input.
+fn with_curve(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
+    let (page, cx) = page(MockScenario::Normal, cx);
+    page.update_in(cx, |page, window, cx| {
+        page.draft.set_active(0, true);
+        let result = page.draft.run(Command::Insert);
+        page.after_edit(result, window, cx);
+    });
+    cx.run_until_parked();
+    (page, cx)
+}
+
+fn middle(page: &Page) -> Option<CurvePoint> {
+    page.draft.curve()?.points().get(1).copied()
+}
+
+#[gpui_kit::test]
+fn a_typed_table_value_changes_the_curve(cx: &mut TestAppContext) {
+    let (page, cx) = with_curve(cx);
+    let type_temperature = |text: &'static str, cx: &mut VisualTestContext| {
+        page.update_in(cx, |page, window, cx| {
+            let input = page.columns.get(1).map(|column| column.temperature.clone());
+            if let Some(input) = input {
+                input.update(cx, |input, cx| {
+                    input.focus(window, cx);
+                    input.set_value(text, window, cx);
+                });
+            }
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("enter");
+    };
+
+    type_temperature("70", cx);
+    page.update(cx, |page, _| {
+        assert_eq!(middle(page), Some(CurvePoint::new(70, 50)));
+    });
+
+    type_temperature("hot", cx);
+    page.update(cx, |page, cx| {
+        assert_eq!(middle(page), Some(CurvePoint::new(70, 50)));
+        assert!(page.notice.is_some());
+        let text = page
+            .columns
+            .get(1)
+            .map(|column| column.temperature.read(cx).value());
+        assert_eq!(text.as_deref(), Some("70"));
+    });
+}
+
+#[gpui_kit::test]
+fn a_drag_is_one_undo_step(cx: &mut TestAppContext) {
+    let (page, cx) = with_curve(cx);
+    let bounds = page.update(cx, |page, _| page.plot_bounds.get());
+    let at = |across: f32, down: f32| {
+        point(
+            bounds.origin.x + bounds.size.width * across,
+            bounds.origin.y + bounds.size.height * down,
+        )
+    };
+    let held = Some(MouseButton::Left);
+
+    cx.simulate_mouse_down(at(0.5, 0.5), MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_move(at(0.6, 0.4), held, Modifiers::default());
+    cx.simulate_mouse_move(at(0.7, 0.2), held, Modifiers::default());
+    cx.simulate_mouse_up(at(0.7, 0.2), MouseButton::Left, Modifiers::default());
+
+    page.update(cx, |page, _| {
+        assert_eq!(middle(page), Some(CurvePoint::new(70, 80)));
+        assert_eq!(page.draft.run(Command::Undo), Ok(()));
+        assert_eq!(middle(page), Some(CurvePoint::new(50, 50)));
     });
 }

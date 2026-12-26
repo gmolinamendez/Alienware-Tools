@@ -18,12 +18,13 @@ use std::time::Duration;
 use alien_backend::{BackendError, ReadBackend};
 use alien_core::{Capabilities, CurvePoint, ThermalSnapshot};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Bounds, Context, FocusHandle, Hsla, Pixels, Task, Window};
+use gpui_kit::{App, Bounds, Context, FocusHandle, Hsla, Pixels, ScrollHandle, Task, Window};
 
 use crate::backend::backend;
 use crate::components::confirm::{Confirmation, confirm};
 use crate::theme;
 use draft::{Draft, Refusal};
+use plot::Drag;
 use table::Column;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
@@ -53,8 +54,8 @@ pub struct Page {
     notice: Option<Refusal>,
     plot_focus: FocusHandle,
     plot_bounds: Rc<Cell<Bounds<Pixels>>>,
-    /// Point index, pointer value, and whether the pointer has moved.
-    drag: Option<(usize, CurvePoint, bool)>,
+    drag: Option<Drag>,
+    table_scroll: ScrollHandle,
     hover: Option<CurvePoint>,
 }
 
@@ -89,6 +90,7 @@ impl Page {
             plot_focus: cx.focus_handle().tab_stop(true),
             plot_bounds: Rc::default(),
             drag: None,
+            table_scroll: ScrollHandle::new(),
             hover: None,
         };
         page.read(cx);
@@ -140,6 +142,12 @@ impl Page {
         cx.notify();
     }
 
+    /// The boost the selected fan has now, as last read.
+    fn applied_boost(&self) -> Option<u8> {
+        let fan = self.data.as_ref()?.snapshot.fans.get(self.draft.fan)?;
+        u8::try_from(fan.boost?.min(100)).ok()
+    }
+
     fn temperature(&self, sensor: usize) -> Option<u8> {
         let reading = self.data.as_ref()?.snapshot.temperatures.get(sensor)?;
         Some(reading.temperature?.get().round().clamp(0., 100.) as u8)
@@ -153,6 +161,8 @@ impl Page {
     ) {
         self.notice = result.err();
         self.sync_table(window, cx);
+        // The first child of the table is the column of labels.
+        self.table_scroll.scroll_to_item(self.draft.point + 1);
         cx.notify();
     }
 

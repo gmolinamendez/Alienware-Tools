@@ -2,10 +2,9 @@
 
 use alien_core::CurvePoint;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, Entity, Pixels, SharedString, Subscription, Window, div, px};
 
@@ -18,7 +17,7 @@ const INPUT_HEIGHT: Pixels = px(28.);
 
 /// The two inputs of one point.
 pub struct Column {
-    temperature: Entity<InputState>,
+    pub(super) temperature: Entity<InputState>,
     boost: Entity<InputState>,
     _subscriptions: [Subscription; 2],
 }
@@ -104,56 +103,66 @@ impl Page {
     }
 
     pub(super) fn table(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
-        let selected = cx.theme().list_active;
-        let last = self.columns.len().saturating_sub(1);
         let labels = div()
             .w(LABEL_WIDTH)
             .flex_shrink_0()
             .flex()
             .flex_col()
             .gap(SPACE_1)
-            .text_color(muted)
+            .text_color(cx.theme().muted_foreground)
             .child(row("°C"))
             .child(row("%"));
-        let columns = self.columns.iter().enumerate().map(|(index, column)| {
-            let cell = |input: &Entity<InputState>, name: &str| {
-                let label: SharedString = format!("Point {} {name}", index + 1).into();
-                Input::new(input).small().aria_label(label)
-            };
-            let fixed = index == 0 || index == last;
-            div()
-                .w(COLUMN_WIDTH)
-                .flex_shrink_0()
-                .flex()
-                .flex_col()
-                .items_center()
-                .gap(SPACE_1)
-                .when(index == self.draft.point, |column| column.bg(selected))
-                .child(row(cell(&column.temperature, "temperature")))
-                .child(row(cell(&column.boost, "boost")))
-                .when(!fixed, |element| {
-                    element.child(
-                        Button::new(("remove-point", index))
-                            .ghost()
-                            .small()
-                            .icon(IconName::X)
-                            .accessibility_label(format!("Remove point {}", index + 1))
-                            .on_click(cx.listener(move |page, _, window, cx| {
-                                let result = page.draft.remove(index);
-                                page.after_edit(result, window, cx);
-                            })),
-                    )
-                })
-        });
+        let columns: Vec<_> = (0..self.columns.len())
+            .filter_map(|index| Some(self.table_column(index, self.columns.get(index)?, cx)))
+            .collect();
         div()
             .id("point-table")
             .overflow_x_scroll()
+            .track_scroll(&self.table_scroll)
             .flex()
             .gap(SPACE_1)
             .py(SPACE_2)
             .child(labels)
             .children(columns)
+    }
+
+    fn table_column(
+        &self,
+        index: usize,
+        column: &Column,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let cell = |input: &Entity<InputState>, name: &str| {
+            let label: SharedString = format!("Point {} {name}", index + 1).into();
+            Input::new(input).small().aria_label(label)
+        };
+        // The first and last points stay at 0 °C and 100 °C.
+        let endpoint = index == 0 || index + 1 == self.columns.len();
+        let temperature = cell(&column.temperature, "temperature").disabled(endpoint);
+        let selected = cx.theme().list_active;
+        div()
+            .w(COLUMN_WIDTH)
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(SPACE_1)
+            .when(index == self.draft.point, |column| column.bg(selected))
+            .child(row(temperature))
+            .child(row(cell(&column.boost, "boost")))
+            .when(!endpoint, |element| {
+                element.child(
+                    Button::new(("remove-point", index))
+                        .ghost()
+                        .small()
+                        .icon(IconName::X)
+                        .accessibility_label(format!("Remove point {}", index + 1))
+                        .on_click(cx.listener(move |page, _, window, cx| {
+                            let result = page.draft.remove(index);
+                            page.after_edit(result, window, cx);
+                        })),
+                )
+            })
     }
 }
 

@@ -17,16 +17,21 @@ use crate::theme::size::*;
 
 const SIDE_WIDTH: Pixels = px(280.);
 const WIDE_SIDE_WIDTH: Pixels = px(360.);
+const NARROW_SIDE_WIDTH: Pixels = px(200.);
+/// Below this window width the side lists narrow.
+const NARROW_WINDOW: Pixels = px(1280.);
 const CANNOT_APPLY: &str = "Fan curves cannot be applied yet.";
 
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.drawn = true;
-        let wide = window.viewport_size().width >= WIDE_WINDOW;
-        let (padding, side) = if wide {
+        let width = window.viewport_size().width;
+        let (padding, side) = if width >= WIDE_WINDOW {
             (SPACE_5, WIDE_SIDE_WIDTH)
-        } else {
+        } else if width >= NARROW_WINDOW {
             (SPACE_4, SIDE_WIDTH)
+        } else {
+            (SPACE_4, NARROW_SIDE_WIDTH)
         };
         let Some(data) = self.data.clone() else {
             return self.without_data(cx).into_any_element();
@@ -39,35 +44,41 @@ impl Render for Page {
             .gap(SPACE_3)
             .child(self.fan_list(&data, cx))
             .child(self.sensor_list(&data, cx));
-        let stale = self.failure.as_ref().map(|error| {
-            let message = format!("Last read failed: {error}. Values shown are old.");
-            let retry = secondary_button("retry", "Retry", cx)
-                .on_click(cx.listener(|page, _, _, cx| page.read(cx)))
-                .into_any_element();
-            banner(BannerKind::Error, message, Some(retry), cx)
-        });
-        let body = div().flex().flex_col().size_full().children(stale).child(
-            div()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .gap(SPACE_3)
-                .p(padding)
-                .child(self.mode_bar(&data, window, cx))
-                .child(
-                    div()
-                        .flex_1()
-                        .flex()
-                        .gap(SPACE_3)
-                        .child(lists)
-                        .child(self.curve_column(&data, window, cx)),
-                ),
-        );
-        body.into_any_element()
+        let columns = div()
+            .flex_1()
+            .flex()
+            .gap(SPACE_3)
+            .child(lists)
+            .child(self.curve_column(&data, window, cx));
+        let content = div()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .gap(SPACE_3)
+            .p(padding)
+            .child(self.mode_bar(&data, window, cx))
+            .child(columns);
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .children(self.stale_banner(cx))
+            .child(content)
+            .into_any_element()
     }
 }
 
 impl Page {
+    /// Shown over old values when the last read failed.
+    fn stale_banner(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let error = self.failure.as_ref()?;
+        let message = format!("Last read failed: {error}. Values shown are old.");
+        let retry = secondary_button("retry", "Retry", cx)
+            .on_click(cx.listener(|page, _, _, cx| page.read(cx)))
+            .into_any_element();
+        Some(banner(BannerKind::Error, message, Some(retry), cx))
+    }
+
     fn curve_column(
         &mut self,
         data: &Data,
@@ -84,37 +95,46 @@ impl Page {
             ));
         };
         let drops = curve.boost_drops();
+        column
+            .child(self.toolbar(data, window, cx))
+            .child(self.curve_notes(data, drops, cx))
+            .child(self.plot(window, cx))
+            .child(self.table(cx))
+    }
+
+    /// Warnings and the values that the plot shows only as shapes.
+    fn curve_notes(&self, data: &Data, drops: bool, cx: &Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let (muted, warning) = (theme.muted_foreground, theme.warning);
         let line = |text: &'static str, color| div().text_color(color).child(text);
+        let percent = |boost: Option<u8>| {
+            boost.map_or_else(|| "--".to_string(), |boost| format!("{boost} %"))
+        };
+        let demanded = self.draft.demanded_boost(|sensor| self.temperature(sensor));
         let readout = match self.hover {
             Some(at) => format!("{} °C, {} %", at.temperature, at.boost),
             None => "--".to_string(),
         };
-        let demanded = self
-            .draft
-            .demanded_boost(|sensor| self.temperature(sensor))
-            .map_or_else(|| "--".to_string(), |boost| format!("{boost} %"));
-        column
-            .child(self.toolbar(data, window, cx))
-            .when(Self::outside_manual(data), |column| {
-                column.child(line("Curves apply only in Manual mode.", muted))
+        let values = div()
+            .flex()
+            .gap(SPACE_4)
+            .text_size(TYPE_LABEL)
+            .text_color(muted)
+            .child(format!("Curves ask for: {}", percent(demanded)))
+            .child(format!("Fan boost now: {}", percent(self.applied_boost())))
+            .child(format!("Pointer: {readout}"));
+        div()
+            .flex()
+            .flex_col()
+            .gap(SPACE_1)
+            .when(Self::outside_manual(data), |notes| {
+                notes.child(line("Curves apply only in Manual mode.", muted))
             })
-            .when(drops, |column| {
-                column.child(line("Boost drops as temperature rises", warning))
+            .when(drops, |notes| {
+                notes.child(line("Boost drops as temperature rises", warning))
             })
             .children(self.notice.map(|notice| line(notice, warning)))
-            .child(
-                div()
-                    .flex()
-                    .gap(SPACE_4)
-                    .text_size(TYPE_LABEL)
-                    .text_color(muted)
-                    .child(format!("Curves ask for: {demanded}"))
-                    .child(format!("Pointer: {readout}")),
-            )
-            .child(self.plot(window, cx))
-            .child(self.table(cx))
+            .child(values)
     }
 
     fn toolbar(
@@ -151,7 +171,13 @@ impl Page {
             .gap(SPACE_2)
             .child(div().flex_1().child(name))
             .children(buttons)
-            .child(locked_control("apply-curve", "Apply", window, cx))
+            .child(locked_control(
+                "apply-curve",
+                "Apply",
+                CANNOT_APPLY,
+                window,
+                cx,
+            ))
             .child(
                 div()
                     .text_size(TYPE_LABEL)

@@ -4,8 +4,8 @@ use alien_core::CurvePoint;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Bounds, Context, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point,
-    Window, canvas, div, px, relative,
+    Bounds, Context, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
+    Point, Window, canvas, div, px, relative,
 };
 
 use super::draft::Command;
@@ -18,25 +18,95 @@ const MARGIN_BOTTOM: Pixels = px(36.);
 const MARGIN_RIGHT: Pixels = px(16.);
 const HIT_RADIUS: f32 = 12.;
 const MIN_HEIGHT: Pixels = px(240.);
+/// How far the pointer travels before a press on a point becomes a drag.
+const DRAG_THRESHOLD: f32 = 4.;
+
+/// A point being moved with the pointer.
+pub(super) struct Drag {
+    index: usize,
+    pressed_at: Point<Pixels>,
+    target: CurvePoint,
+    moved: bool,
+}
+
+fn boost_axis(color: Hsla) -> impl IntoElement {
+    div()
+        .w(MARGIN_LEFT)
+        .relative()
+        .text_size(TYPE_LABEL)
+        .text_color(color)
+        .children((0..=10).step_by(2).map(|tick| {
+            div()
+                .absolute()
+                .right(SPACE_2)
+                .top(relative(1. - tick as f32 / 10.))
+                .mt(-SPACE_2)
+                .child((tick * 10).to_string())
+        }))
+}
+
+fn temperature_axis(color: Hsla) -> impl IntoElement {
+    div()
+        .h(MARGIN_BOTTOM)
+        .ml(MARGIN_LEFT)
+        .relative()
+        .text_size(TYPE_LABEL)
+        .text_color(color)
+        .children((0..=10).map(|tick| {
+            div()
+                .absolute()
+                .left(relative(tick as f32 / 10.))
+                .ml(-SPACE_2)
+                .whitespace_nowrap()
+                .child((tick * 10).to_string())
+        }))
+        .child(
+            div()
+                .absolute()
+                .top(SPACE_4)
+                .left_0()
+                .child("Temperature (°C) across, boost (%) up"),
+        )
+}
 
 impl Page {
     pub(super) fn plot(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        let area = self.plot_area(window, cx);
+        div()
+            .flex_1()
+            .min_h(MIN_HEIGHT)
+            .flex()
+            .flex_col()
+            .pt(SPACE_3)
+            .pr(MARGIN_RIGHT)
+            .child(div().flex_1().flex().child(boost_axis(muted)).child(area))
+            .child(temperature_axis(muted))
+    }
+
+    fn plot_area(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let focused = self.plot_focus.is_focused(window);
         let ring = cx.theme().ring;
-        let muted = cx.theme().muted_foreground;
+        let border = cx.theme().border;
         let scene = self.scene(cx);
         let store = self.plot_bounds.clone();
-        let area = div()
+        div()
             .id("curve-plot")
             .track_focus(&self.plot_focus)
             .flex_1()
             .relative()
             .border_1()
-            .border_color(if focused { ring } else { cx.theme().border })
+            .border_color(border)
             .on_key_down(cx.listener(Self::on_key))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_press))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::on_secondary_press))
             .on_mouse_move(cx.listener(Self::on_drag))
+            .on_hover(cx.listener(|page, hovered: &bool, _, cx| {
+                if !hovered {
+                    page.hover = None;
+                    cx.notify();
+                }
+            }))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|page, _, window, cx| page.end_drag(window, cx)),
@@ -51,51 +121,20 @@ impl Page {
                     move |bounds, (), window, _| paint(&scene, bounds, window),
                 )
                 .size_full(),
-            );
-        let ticks = (0..=10).map(|tick| tick * 10);
-        let y_axis = div()
-            .w(MARGIN_LEFT)
-            .relative()
-            .text_size(TYPE_LABEL)
-            .text_color(muted)
-            .children(ticks.clone().step_by(2).map(|tick| {
-                div()
-                    .absolute()
-                    .right(SPACE_2)
-                    .top(relative(1. - tick as f32 / 100.))
-                    .mt(-SPACE_2)
-                    .child(tick.to_string())
-            }));
-        let x_axis = div()
-            .h(MARGIN_BOTTOM)
-            .ml(MARGIN_LEFT)
-            .relative()
-            .text_size(TYPE_LABEL)
-            .text_color(muted)
-            .children(ticks.map(|tick| {
-                div()
-                    .absolute()
-                    .left(relative(tick as f32 / 100.))
-                    .ml(-SPACE_2)
-                    .whitespace_nowrap()
-                    .child(tick.to_string())
-            }))
-            .child(
-                div()
-                    .absolute()
-                    .top(SPACE_4)
-                    .left_0()
-                    .child("Temperature (°C) across, boost (%) up"),
-            );
-        div()
-            .flex_1()
-            .min_h(MIN_HEIGHT)
-            .flex()
-            .flex_col()
-            .pt(SPACE_3)
-            .pr(MARGIN_RIGHT)
-            .child(div().flex_1().flex().child(y_axis).child(area))
-            .child(x_axis)
+            )
+            // Drawn over the plot so that focus does not move anything.
+            .when(focused, |plot| {
+                plot.child(
+                    div()
+                        .absolute()
+                        .top(-FOCUS_RING)
+                        .bottom(-FOCUS_RING)
+                        .left(-FOCUS_RING)
+                        .right(-FOCUS_RING)
+                        .border_2()
+                        .border_color(ring),
+                )
+            })
     }
 
     fn scene(&self, cx: &Context<Self>) -> Scene {
@@ -130,6 +169,7 @@ impl Page {
             })
             .collect();
         Scene {
+            applied: self.applied_boost(),
             lines,
             markers,
             selected_point: draft.point,
@@ -179,7 +219,12 @@ impl Page {
         self.plot_focus.focus(window, cx);
         if let Some(index) = self.handle_at(event.position) {
             self.draft.point = index;
-            self.drag = self.value_at(event.position).map(|at| (index, at, false));
+            self.drag = self.value_at(event.position).map(|target| Drag {
+                index,
+                pressed_at: event.position,
+                target,
+                moved: false,
+            });
             self.after_edit(Ok(()), window, cx);
         } else if let Some(at) = self.value_at(event.position) {
             let result = self.draft.add(at);
@@ -202,9 +247,14 @@ impl Page {
     fn on_drag(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
         let value = self.value_at(event.position);
         self.hover = value;
-        match (self.drag, value) {
-            (Some((index, _, _)), Some(at)) if event.pressed_button == Some(MouseButton::Left) => {
-                self.drag = Some((index, at, true));
+        let held = event.pressed_button == Some(MouseButton::Left);
+        match (&mut self.drag, value) {
+            (Some(drag), Some(target)) if held => {
+                let travel = event.position - drag.pressed_at;
+                if travel.x.as_f32().hypot(travel.y.as_f32()) >= DRAG_THRESHOLD {
+                    drag.moved = true;
+                }
+                drag.target = target;
             }
             (Some(_), _) => self.end_drag(window, cx),
             _ => {}
@@ -214,18 +264,18 @@ impl Page {
 
     /// The curve as it would be if the drag ended now.
     fn drag_preview(&self) -> Option<alien_core::FanCurve> {
-        let (index, target, moved) = self.drag?;
+        let drag = self.drag.as_ref()?;
         let mut preview = alien_core::CurveEditor::new(self.draft.curve()?.clone());
-        if moved {
-            preview.move_point(index, target).ok()?;
+        if drag.moved {
+            preview.move_point(drag.index, drag.target).ok()?;
         }
         Some(preview.curve().clone())
     }
 
     /// A drag is one undo step, so the curve changes only here.
     fn end_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((index, target, true)) = self.drag.take() {
-            let result = self.draft.move_to(index, target);
+        if let Some(drag) = self.drag.take().filter(|drag| drag.moved) {
+            let result = self.draft.move_to(drag.index, drag.target);
             self.after_edit(result, window, cx);
         }
     }

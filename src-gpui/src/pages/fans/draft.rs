@@ -152,6 +152,23 @@ impl Draft {
         }
     }
 
+    fn step_history(&mut self, command: Command) -> Result<(), Refusal> {
+        let selected = self.point;
+        let editor = self.editor().ok_or(NO_CURVE)?;
+        let changed = if command == Command::Undo {
+            editor.undo()
+        } else {
+            editor.redo()
+        };
+        let count = editor.curve().points().len();
+        self.point = selected.min(count.saturating_sub(1));
+        if changed {
+            Ok(())
+        } else {
+            Err("There is nothing more to undo or redo.")
+        }
+    }
+
     /// Runs a command. `Discard` is left to the page, which asks first.
     pub fn run(&mut self, command: Command) -> Result<(), Refusal> {
         let selected = self.point;
@@ -178,19 +195,7 @@ impl Draft {
                 }
             }
             Command::Remove => return self.remove(selected),
-            Command::Undo | Command::Redo => {
-                let editor = self.editor().ok_or(NO_CURVE)?;
-                let changed = if command == Command::Undo {
-                    editor.undo()
-                } else {
-                    editor.redo()
-                };
-                let count = editor.curve().points().len();
-                self.point = selected.min(count.saturating_sub(1));
-                if !changed {
-                    return Err("There is nothing more to undo or redo.");
-                }
-            }
+            Command::Undo | Command::Redo => return self.step_history(command),
             Command::Discard => {}
         }
         Ok(())

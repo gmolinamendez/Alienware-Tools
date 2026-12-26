@@ -1,5 +1,5 @@
-use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::button::Button;
+use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, ElementId, SharedString};
 
@@ -14,6 +14,7 @@ pub fn secondary_button(
 ) -> Button {
     Button::new(id)
         .label(label)
+        .large()
         .h(CONTROL_HEIGHT)
         .border_1()
         .border_color(cx.theme().input)

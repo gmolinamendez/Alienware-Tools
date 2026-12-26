@@ -2,6 +2,7 @@
 
 use std::process::ExitCode;
 
+use gpui_kit::assets::AllAssets;
 use gpui_kit::component::TitleBar;
 use gpui_kit::{App, Bounds, WindowBounds, WindowOptions, size};
 
@@ -36,7 +37,8 @@ pub fn run(open: impl FnOnce(&mut App) + 'static) -> ExitCode {
         }
     };
     gpui_kit::Application::with_platform(Rc::new(platform))
-        .with_assets(gpui_kit::assets::Assets)
+        // The default icon set lacks the lock, and a missing icon is blank.
+        .with_assets(AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
             theme::init(cx);
@@ -73,4 +75,33 @@ pub fn open_or_quit<V: gpui_kit::Render>(
         }
     })
     .detach();
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::AssetSource as _;
+    use gpui_kit::assets::IconName;
+
+    use super::*;
+
+    #[test]
+    fn icons_used_by_the_shell_are_embedded() {
+        for icon in [
+            IconName::Lock,
+            IconName::LockOpen,
+            IconName::Info,
+            IconName::TriangleAlert,
+            IconName::LayoutDashboard,
+            IconName::Fan,
+            IconName::Lightbulb,
+            IconName::Users,
+            IconName::Settings,
+        ] {
+            let path = icon.path();
+            assert!(
+                matches!(AllAssets.load(&path), Ok(Some(_))),
+                "{path} is missing"
+            );
+        }
+    }
 }

@@ -2,7 +2,7 @@
 
 use gpui_kit::component::status_bar::StatusBar;
 use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{ActiveTheme as _, TitleBar};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, TitleBar};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyView, App, Context, FocusHandle, KeyBinding, SharedString, Window, actions, div,
@@ -28,6 +28,13 @@ const KEY_CONTEXT: &str = "Shell";
 
 pub fn open(cx: &mut App) {
     crate::backend::init(cx);
+    bind_tab_keys(cx);
+    crate::window::open_or_quit(APP_NAME, cx, |window, cx| {
+        cx.new(|cx| Shell::new(window, cx))
+    });
+}
+
+fn bind_tab_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-1", ShowOverview, Some(KEY_CONTEXT)),
         KeyBinding::new("ctrl-2", ShowFans, Some(KEY_CONTEXT)),
@@ -35,9 +42,6 @@ pub fn open(cx: &mut App) {
         KeyBinding::new("ctrl-4", ShowProfiles, Some(KEY_CONTEXT)),
         KeyBinding::new("ctrl-5", ShowSettings, Some(KEY_CONTEXT)),
     ]);
-    crate::window::open_or_quit(APP_NAME, cx, |window, cx| {
-        cx.new(|cx| Shell::new(window, cx))
-    });
 }
 
 pub struct Shell {
@@ -73,6 +77,8 @@ impl Shell {
     fn tab_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         TabBar::new("pages")
             .underline()
+            // Large is the size with 14 px text, the design's body size.
+            .large()
             .h(TAB_BAR_HEIGHT)
             .px(SPACE_4)
             .selected_index(self.selected as usize)
@@ -134,6 +140,22 @@ impl Render for Shell {
 mod tests {
     use super::*;
     use gpui_kit::TestAppContext;
+
+    #[gpui_kit::test]
+    fn control_and_number_switches_tabs(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::theme::init(cx);
+            bind_tab_keys(cx);
+        });
+        let (shell, cx) = cx.add_window_view(Shell::new);
+        cx.run_until_parked();
+
+        cx.simulate_keystrokes("ctrl-3");
+        shell.update(cx, |shell, _| {
+            assert_eq!(shell.selected(), PageId::Lighting)
+        });
+    }
 
     #[gpui_kit::test]
     fn pages_are_built_on_first_open_only(cx: &mut TestAppContext) {

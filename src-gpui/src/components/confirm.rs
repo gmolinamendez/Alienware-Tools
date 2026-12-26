@@ -2,9 +2,9 @@
 
 use std::rc::Rc;
 
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
+use gpui_kit::component::{Sizable as _, WindowExt as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, SharedString, Window, div, px};
 
@@ -45,6 +45,7 @@ pub fn confirm(
             .on_click(|_, window, cx| window.close_dialog(cx));
         let apply = Button::new("confirm-action")
             .label(action)
+            .large()
             .h(CONTROL_HEIGHT)
             .map(|button| {
                 if destructive {
@@ -73,7 +74,7 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
-    use gpui_kit::{Context, Empty, TestAppContext};
+    use gpui_kit::{Context, Empty, KeyUpEvent, Keystroke, TestAppContext};
 
     struct Host;
 
@@ -83,33 +84,53 @@ mod tests {
         }
     }
 
-    #[gpui_kit::test]
-    fn enter_and_escape_do_not_confirm(cx: &mut TestAppContext) {
+    /// Opens a confirmation, sends `keys` and says whether it confirmed.
+    fn confirmed_after(keys: &'static str, cx: &mut TestAppContext) -> bool {
         cx.update(|cx| {
             gpui_kit::init(cx);
             crate::theme::init(cx);
         });
-        let confirmed = Rc::new(Cell::new(false));
         let (_, cx) = cx.add_window_view(|window, cx| {
             let host = cx.new(|_| Host);
             gpui_kit::component::Root::new(host, window, cx)
         });
-        for keys in ["enter", "escape"] {
-            let seen = confirmed.clone();
-            cx.update(|window, cx| {
-                let confirmation = Confirmation {
-                    title: "Apply fan curve".into(),
-                    changes: vec!["Point 2: 40 % -> 60 %".into()],
-                    action: "Apply fan curve".into(),
-                    destructive: false,
-                };
-                confirm(confirmation, move |_, _| seen.set(true), window, cx);
-            });
-            cx.run_until_parked();
-            assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
-            cx.simulate_keystrokes(keys);
-            cx.run_until_parked();
-            assert!(!confirmed.get(), "{keys} confirmed");
+        let confirmed = Rc::new(Cell::new(false));
+        let seen = confirmed.clone();
+        cx.update(|window, cx| {
+            let confirmation = Confirmation {
+                title: "Apply fan curve".into(),
+                changes: vec!["Point 2: 40 % -> 60 %".into()],
+                action: "Apply fan curve".into(),
+                destructive: false,
+            };
+            confirm(confirmation, move |_, _| seen.set(true), window, cx);
+        });
+        cx.run_until_parked();
+        assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+        // A focused button clicks on key up, so each press needs both halves.
+        for key in keys.split(' ') {
+            cx.simulate_keystrokes(key);
+            let Ok(keystroke) = Keystroke::parse(key) else {
+                panic!("{key} is not a keystroke");
+            };
+            cx.simulate_event(KeyUpEvent { keystroke });
         }
+        cx.run_until_parked();
+        confirmed.get()
+    }
+
+    #[gpui_kit::test]
+    fn enter_on_the_initial_focus_does_not_confirm(cx: &mut TestAppContext) {
+        assert!(!confirmed_after("enter", cx));
+    }
+
+    #[gpui_kit::test]
+    fn escape_does_not_confirm(cx: &mut TestAppContext) {
+        assert!(!confirmed_after("escape", cx));
+    }
+
+    #[gpui_kit::test]
+    fn activating_the_action_button_confirms(cx: &mut TestAppContext) {
+        assert!(confirmed_after("tab enter", cx));
     }
 }

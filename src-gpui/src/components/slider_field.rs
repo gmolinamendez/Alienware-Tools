@@ -1,6 +1,8 @@
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{
+    InputEvent, InputState, NumberInput, NumberInputEvent, StepAction,
+};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Context, Entity, EventEmitter, SharedString, Subscription, Window, div, px, relative,
@@ -23,7 +25,7 @@ pub struct SliderField {
     applied: i32,
     slider: Entity<SliderState>,
     input: Entity<InputState>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl EventEmitter<DraftChanged> for SliderField {}
@@ -47,6 +49,9 @@ impl SliderField {
                 .default_value(applied as f32)
         });
         let input = cx.new(|cx| InputState::new(window, cx).default_value(applied.to_string()));
+        // With its default step the input rewrites its text without telling
+        // anyone. Without one it reports the key press and we apply it.
+        input.update(cx, |input, cx| input.set_step(None, window, cx));
         let on_slide = cx.subscribe_in(&slider, window, |field, _, event, window, cx| {
             let (SliderEvent::Change(value) | SliderEvent::Release(value)) = event;
             field.set_value(value.start().round() as i32, window, cx);
@@ -55,10 +60,17 @@ impl SliderField {
         // so a half-typed number is not clamped.
         let on_type = cx.subscribe_in(&input, window, |field, input, event, window, cx| {
             if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                let typed = input.read(cx).value();
-                let value = parse_clamped(&typed, field.min, field.max).unwrap_or(field.value);
-                field.set_value(value, window, cx);
+                field.read_input(input, window, cx);
             }
+        });
+        // Up and Down only ask for a step; applying it is up to the caller.
+        let on_step = cx.subscribe_in(&input, window, |field, _, event, window, cx| {
+            let NumberInputEvent::Step(action) = event;
+            let delta = match action {
+                StepAction::Increment => 1,
+                StepAction::Decrement => -1,
+            };
+            field.set_value(field.value.saturating_add(delta), window, cx);
         });
         Self {
             label: label.into(),
@@ -69,12 +81,41 @@ impl SliderField {
             applied,
             slider,
             input,
-            _subscriptions: [on_slide, on_type],
+            _subscriptions: [on_slide, on_type, on_step],
         }
     }
 
     pub fn value(&self) -> i32 {
         self.value
+    }
+
+    /// Records what the hardware now reports. A draft that had no unapplied
+    /// change follows it; an edited draft is kept.
+    pub fn set_applied(&mut self, applied: i32, window: &mut Window, cx: &mut Context<Self>) {
+        let untouched = self.value == self.applied;
+        self.applied = applied.clamp(self.min, self.max);
+        if untouched {
+            self.set_value(self.applied, window, cx);
+        }
+        cx.notify();
+    }
+
+    fn read_input(
+        &mut self,
+        input: &Entity<InputState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let typed = input.read(cx).value();
+        let value = parse_clamped(&typed, self.min, self.max).unwrap_or(self.value);
+        self.set_value(value, window, cx);
+        // Rejected or out-of-range text is replaced even if the value is the
+        // same as before.
+        input.update(cx, |input, cx| {
+            if input.value().as_ref() != self.value.to_string() {
+                input.set_value(self.value.to_string(), window, cx);
+            }
+        });
     }
 
     pub fn set_value(&mut self, value: i32, window: &mut Window, cx: &mut Context<Self>) {
@@ -153,7 +194,15 @@ impl Render for SliderField {
                                 )
                             }),
                     )
-                    .child(Input::new(&self.input).w(px(72.)).h(CONTROL_HEIGHT))
+                    .child(
+                        // The input ignores a width of its own.
+                        div().w(px(72.)).child(
+                            NumberInput::new(&self.input)
+                                .stepper(false)
+                                .large()
+                                .h(CONTROL_HEIGHT),
+                        ),
+                    )
                     .child(div().w(SPACE_6).child(self.unit.clone())),
             )
     }
@@ -180,5 +229,36 @@ mod tests {
         });
         field.update_in(cx, |field, window, cx| field.set_value(200, window, cx));
         field.update(cx, |field, _| assert_eq!(field.value(), 100));
+    }
+
+    #[gpui_kit::test]
+    fn only_an_untouched_draft_follows_the_applied_value(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (field, cx) = cx.add_window_view(|window, cx| {
+            SliderField::new("Limit", "C", (60, 100), 95, window, cx)
+        });
+        field.update_in(cx, |field, window, cx| field.set_applied(90, window, cx));
+        field.update(cx, |field, _| assert_eq!(field.value(), 90));
+        field.update_in(cx, |field, window, cx| {
+            field.set_value(70, window, cx);
+            field.set_applied(80, window, cx);
+        });
+        field.update(cx, |field, _| assert_eq!(field.value(), 70));
+    }
+
+    #[gpui_kit::test]
+    fn up_in_the_number_input_steps_the_draft(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let (field, cx) = cx.add_window_view(|window, cx| {
+            SliderField::new("Limit", "C", (60, 100), 95, window, cx)
+        });
+        cx.update(|window, cx| {
+            let input = field.read(cx).input.clone();
+            input.update(cx, |input, cx| input.focus(window, cx));
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("up");
+        cx.run_until_parked();
+        field.update(cx, |field, _| assert_eq!(field.value(), 96));
     }
 }

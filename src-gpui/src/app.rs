@@ -5,7 +5,8 @@ use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, TitleBar};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyView, App, Context, FocusHandle, KeyBinding, SharedString, Window, actions, div,
+    AnyView, App, Context, FocusHandle, KeyBinding, SharedString, Subscription, Window, actions,
+    div,
 };
 
 use crate::components::status_pill::{ControlState, status_pill};
@@ -49,16 +50,22 @@ pub struct Shell {
     selected: PageId,
     /// Each page is built the first time it is shown.
     pages: [Option<AnyView>; PageId::ALL.len()],
+    _restore_focus: Subscription,
 }
 
 impl Shell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
+        // Without this the tab shortcuts stop working when the focused
+        // control leaves the window, for example with its page.
+        let restore_focus =
+            cx.on_focus_lost(window, |shell, window, cx| shell.focus.focus(window, cx));
         let mut shell = Self {
             focus,
             selected: PageId::Overview,
             pages: Default::default(),
+            _restore_focus: restore_focus,
         };
         shell.show(PageId::Overview, window, cx);
         shell
@@ -139,16 +146,22 @@ impl Render for Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_kit::TestAppContext;
+    use gpui_kit::{Entity, TestAppContext, VisualTestContext};
 
-    #[gpui_kit::test]
-    fn control_and_number_switches_tabs(cx: &mut TestAppContext) {
+    /// The shell in a window, set up the way `open` does it.
+    fn shell(cx: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext) {
         cx.update(|cx| {
             gpui_kit::init(cx);
             crate::theme::init(cx);
+            crate::backend::init(cx);
             bind_tab_keys(cx);
         });
-        let (shell, cx) = cx.add_window_view(Shell::new);
+        cx.add_window_view(Shell::new)
+    }
+
+    #[gpui_kit::test]
+    fn control_and_number_switches_tabs(cx: &mut TestAppContext) {
+        let (shell, cx) = shell(cx);
         cx.run_until_parked();
 
         cx.simulate_keystrokes("ctrl-3");
@@ -158,12 +171,23 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn pages_are_built_on_first_open_only(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            gpui_kit::init(cx);
-            crate::theme::init(cx);
+    fn shortcuts_still_work_after_the_focused_control_is_gone(cx: &mut TestAppContext) {
+        let (shell, cx) = shell(cx);
+        cx.run_until_parked();
+
+        // A handle that no element tracks stands for a control on a page that
+        // has just been closed.
+        cx.update(|window, cx| cx.focus_handle().focus(window, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("ctrl-3");
+        shell.update(cx, |shell, _| {
+            assert_eq!(shell.selected(), PageId::Lighting)
         });
-        let (shell, cx) = cx.add_window_view(Shell::new);
+    }
+
+    #[gpui_kit::test]
+    fn pages_are_built_on_first_open_only(cx: &mut TestAppContext) {
+        let (shell, cx) = shell(cx);
         let built = |shell: &Shell| shell.pages.iter().filter(|page| page.is_some()).count();
 
         shell.update(cx, |shell, _| assert_eq!(built(shell), 1));

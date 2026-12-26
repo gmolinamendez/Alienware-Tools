@@ -1,7 +1,7 @@
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, SharedString, div, px};
+use gpui_kit::{AnyElement, App, SharedString, div};
 
 use crate::theme::{self, size::*};
 
@@ -31,7 +31,7 @@ pub fn card(title: impl Into<SharedString>, state: CardState, cx: &App) -> impl 
             .flex_col()
             .gap(SPACE_2)
             .child(Skeleton::new().w_full().h(SPACE_4))
-            .child(Skeleton::new().w(px(160.)).h(SPACE_4))
+            .child(Skeleton::new().w(SKELETON_SHORT).h(SPACE_4))
             .into_any_element(),
         CardState::Empty(message) => div()
             .text_color(theme.muted_foreground)

@@ -1,8 +1,6 @@
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::*;
-use gpui_kit::{
-    App, Bounds, Hsla, PathBuilder, Pixels, SharedString, Window, canvas, div, point, px,
-};
+use gpui_kit::{App, Bounds, Hsla, PathBuilder, Pixels, SharedString, Window, canvas, div, point};
 
 use crate::theme::{self, size::*};
 
@@ -59,7 +57,7 @@ pub fn metric_tile(metric: Metric, cx: &App) -> impl IntoElement {
                 .child(
                     div()
                         .text_size(TYPE_DISPLAY)
-                        .line_height(px(36.))
+                        .line_height(TYPE_DISPLAY_LINE)
                         .child(value.unwrap_or_else(|| "--".into())),
                 )
                 .when(known, |row| row.child(div().text_color(faint).child(unit))),
@@ -87,7 +85,7 @@ fn paint_line(history: &[f32], color: Hsla, bounds: Bounds<Pixels>, window: &mut
     if points.len() < 2 {
         return;
     }
-    let mut path = PathBuilder::stroke(px(1.5));
+    let mut path = PathBuilder::stroke(SPARKLINE_STROKE);
     for (index, (x, y)) in points.into_iter().enumerate() {
         let position = point(
             bounds.origin.x + bounds.size.width * x,

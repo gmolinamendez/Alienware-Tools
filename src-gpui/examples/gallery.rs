@@ -24,7 +24,7 @@ struct Gallery {
 
 impl Gallery {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let limit = cx.new(|cx| SliderField::new("Sample limit", "C", (60, 100), 95, window, cx));
+        let limit = cx.new(|cx| SliderField::new("Sample limit", "°C", (60, 100), 95, window, cx));
         limit.update(cx, |field, cx| field.set_value(80, window, cx));
         Self { limit }
     }
@@ -63,7 +63,7 @@ impl Gallery {
             label: "CPU temperature".into(),
             series: tokens.series_cpu,
             value: Some("62".into()),
-            unit: "C".into(),
+            unit: "°C".into(),
             detail: "Sample".into(),
             history: wave.collect(),
         };
@@ -71,7 +71,7 @@ impl Gallery {
             label: "GPU temperature".into(),
             series: tokens.series_gpu,
             value: None,
-            unit: "C".into(),
+            unit: "°C".into(),
             detail: "Sensor not available".into(),
             history: Vec::new(),
         };
@@ -92,7 +92,7 @@ impl Gallery {
             div().flex_1().child(meter(
                 SharedString::from(name),
                 name,
-                format!("{celsius} C"),
+                format!("{celsius} °C"),
                 value,
                 Level::for_temperature(celsius),
                 cx,
@@ -120,7 +120,7 @@ impl Render for Gallery {
             |_, window, cx| {
                 let confirmation = Confirmation {
                     title: "Apply sample limit".into(),
-                    changes: vec!["Limit: 95 C -> 80 C".into()],
+                    changes: vec!["Limit: 95 °C → 80 °C".into()],
                     action: "Apply limit".into(),
                     destructive: false,
                 };

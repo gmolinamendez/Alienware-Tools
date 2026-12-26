@@ -1,7 +1,7 @@
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, SharedString, div, px};
+use gpui_kit::{App, SharedString, div};
 
 use crate::theme::size::*;
 
@@ -22,7 +22,7 @@ pub fn empty_state(
         .gap(SPACE_2)
         .child(
             Icon::new(icon)
-                .size(px(32.))
+                .size(ICON_LARGE)
                 .text_color(cx.theme().muted_foreground),
         )
         .child(div().text_size(TYPE_TITLE).child(title.into()))

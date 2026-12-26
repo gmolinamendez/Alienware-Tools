@@ -2,7 +2,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, ElementId, SharedString, div, px};
+use gpui_kit::{App, ElementId, SharedString, div};
 
 use crate::theme::size::*;
 
@@ -67,7 +67,7 @@ pub fn meter(
         )
         .child(
             Progress::new(id)
-                .h(px(6.))
+                .h(METER_HEIGHT)
                 .color(color)
                 .value(percent.unwrap_or(0.))
                 .accessibility_label(label),

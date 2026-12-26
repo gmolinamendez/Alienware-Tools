@@ -4,9 +4,9 @@ use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogFooter;
-use gpui_kit::component::{Sizable as _, WindowExt as _};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, WindowExt as _};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, SharedString, Window, div, px};
+use gpui_kit::{App, SharedString, Window, div};
 
 use crate::components::button::secondary_button;
 use crate::theme::size::*;
@@ -14,7 +14,7 @@ use crate::theme::size::*;
 #[derive(Clone)]
 pub struct Confirmation {
     pub title: SharedString,
-    /// One line per change, for example "TCC: 100 C -> 95 C".
+    /// One line per change, for example "TCC: 100 °C → 95 °C".
     pub changes: Vec<SharedString>,
     /// Names the action ("Apply fan curve"), never "OK".
     pub action: SharedString,
@@ -59,7 +59,9 @@ pub fn confirm(
                 on_confirm(window, cx);
             });
         dialog
-            .w(px(480.))
+            .w(DIALOG_WIDTH)
+            .bg(cx.theme().popover)
+            // A plain string keeps the dialog's accessible name.
             .title(title)
             // Enter reaching the dialog must not confirm anything.
             .on_ok(|_, _, _| false)

@@ -1,0 +1,585 @@
+# UI design system
+
+Visual system and screen specification for the Rust + GPUI Kit desktop app that replaces
+`alienfan-gui` and `alienrgb-gui`. The C++ hardware backend is unchanged.
+
+- All sizes are **logical pixels** (`px()` in GPUI), before Windows display scaling.
+- Checked against `gpui-component` 1.1.0 (the styled component library of GPUI Kit).
+- Where this file and `Doc/*.md` disagree, the C++ source wins. The user docs are partly stale.
+- Visual reference: Argus (`Ray-lea/Argus`, AGPL-3.0), studied from its README and one
+  screenshot. Taken from it: graphite surfaces, top tabs with an underline indicator, a strip of
+  live metric tiles with sparklines, hairline borders, a status bar. No code, assets or colour
+  values are copied.
+
+## 1. Feature inventory
+
+"Home" is the tab and section that owns the feature. **Flag** marks features with no obvious
+home in the five tabs; the placement given is a proposal.
+
+### 1.1 Cooling and power (`alienfan-gui`, and the Fans tab of `alienrgb-gui`)
+
+| Feature | Home | Source facts |
+|---|---|---|
+| Temperature sensors: current and session maximum | Overview, Fans | BIOS sensors, optional disk sensors |
+| Rename a sensor; empty name restores the BIOS name | Fans, sensor list | |
+| Reset maximum temperatures | Fans, sensor list header | |
+| Fan list with RPM and percent of maximum | Overview, Fans | Names: CPU, GPU or Fan, plus index |
+| Per fan, choose which sensors drive it | Fans, sensor list | Checkbox per sensor |
+| Edit the fan curve per fan and sensor | Fans, curve editor | Section 5 |
+| Remove all curves for the selected fan | Fans, curve toolbar | Confirmed |
+| Power mode: Manual, BIOS modes, G-Mode | Fans, mode bar; Overview (display only) | G-Mode only if supported |
+| Rename a power mode (not Manual, not G-Mode) | Fans, mode bar menu | |
+| Separate power mode on AC and on battery | Fans, mode bar | Backend field `powerStageDC` |
+| CPU boost mode, AC and battery | Fans, Processor card. **Flag** (Windows setting, not fan) | Off, Enabled, Aggressive, Efficient, Efficient aggressive |
+| CPU temperature limit (TCC), in °C | Fans, Overclocking card. **Flag** | Range `maxTCC - maxOffset` to `maxTCC`, read from the device |
+| XMP memory profile | Fans, Overclocking card. **Flag** | 0, 1 or 2 |
+| Maximum boost calibration, stoppable | Fans, curve toolbar | Takes minutes; drives the fan |
+| Restore default boost | Fans, curve toolbar | Sets the fan's maximum boost to 100 |
+| Polling interval | Settings, Monitoring | Default 750 ms |
+| Forced control (curves act outside Manual) | Settings, Cooling | Advanced |
+| Restore the previous power mode on exit and suspend | Settings, Cooling | Default on |
+| Enable overclocking controls | Settings, Cooling | Default off |
+| Enable disk sensors | Settings, Monitoring | |
+| NumLock blink on power mode change | Settings, Application | |
+
+### 1.2 Lighting (`alienrgb-gui`, Lights tab)
+
+| Feature | Home | Source facts |
+|---|---|---|
+| Zones: add, remove, rename, assign by grid drag or from a list | Lighting, zone rail | Zones can be shared between profiles |
+| Gauge behaviour per zone | Lighting, zone inspector | Off, Horizontal, Vertical, Diagonal (left), Diagonal (right), Radial; Reverse; Gradient |
+| Hardware effect chain per zone | Lighting, Colour mode | Up to 9 actions; a power-button zone has exactly 2 (AC, battery). Color, Pulse, Morph, Breath, Spectrum, Rainbow; speed 0-255; length 0-255; follow Windows accent |
+| Event monitoring chain per zone | Lighting, Events mode | Performance or Indicator (sources in 1.5); From and To colours; trigger level 0-100; Blink; reorder; "use default colour" |
+| Ambient (screen colours) | Lighting, Ambient mode | Primary or secondary displays; Medium or Prevailing; dimming 0-255 (default 40); screen grid 1-22 by 1-10 (default 4 x 3); restart capture |
+| Haptics (audio) | Lighting, Haptics mode | Output or input; 20 frequency bands; several groups per zone; low and high levels 0-255; low and high colours; random |
+| Grid effects | Lighting, Grid mode | Trigger: Off, Continues, Keyboard, Event, Ambient. Type: Running light, Wave, Gradient, Fill, Star field, Fade. Speed -80..80; width 1..80; global step 5-1000 ms (default 100); colour list; Per-phase, Keep background, Random colours, Random position, Circle |
+| Light grid preview with predicted colours | Lighting, centre canvas | |
+| Manage several grids (add, remove, rename, resize by row or column) | Lighting, Devices view. **Flag** | Default grid 20 x 8 |
+| Devices: list, rename, detect, clear | Lighting, Devices view. **Flag** | Shows VID/PID, light count, API version or "inactive" |
+| Map lights: step through, name, capture key code, assign cells, remove | Lighting, Devices view. **Flag** | Selected light is lit on the device in a highlight colour |
+| Mark a light as power button or indicator | Lighting, Devices view. **Flag** | Power-button change is risky and needs a light system reset on some devices |
+| White balance and device brightness | Lighting, Devices view. **Flag** | R, G, B, brightness, each 0-255 |
+| Load and save device/grid mapping (CSV) | Lighting, Devices view. **Flag** | |
+| Refresh lights | Lighting, header | |
+
+### 1.3 Profiles
+
+| Feature | Home | Source facts |
+|---|---|---|
+| Active profile selector | Title bar, every tab | |
+| Add (copy of selected), remove, rename | Profiles, list | Default and last profile cannot be removed |
+| Default profile, priority profile | Profiles, detail | |
+| Dim lights; software effects; keep fan settings in profile | Profiles, detail | |
+| Run a script or program on activation | Profiles, detail. **Flag** (security) | |
+| Display refresh rate per profile | Profiles, detail. **Flag** | Keep, 60, 90, 120, 144, 165, 240, 300, 360 Hz |
+| Triggers: AC, battery, key, applications or folders, only when active, lock screen | Profiles, Triggers | |
+| Copy from active / reset: colours, monitoring, ambient, haptics, grid effects, fans, settings, triggers, applications | Profiles, detail menu | Confirmed |
+| Per-device hardware effects (keyboards) | Profiles, Device effects. **Flag** (also lighting) | Hardware effect and key-press effect (lists in 1.5), each with tempo 0-255, two colours and Single-color, Multi-color or Rainbow |
+
+### 1.4 Application
+
+| Feature | Home | Source facts (default) |
+|---|---|---|
+| Start with Windows, start minimised, check for updates | Settings, Application | off, off, on |
+| Profile auto switch; ignore desktop | Settings, Application | off, off |
+| Global hotkeys on/off | Settings, Shortcuts. **Flag** | on. List every binding read-only |
+| Lights on; keep power/indicator lights on | Settings, Lighting; quick toggle on Overview | lights on; stored `OffPowerButton` loads 0 and the legacy checkbox shows its inverse, while the backend treats a non-zero value as lit. Verify before wiring |
+| Dim lights and level; dim power/indicator too | Settings, Lighting | level 0-255, default 164 |
+| Lights follow screen state; gamma correction; names on grid; off after N seconds | Settings, Lighting | off, on, off, 30 s |
+| Software effects master switch | Settings, Lighting | on |
+| On battery: lights off, dim, pause fan control, pause effects | Settings, Battery | all off |
+| Display refresh rate on battery (`dcFreq`) | Settings, Battery. **Flag** | Keep (default), 60, 90, 120, 144, 165, 240, 300, 360 Hz |
+| Enable fan control and monitoring | Settings, Monitoring | on; needs administrator |
+| Disable AWCC service while running | Settings, System. **Flag** | off; needs administrator |
+| Save configuration | Title bar Save button, `Ctrl+S` | |
+| Manual update check, help, about, homepage | Settings, About. **Flag** | |
+| Tray: restore, profiles, power mode, G-Mode, lights on, dim, effects, auto switch, refresh, exit | Tray menu. **Flag** (not a tab) | Both legacy tray menus merge into one |
+
+Global hotkeys to keep: `Ctrl+Shift+F12` lights, `F11` dim, `F10` effects, `F9` auto switch,
+`Ctrl+Shift+Plus/Minus` brightness, `Ctrl+Shift+0..9` profile, `Ctrl+Alt+0..9` power mode,
+`F18` cycle on/dim/off, `F17` G-Mode.
+
+### 1.5 Option lists (exact legacy strings)
+
+- **Performance sources:** CPU load, RAM load, Storage load, GPU load, Network, Temperature,
+  Battery level, Fans RPM, Power usage, Power mode.
+- **Indicator sources:** Storage activity, Network activity, System overheat, Out of memory, Low
+  battery, Selected language, BIOS Power mode, Power source.
+- **Hardware effects, API 8 keyboards:** Off, Color or Morph, Pulse, Back Morph, Breath,
+  Spectrum, One key (K), Circle out (K), Wave out (K), Right wave (K), Default, Rain Drop (K),
+  Wave, Rainbow wave, Circle wave, Random white (K). "(K)" marks key-press effects.
+- **Hardware effects, API 5 keyboards:** Off, Static, Breathing, Side Wave, Dual Wave, Pulse,
+  Morph, Bounce, Laser, Rainbow.
+
+The list position is not the device effect code; the backend owns that mapping.
+
+## 2. Design tokens
+
+Dark theme only in v1. A light theme is out of scope.
+
+`theme.rs` sets `gpui_component::Theme` (`cx.theme()`) from these values and adds one
+`AlienTokens` global for what the library theme lacks. Components never use literal colours,
+sizes or durations.
+
+### 2.1 Colour: library theme
+
+`theme.rs` must load this as a `gpui_component` `ThemeConfig` (embedded JSON) and call
+`Theme::apply_config`. That sets both `Theme::colors` and `Theme::tokens`; components read both,
+so assigning `colors` fields directly leaves `tokens` stale. Keys that are not listed fall back
+to the library's dark values or its derived fallbacks.
+
+```json
+{
+  "name": "Alien Dark", "mode": "dark",
+  "font.size": 14, "radius": 6, "radius.lg": 8, "shadow": true,
+  "colors": {
+    "background": "#111417", "foreground": "#E8ECEF", "border": "#2A3138",
+    "input.border": "#6F7B86", "ring": "#3CCFC0", "caret": "#3CCFC0",
+    "selection.background": "#163532", "overlay": "#00000099",
+    "muted.background": "#242A30", "muted.foreground": "#A7B1BA",
+    "accent.background": "#242A30", "accent.foreground": "#E8ECEF",
+    "title_bar.background": "#111417", "title_bar.border": "#2A3138",
+    "status_bar.background": "#111417", "status_bar.border": "#2A3138",
+    "tab_bar.background": "#111417", "tab.background": "#111417", "tab.foreground": "#A7B1BA",
+    "tab.active.background": "#171B1F", "tab.active.foreground": "#E8ECEF",
+    "group_box.background": "#171B1F", "group_box.foreground": "#E8ECEF",
+    "popover.background": "#1E2328", "popover.foreground": "#E8ECEF",
+
+    "list.background": "#171B1F", "list.hover.background": "#242A30",
+    "list.active.background": "#163532", "list.active.border": "#3CCFC0",
+    "list.head.background": "#171B1F", "list.even.background": "#171B1F",
+    "table.background": "#171B1F", "table.hover.background": "#242A30",
+    "table.active.background": "#163532", "table.active.border": "#3CCFC0",
+    "table.head.background": "#171B1F", "table.head.foreground": "#A7B1BA",
+    "table.even.background": "#171B1F", "table.row.border": "#2A3138",
+
+    "primary.background": "#3CCFC0", "primary.hover.background": "#5BDDD0",
+    "primary.active.background": "#31B5A8", "primary.foreground": "#06201D",
+    "secondary.background": "#1E2328", "secondary.hover.background": "#242A30",
+    "secondary.active.background": "#2A3138", "secondary.foreground": "#E8ECEF",
+    "button.primary.background": "#3CCFC0", "button.primary.hover.background": "#5BDDD0",
+    "button.primary.active.background": "#31B5A8", "button.primary.foreground": "#06201D",
+    "button.secondary.background": "#1E2328", "button.secondary.hover.background": "#242A30",
+    "button.secondary.active.background": "#2A3138", "button.secondary.foreground": "#E8ECEF",
+    "button.danger.background": "#FF7B86", "button.danger.hover.background": "#FF929B",
+    "button.danger.active.background": "#E86C77", "button.danger.foreground": "#2A0509",
+
+    "danger.background": "#FF7B86", "danger.hover.background": "#FF929B",
+    "danger.active.background": "#E86C77", "danger.foreground": "#2A0509",
+    "warning.background": "#F2B84B", "warning.hover.background": "#F5C56B",
+    "warning.active.background": "#D9A43F", "warning.foreground": "#241800",
+    "success.background": "#5FD39A", "success.foreground": "#06201D",
+    "info.background": "#6CB6FF", "info.foreground": "#06182B",
+
+    "slider.background": "#3CCFC0", "slider.thumb.background": "#E8ECEF",
+    "switch.background": "#6F7B86", "switch.thumb.background": "#111417",
+    "progress.bar.background": "#3CCFC0", "skeleton.background": "#242A30",
+    "scrollbar.background": "#111417", "scrollbar.thumb.background": "#6F7B86",
+    "scrollbar.thumb.hover.background": "#A7B1BA", "link": "#3CCFC0",
+
+    "chart.1": "#3CCFC0", "chart.2": "#6CB6FF", "chart.3": "#B79CFF",
+    "chart.4": "#F2B84B", "chart.5": "#FF7B86", "chart.grid": "#2A3138"
+  }
+}
+```
+
+The underline `TabBar` variant draws its indicator with `primary`; `tab.active.background` is the
+fill of the boxed tab variant only. `border` is for decorative dividers.
+
+### 2.2 Colour: `AlienTokens`
+
+| Name | Hex | Use |
+|---|---|---|
+| `text_faint` | `#8B96A0` | Units, axis ticks, timestamps |
+| `series_cpu` | `#3CCFC0` | CPU temperature, load, fan |
+| `series_gpu` | `#B79CFF` | GPU |
+| `series_memory` | `#F2B84B` | Memory |
+| `series_board` | `#6CB6FF` | Motherboard, disks, other sensors |
+| `write_bg` / `write_fg` | `#3A2E14` / `#F2B84B` | "Control enabled" banner and pill |
+| `danger_bg` | `#3A1A1F` | Error banner |
+
+### 2.3 Contrast (WCAG 2.x relative luminance, computed)
+
+| Foreground | `background` | `group_box` | `popover` | `list_hover` |
+|---|---|---|---|---|
+| `foreground` | 15.56 | 14.57 | 13.33 | 12.20 |
+| `muted_foreground` | 8.48 | 7.95 | 7.27 | 6.65 |
+| `text_faint` | 6.13 | 5.74 | 5.25 | 4.81 |
+| `primary` | 9.57 | 8.97 | 8.20 | 7.51 |
+| `series_board` | 8.60 | 8.06 | 7.37 | 6.75 |
+| `series_gpu` | 8.11 | 7.60 | 6.95 | 6.36 |
+| `warning` | 10.33 | 9.67 | 8.85 | 8.10 |
+| `danger` | 7.42 | 6.95 | 6.36 | 5.82 |
+| `success` | 9.92 | 9.29 | 8.50 | 7.78 |
+| `input` (non-text, needs 3) | 4.27 | 4.00 | 3.66 | 3.35 |
+
+Pairs on fills: `primary_foreground` on `primary` 8.83, on `primary_hover` 10.31, on
+`primary_active` 6.74; `muted_foreground` on `list_active` 6.07; `text_faint` on `list_active`
+4.38, so **never use `text_faint` in a selected row**; `input` on the secondary button fill 3.66;
+switch thumb on the off track 4.27; `danger_foreground` on `danger` 7.50; `warning_foreground` on `warning`
+9.73; `foreground` on `list_active` 11.12; `write_fg` on `write_bg` 7.42; `danger` on
+`danger_bg` 6.26. `border` is about 1.3:1 and must never be the only sign of a control or state.
+
+### 2.4 Type
+
+Family `.SystemUIFont` (Segoe UI on Windows). Mono: the library default (`Consolas`). No fonts
+are bundled. Live numbers use the OpenType `tnum` feature so digits do not shift.
+
+| Token | Size / line | Weight | Use |
+|---|---|---|---|
+| `type_display` | 30 / 36 | 400 | Metric tile value |
+| `type_title` | 18 / 24 | 600 | Page and dialog titles |
+| `type_heading` | 14 / 20 | 600 | Card headers |
+| `type_body` | 14 / 20 | 400 | Default; set `Theme::font_size = 14` |
+| `type_label` | 12 / 16 | 400 | Labels, units, ticks, status bar |
+| `type_mono` | 13 / 18 | 400 | IDs, paths, key codes |
+
+No text below 12.
+
+### 2.5 Spacing, size, radius, elevation
+
+| Token | Value |
+|---|---|
+| `space_1` `space_2` `space_3` `space_4` `space_5` `space_6` | 4, 8, 12, 16, 24, 32 |
+| `control_h` | 32 (compact rows 28) |
+| `hit_min` | 24 x 24 minimum pointer target |
+| `icon_sm` `icon_md` | 14, 16 |
+| `radius` (`Theme::radius`) | 6 |
+| `radius_lg` (`Theme::radius_lg`) | 8 |
+| `radius_pill` | 999 |
+| `border_w` | 1 |
+| `focus_w` | 2 |
+
+Elevation: level 0 is `background`; level 1 is `group_box` plus a 1 px `border`; level 2 is
+`popover` plus `border` plus the library shadow (`Theme::shadow = true`, popovers, menus,
+dialogs and toasts only). Keep `Theme::focus_ring = true`.
+
+Icons: one outline family, the set shipped with `gpui-kit-assets`. No emoji.
+
+### 2.6 Motion: `Theme::motion` (library defaults, kept)
+
+| Token | Value | Use |
+|---|---|---|
+| `duration_instant` | 0 ms | Live data updates |
+| `duration_fast` | 120 ms | Hover, press, switch |
+| `duration_normal` | 180 ms | Tab indicator, popover, toast |
+| `duration_slow` | 280 ms | Dialog entrance |
+| `easing_enter` | cubic-bezier(0.16, 1, 0.3, 1) | |
+| `easing_exit` | cubic-bezier(0.4, 0, 1, 1) | |
+| `easing_move` | cubic-bezier(0.2, 0, 0, 1) | |
+
+Charts are built with `appear(false)`. New samples replace old ones without interpolation.
+Nothing loops while idle: no pulses, glows or shimmer. Spinners appear only during real work.
+
+## 3. Shared components
+
+Every interactive component has: rest, hover, pressed, focus-visible (2 px `ring`), disabled
+(45% opacity, not focusable), and where relevant selected, loading and error. A control disabled
+by the read-only state shows a lock icon and the tooltip "Read-only. Enable control to apply."
+Draft editing stays enabled in read-only state (section 6).
+
+| Component | Build from | Specification and extra states |
+|---|---|---|
+| Primary button | `button`, primary | 32 high, padding 12, radius 6. One per region. Loading: spinner replaces the icon, label stays, not clickable |
+| Secondary button | `button`, secondary, outlined | 1 px `input` border (the fill alone is too close to a card) |
+| Danger button | `button`, danger | Destructive confirmations only |
+| Icon button | `button`, ghost | 32 x 32, `icon_md`, tooltip and `accessibility_label` required |
+| Text and number input | `input` | 32 high, `input` border, visible label above or left, unit suffix. Number: clamps on blur, `Up/Down` step 1. Invalid: `danger` border and message below |
+| Select | `select` | 32 high, menu rows 28, searchable above 12 items. Disabled and empty ("No options") states |
+| Checkbox | `checkbox` | 16 box, `input` border, label clickable, checked uses `primary`, mixed state for partial selection |
+| Title bar | `title_bar` | 40 high. App name, profile `select`, Save (dot when unsaved), window buttons |
+| Navigation | `tab` / `TabBar`, underline variant | 44 high. Overview, Fans, Lighting, Profiles, Settings. Selected: `foreground` text plus 2 px `primary` underline. Warning dot when a tab has a problem |
+| Status bar | `status_bar` | 28 high. Left: backend state, elevation, last update. Right: control state pill (section 6) |
+| Card | `group_box` | Level 1, radius 8, padding 16, header 24 with optional actions. States: normal, loading (`skeleton`), empty (`empty`), error (inline `alert` with Retry), stale (values in `text_faint` plus "Last update 12 s ago") |
+| Metric tile | custom | Label with series dot, `type_display` value and unit, one secondary line, sparkline of 60 samples. Unknown value shows "--", never 0 |
+| Meter (gauge) | `progress` | Horizontal bar, 6 high, value text beside it. Thresholds: temperature `warning` from 80 C, `danger` from 95 C, always with an icon and word. No radial dials |
+| Line chart | `chart::LineChart` for one series; custom `plot` element for several | Fixed y domain, 4 grid lines, legend with names, distinct dash per series (solid, dashed, dotted). Tooltip on hover and on keyboard focus. Fewer than 2 samples: "Collecting data" |
+| Slider | `slider` | Always paired with a numeric input and unit. Arrows step 1, `PageUp/Down` step 10, `Home/End` limits. Shows applied value as a tick when the draft differs |
+| Toggle | `switch` | Visible label on the left. State text "On"/"Off". Pending: spinner, control disabled. Failure: returns to previous state plus error toast |
+| Colour picker | `color_picker` | Swatch button opens popover: picker, R/G/B inputs 0-255, hex, Windows accent swatch, up to 16 saved colours, Cancel and Done. Done changes the draft only. Device preview happens only when lighting control is enabled, and Cancel restores the previous colour |
+| Dialog | `dialog`, `alert_dialog` | 480 wide (confirmations), 640 (pickers). Title, body, footer with Cancel left of the primary action. Focus starts on Cancel. `Esc` cancels. Focus is trapped and returns to the opener. Destructive primary uses `danger` |
+| Toast | `notification` | Bottom right, 360 wide, at most 3. Success and info close after 4 s. Errors and warnings stay until dismissed. Never the only record of a failed write: the card also shows it |
+| Banner | `alert` | Full width under the tab bar. Kinds: info, control enabled (`write_bg`), error (`danger_bg`) |
+| List row | `list` | 32 high. Selected: `list_active` plus 2 px `primary` bar on the left |
+
+## 4. Layouts
+
+Frame: title bar 40, tab bar 44, status bar 28, leaving a content area of height minus 112.
+Minimum window 1024 x 640. Default 1280 x 720.
+
+| Size | Content box | Page padding | Usable | Gap |
+|---|---|---|---|---|
+| 1280 x 720 | 1280 x 608 | 16 | 1248 x 576 | 12 |
+| 1920 x 1080 | 1920 x 968 | 24 | 1872 x 920 | 16 |
+
+Below 1280 wide, side rails collapse to 200 and inspectors move under the main area. Content
+scrolls vertically inside a tab; the frame never scrolls.
+
+A banner takes 40 from the content. Overview shrinks row B's history chart, Fans the chart plot,
+Lighting the grid canvas, and Profiles and Settings scroll. Only one banner shows: error before
+control-enabled; the status pill still reports control.
+
+### 4.1 Overview
+
+```
+| tile CPU | tile GPU | tile Board | tile Fans |        row A
+| temperature history (8 cols)   | cooling summary |    row B
+| lighting summary               | (4 cols)        |    row C
+```
+
+| | 1280 x 720 | 1920 x 1080 |
+|---|---|---|
+| Row A | 4 tiles 303 x 132 | 4 tiles 456 x 176 |
+| Row B and C left | width 828; heights 284 and 136 | width 1240; heights 500 and 212 |
+| Right column | 408 x 432 | 616 x 728 |
+
+Cooling summary: power mode, G-Mode, each fan with RPM and meter. Lighting summary: lights
+on/off, effective brightness, active effect types, device count. Both link to their tab.
+
+### 4.2 Fans
+
+```
+| mode bar: power mode (AC, battery), G-Mode               |
+| fans   | curve toolbar + curve editor     | processor    |
+| list   | point table                      | overclocking |
+| sensors|                                  |              |
+```
+
+| | 1280 x 720 | 1920 x 1080 |
+|---|---|---|
+| Mode bar | 48 | 48 |
+| Columns | 280, 700, 244 | 360, 1168, 312 |
+| Fans / sensors | 148 / rest of 516 | 200 / rest of 856 |
+| Chart plot | 700 x 360 | 1168 x 640 |
+| Toolbar / point table | 40 / 92 | 40 / 144 |
+
+The point table is horizontal: a 72 wide label column ("°C", "%"), then one 56 wide column per
+point with two 28 high number inputs and a remove button in a 24 high footer. It scrolls
+sideways and keeps the selected point visible.
+
+### 4.3 Lighting
+
+```
+| mode: Colour | Events | Ambient | Haptics | Grid |  [Devices]  [Refresh] |
+| zones rail  | light grid canvas                        | inspector         |
+|             | mode editor strip                        |                   |
+```
+
+| | 1280 x 720 | 1920 x 1080 |
+|---|---|---|
+| Header | 40 | 40 |
+| Columns | 220, 704, 300 | 280, 1200, 360 |
+| Grid canvas / editor strip | 300 + 12 gap + 212 = 524 | 560 + 16 gap + 288 = 864 |
+
+Grid cells are square: the smaller of width / columns and height / rows, with a 2 px gap. The
+Devices view replaces the rail with a device list and the inspector with light properties.
+
+The strip has padding 12, a 24 header and an 8 gap below it, leaving 156 (four 32 rows with 8
+gaps) at 720 and 232 (six rows) at 1080. Inspector and strip scroll vertically on their own;
+the canvas does not scroll. Every mode inspector starts with the zone's gauge type, Reverse and
+Gradient.
+
+| Mode | Editor strip | Inspector, below the gauge controls |
+|---|---|---|
+| Colour | Row 1: action chips 1-9 with Add and Remove, scrolls sideways. Row 2: effect select, colour, follow accent. Row 3: speed, length sliders | Hardware effect notes and limits for the zone |
+| Events | Left: chain list (scrolls) with Add, Remove, Up, Down. Right: type, source, From, To, trigger level, Blink | "Use default colour", current source value |
+| Ambient | Screen zone grid with column and row steppers | Display choice, Medium or Prevailing, dimming, Restart capture |
+| Haptics | 20 band level display, full strip height, drag sets low and high; level inputs in one row under it | Output or input, group list (scrolls), Add and Remove group, low and high colours, Random |
+| Grid | Three columns: trigger, type, global step; speed, width; colour list (scrolls) | Per-phase, Keep background, Random colours, Random position, Circle |
+| Devices | Row 1: first, previous, next, last, light name, key code. Row 2: highlight colour, assign, remove light, power button, indicator | Light list (scrolls); device actions: detect, balance and brightness, load, save, clear |
+
+At 720 the Haptics display is 116 high above its input row.
+
+### 4.4 Profiles
+
+| | 1280 x 720 | 1920 x 1080 |
+|---|---|---|
+| List rail | 280 | 360 |
+| Detail | two columns of 472: general, operations / triggers, applications | two columns of 740 |
+
+Device effects is a section under the general column.
+
+### 4.5 Settings
+
+A 200 wide section list (Application, Monitoring, Cooling, Lighting, Battery, Shortcuts, System,
+About) and one scrolling form column, maximum 720 wide, at both sizes. Each row is 48 high:
+label and help text left, control right.
+
+### 4.6 States
+
+Tabs are never hidden. A missing capability shows an empty state in place.
+
+| State | Overview | Fans | Lighting | Profiles | Settings |
+|---|---|---|---|---|---|
+| Loading (probing) | skeleton tiles | skeleton lists and plot | skeleton grid | skeleton list | renders at once |
+| Empty | "No history yet" | No curve: "Select a sensor to create a curve" | No zones: "Add a zone" | only Default: hint to add one | n/a |
+| Read error | tile "--" plus Retry | banner, last values marked stale | banner, preview frozen | inline error | row error |
+| Backend unavailable | banner "Hardware service not running" | read and write disabled | same | profiles still editable | hardware rows disabled |
+| No fan device | cooling card: "No supported fan hardware" | full-page empty state | normal | fan options disabled with reason | Cooling disabled |
+| No light device | lighting card: "No lights found" plus Detect | normal | full-page empty state plus Detect | lighting options disabled | Lighting disabled |
+| Not administrator | banner "Fan data needs administrator" | empty state with "Restart as administrator" | normal | fan options disabled | system rows disabled |
+
+While calibration runs: Fans shows progress, current boost and RPM, elapsed time and a Stop
+button; mode bar and curve are disabled; the status bar shows it from every tab. If the backend
+is lost while control is enabled, control turns off and a persistent error banner says the last
+hardware state is unknown.
+
+## 5. Fan curve editor
+
+Custom GPUI element (paint quads and paths). The library charts are not editable.
+
+**Data.** Points are integer pairs: temperature 0-100 C, boost 0-100 %. Boost is not RPM. One
+curve per (fan, sensor). A new curve is (0, 0) and (100, 100). Minimum 2 points. The first point
+stays at 0 C and the last at 100 C.
+
+**Axes.** X "Temperature (°C)", ticks every 10. Y "Boost (%)", ticks every 10. Plot margins:
+left 48, bottom 36, top 12, right 16.
+
+**Drawing.** Selected sensor: 2 px solid in its series colour with 8 px round handles; selected
+point 12 px with a `ring` outline. Other sensors driving the same fan: 1 px dashed, no handles,
+listed in the legend. Live marker per sensor: diamond at (current temperature, computed boost);
+the winning sensor's marker is filled. Applied hardware boost: horizontal dotted line with a
+text label. Draft differing from applied: applied curve stays visible in `text_faint`.
+
+**Behaviour shared with the backend.** Boost is linear between points with integer division. With
+several active sensors the highest boost wins. The raw value sent is scaled by the calibrated
+maximum, so 100 % may exceed the BIOS value 100: show "scale N" in the header.
+
+**Pointer.** Click empty plot space to add a point. Drag a handle to move it (hit radius 12 px).
+Right-click or `Delete` removes it; endpoints cannot be removed.
+Clicking at a temperature that already has a point selects that point and sets its boost.
+Endpoints move vertically only. A hover readout shows "62 °C, 45 %". Double-click does nothing.
+
+**Editing rule.** New edits keep temperatures strictly increasing: a point stops 1 C short of its
+neighbours. Boost is unrestricted; if a later point is lower than an earlier one, show the
+warning "Boost drops as temperature rises". Imported curves with equal temperatures or other
+shapes are shown unchanged until edited. (Legacy lets points cross and re-sorts them; this is a
+deliberate change.)
+
+**Keyboard.** The plot is one tab stop.
+
+| Key | Action |
+|---|---|
+| `Ctrl+Left` / `Ctrl+Right` | Select previous / next point |
+| `Home` / `End` | Select first / last point |
+| Arrows | Move 1 C or 1 % |
+| `Shift` + arrows | Move 5 |
+| `Insert` | Add a point halfway to the next one (rounded down). From the last point, use the previous gap. No action with an announcement if the gap is 1 C |
+| `Delete` | Remove the point |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
+| `Esc` | Discard the draft after confirmation |
+
+**Point table.** Numeric inputs for every point, with Add and Remove buttons. It is the full
+non-drag alternative and the screen-reader view of the curve.
+
+**Toolbar.** Sensor name, Undo, Redo, Revert, **Apply** (primary), and a menu: clear all curves
+for this fan, calibrate maximum boost, restore default boost. Deactivating a sensor keeps its
+curve in the draft for the session; legacy does not save inactive curves, so the label says
+"Unused curves are not saved".
+
+A note appears when the mode is not Manual and Forced control is off: "Curves apply only in
+Manual mode."
+
+## 6. Safety: read-only first
+
+The legacy apps write on launch (`MonHelper::Start` sets TCC, XMP and power mode; CPU boost
+modes are set; lights are applied; AWCC may be stopped). The new app **writes nothing** until the
+user enables control. This is a deliberate change of behaviour.
+
+**Control domains**, enabled separately, for the current session only:
+
+- **Cooling and power:** power mode, G-Mode, fan boost, TCC, XMP, CPU boost mode.
+- **Lighting:** every write to a light device.
+- **System:** display refresh rate, AWCC service, run action, start with Windows.
+
+**Status pill** (status bar, always visible): "Read-only" (lock icon) or "Control: cooling,
+lighting" (`write_fg`). Clicking it opens a popover with one Enable or Disable button per domain.
+While a domain is enabled, its tab shows a slim `write_bg` banner with "Disable".
+
+**Enable dialog** states what will start (the active profile's settings, listed), what stops on
+Disable or exit (fan boost is reset; the previous power mode is restored if that setting is on),
+and buttons "Cancel" and "Enable cooling control". Saved preference never enables a domain.
+
+**Two-step editing.** Edits to curves, TCC, XMP, power mode and CPU boost are drafts. **Apply**
+opens a confirmation listing each change as old → new. Lighting edits preview on screen; with
+lighting enabled they apply to devices as they are made, because the dialog already granted
+continuous writes.
+
+**Always confirmed, even when enabled:** TCC, XMP, G-Mode from the UI, maximum boost
+calibration, power-button light settings, clearing a device or all curves, enabling a run action.
+
+**Paths with no dialog** (hotkeys, F17, F18, tray, profile auto switch, AC/battery change, resume
+from sleep, settings toggles that restart monitoring) act only inside enabled domains. Otherwise
+they change nothing and raise a notification: "Ignored: cooling control is off." Switching
+profile in read-only state changes what is shown, not the hardware.
+
+**Failure.** A failed or unconfirmed write is reported in place and by a persistent toast; the UI
+shows the value read back from hardware, not the requested one.
+
+Confirmation text names the action: "Apply fan curve", "Set TCC to 95 °C". Never "OK" or "Yes".
+
+## 7. Accessibility
+
+- **Tab order:** title bar, tab bar, banner, page regions left to right then top to bottom,
+  status bar. Inside lists, tab bars and grids, arrows move and `Tab` leaves.
+- **Shortcuts in window:** `Ctrl+1..5` tabs, `Ctrl+S` save, `F5` refresh lights, `F1` help,
+  `Esc` closes the top layer.
+- **Light grid:** arrows move the cursor cell, `Space` toggles it in the zone, `Shift+arrows`
+  extends a block, `Delete` removes. "Select from list" is the non-grid alternative.
+- **Drag alternatives** exist for every drag: curve table, frequency level inputs, ambient
+  checkboxes, light list, up/down buttons for chains.
+- **Focus:** always visible; 2 px `ring`; never removed. Dialogs restore focus.
+- **Colour is never alone:** series use names and dash styles; status uses icon and word; light
+  zones show name and selection outline as well as colour.
+- **Names:** every icon button has a tooltip and `accessibility_label`; charts expose a text
+  summary ("CPU 62 degrees, maximum 81").
+- **Announcements:** errors and control-state changes go to the `live_region` component. Live
+  sensor values are not announced.
+- **Reduced motion:** when `cx.reduce_motion()` is true all durations are 0. Whether GPUI reads
+  the Windows animation setting automatically is unverified; the shell must check it.
+- **Scaling:** layouts hold at 100 to 200 % Windows scaling down to the minimum window.
+
+## 8. GPUI limits and performance
+
+No web techniques: no CSS, DOM, media queries, web fonts, SVG filter effects, backdrop blur or
+scroll-driven animation. Breakpoints are window-width checks in `render`. Effects are solid
+fills, 1 px borders and the library shadow.
+
+Targets (not yet measured): **under 80 MB private working set, under 1 % CPU when idle.**
+
+- Repaint only when data or input changes. No continuous animation frames.
+- Poll at the configured interval (default 750 ms); notify only views whose values changed.
+- History: ring buffers of 60 samples (tiles) and 300 samples (history chart) per series.
+- Paint the light grid and curve as custom elements, not one view per cell.
+- Virtualise any list over 50 rows.
+- Minimised or in tray: stop all painting and UI timers. Screen and audio capture run only while
+  an enabled effect needs them.
+- Build a tab's view state when first opened.
+- Ambient, haptics and grid effects are exempt from the idle CPU target while running; show
+  their step interval so the user can lower the cost.
+
+## 9. Design research record (`ui-ux-pro-max` 2.15.0)
+
+| Query | Result | Used | Rejected |
+|---|---|---|---|
+| design system: "desktop hardware monitoring utility dark", density 8, motion 2 | Minimalism and Swiss; blue/orange light palette; Inter | Minimal grid-based style, dense spacing, visible focus, reduced motion | Hero/CTA page pattern, light palette, Inter and CSS import, GSAP scroll reveal, web breakpoints |
+| style: "dark mode OLED technical dashboard" | Dark Mode (OLED) | Dark surfaces, no pure white, contrast and focus requirements | Pure black, neon glow, text shadow |
+| color: "gaming hardware control dark" | Purple/rose gaming palettes | Semantic token roles | All values: purple-neon look clashes with a utility and the Argus reference |
+| typography: "technical dashboard tabular data" | Fira Code / Fira Sans and others | Tabular digits for data | Bundled or web fonts (memory, native look) |
+| chart: "real-time sensor monitoring line gauge" | Streaming area, bullet gauge | Value beside gauge, dash styles, bounded buffer, table fallback | 60 fps streaming, pulse colour, D3/Canvas libraries, zoom |
+| ux: "keyboard drag alternative chart editing" | WCAG 2.2 dragging movements | Point table and keyboard editing | Web skip links |
+| ux: "destructive action confirmation dialog" | Confirm destructive actions | Section 6 | none |
+| ux: "toast notification status feedback" | Auto-dismiss 3-5 s | 4 s for success and info | Auto-dismiss for errors |
+| ux: "reduced motion animation" | Respect preference; limit motion | `reduce_motion`, shared tokens | `prefers-reduced-motion` media query |
+| stack `winui` (closest native match): "keyboard focus dialog" | Standard modal dialog, keyboard access | Library dialog, full keyboard paths | XAML APIs |
+
+`impeccable` was used for direction (a utility to operate, so scanability comes first). Its
+`init` step was skipped because `PRODUCT.md` is outside this document's scope.
+
+## 10. Open questions for the owner
+
+1. Read-only on every launch means saved fan curves and lights are not applied unattended at
+   boot. Should a later opt-in "enable control at startup" exist?
+2. Should "Run action" stay? It launches any program on profile activation, and fan control requires
+   administrator rights.
+3. Is a light theme required?

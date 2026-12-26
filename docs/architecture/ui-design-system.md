@@ -326,8 +326,16 @@ Below 1280 wide, side rails collapse to 200 and inspectors move under the main a
 scrolls vertically inside a tab; the frame never scrolls.
 
 A banner takes 40 from the content. Overview shrinks row B's history chart, Fans the chart plot,
-Lighting the grid canvas, and Profiles and Settings scroll. Only one banner shows: error before
-control-enabled; the status pill still reports control.
+Lighting the grid canvas, and Profiles and Settings scroll.
+
+**Banner priority.** Only one banner shows. This is the only rule for which one; the status pill
+still reports control.
+
+1. Manual mode results: from disable (still in manual mode, not set since the app opened, or an
+   unreadable mode) and from turning G-Mode off (6.3).
+2. Manual mode found at startup (6.4), in the error style.
+3. Errors, including the other disable results.
+4. Control enabled.
 
 ### 4.1 Overview
 
@@ -455,8 +463,9 @@ lights." There is no Detect or Retry button.
 
 While calibration runs: Fans shows progress, current boost and RPM, elapsed time and a Stop
 button; mode bar and curve are disabled; the status bar shows it from every tab. If the backend
-is lost while control is enabled, control turns off and a persistent error banner says the last
-hardware state is unknown.
+is lost while cooling control is enabled, the app turns control off through disable and shows the
+result from 6.3, adding "The hardware service stopped responding." It never only drops the
+permit.
 
 ## 5. Fan curve editor
 
@@ -617,8 +626,8 @@ close quits.
 
 ### 6.3 Messages
 
-**After disable.** A persistent error banner on every tab, above any other banner. It stays until
-a retry succeeds; only the message with "Dismiss" can be closed by hand. Control is already off; "Try again" repeats the restore only
+**After disable.** A persistent error banner on every tab, placed by the banner priority in section
+4. It stays until a retry succeeds; only the message with "Dismiss" can be closed by hand. Control is already off; "Try again" repeats the restore only
 and writes nothing else.
 
 | Result | Banner text | Action |
@@ -629,7 +638,7 @@ and writes nothing else.
 | Same, mode unreadable | "The power mode could not be read, so the app cannot tell whether manual fan mode is on. Nothing was changed." | Try again |
 | G-mode needs the keyboard key | "G-Mode is still on. Turn it off with the G-Mode key on the keyboard." plus "No fan boost from this app remains." or "Fan boost could not be reset." | Try again |
 | Restore incomplete: mode | "The power mode was not restored. No fan boost from this app remains." | Try again |
-| Restore incomplete: boost | "Fan boost could not be reset. The power mode was restored." | Try again |
+| Restore incomplete: boost | "Fan boost could not be reset." | Try again |
 | Restore incomplete: both | "The power mode and fan boost were not restored." | Try again |
 
 **Refusals before a write.** Nothing was sent. Shown in place, next to the control that was used.
@@ -642,8 +651,7 @@ and writes nothing else.
 | No return mode | "Choose a normal power mode first." |
 | Not supported | "This computer has no {feature}." |
 | Invalid value | "That value cannot be used." plus the allowed range when known |
-| State unreadable | "{what} could not be read, so nothing was changed." |
-| TCC outside the tool's range | "The temperature limit must be between {min} and {max} °C." |
+| State unreadable, or the hardware tool failed during the check before a write | "{what} could not be read, so nothing was changed." |
 | No fan device | "No supported fan hardware." |
 | Not administrator | "Fan control needs administrator rights." |
 | Backend unavailable or busy | "The hardware service did not respond. Nothing was changed." |
@@ -655,9 +663,19 @@ and writes nothing else.
 | Confirmed | "{setting}: {value}." |
 | Differs | "{setting} was not applied. The computer reports {value}." |
 | Cannot be read back | "{setting} could not be confirmed. Check the current value before trying again." |
-| Tool refused, crashed or gave unreadable output | "The change may not have been applied. Check the current value." |
+| Tool refused, crashed, failed to run (`BackendError::Process`), timed out or gave unreadable output | "The change may not have been applied. Check the current value." |
+| TCC outside the tool's range (sent, then rejected by the tool) | "The temperature limit must be between {min} and {max} °C." |
 
-A G-Mode write can also end in manual mode. That shows the "still in manual fan mode" banner above.
+A failure after a write was sent never says "Nothing was changed".
+
+**A G-Mode write that ends in manual mode.** Cooling control is still on, so this has its own
+banner with one button, "Turn off cooling control". The button runs disable and then shows its
+result as above. Until then no curve or fixed boost is written over the fans.
+
+| Fans | Banner text |
+|---|---|
+| At full | "G-Mode is off, but the computer is in manual fan mode. The fans are set to full. Turn cooling control off to return to a normal power mode." |
+| Full not confirmed | "G-Mode is off, but the computer is in manual fan mode, and the fans could not be confirmed at full. Turn cooling control off now. Shut the computer down if temperatures keep rising." |
 
 **Turning G-Mode off** reports the mode that was reached: "G-Mode is off. Power mode: {mode}." If
 it is not the mode the app asked for: "G-Mode is off, but the computer is in {mode}, not the mode
@@ -684,7 +702,10 @@ override every other rule in this document, including the pause-when-hidden rule
   reads in a row (a proposal, to be checked against the measured interval) it leaves manual mode
   through disable and shows the matching banner from 6.3, plus "Fan control stopped because a
   temperature could not be read." A read that is still running when the next one is due counts as
-  failed. If disable cannot leave manual mode, the fans are set to full (6.3).
+  failed. If disable cannot leave manual mode, the fans are set to full (6.3). Once the control
+  interval is measured, this document must also state the longest time without a reading.
+- **A fixed boost with no curve** follows the same 3-failures rule for the power mode and
+  temperature readings.
 - **Before the computer sleeps**, the app leaves manual mode through disable. Whether Windows
   allows enough time for this is unverified.
 - **"Pause fan control" on battery** leaves manual mode through disable. It never just stops the
@@ -696,6 +717,10 @@ override every other rule in this document, including the pause-when-hidden rule
 **Applying a curve stays locked** until the curve control loop exists. The button's tooltip reads
 "Fan curves cannot be applied yet." and enabling control reports "Skipped: fan curve." Editing and
 saving drafts still work.
+
+**Turning off "Enable fan control and monitoring"** (Settings) while cooling control is enabled
+first turns control off through disable. Monitoring stops only after the computer has left manual
+mode. If disable fails, the setting stays on and the 6.3 result shows.
 
 ## 7. Accessibility
 

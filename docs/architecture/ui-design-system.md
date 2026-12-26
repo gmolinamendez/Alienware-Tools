@@ -35,7 +35,7 @@ home in the five tabs; the placement given is a proposal.
 | XMP memory profile | Fans, Overclocking card. **Flag** | 0, 1 or 2 |
 | Maximum boost calibration, stoppable | Fans, curve toolbar | Takes minutes; drives the fan |
 | Restore default boost | Fans, curve toolbar | Sets the fan's maximum boost to 100 |
-| Polling interval | Settings, Monitoring | Default 750 ms |
+| Polling interval | Settings, Monitoring | Default 5 s (legacy 750 ms) |
 | Forced control (curves act outside Manual) | Settings, Cooling | Advanced, default off |
 | Restore the previous power mode on exit and suspend | Settings, Cooling | Default on |
 | Enable overclocking controls | Settings, Cooling | Default off |
@@ -326,8 +326,16 @@ Below 1280 wide, side rails collapse to 200 and inspectors move under the main a
 scrolls vertically inside a tab; the frame never scrolls.
 
 A banner takes 40 from the content. Overview shrinks row B's history chart, Fans the chart plot,
-Lighting the grid canvas, and Profiles and Settings scroll. Only one banner shows: error before
-control-enabled; the status pill still reports control.
+Lighting the grid canvas, and Profiles and Settings scroll.
+
+**Banner priority.** Only one banner shows. This is the only rule for which one; the status pill
+still reports control.
+
+1. Manual mode results: from disable (still in manual mode, not set since the app opened, or an
+   unreadable mode) and from turning G-Mode off (6.3).
+2. Manual mode found at startup (6.4), in the error style.
+3. Errors, including the other disable results.
+4. Control enabled.
 
 ### 4.1 Overview
 
@@ -366,6 +374,22 @@ on/off, effective brightness, active effect types, device count. Both link to th
 The point table is horizontal: a 72 wide label column ("°C", "%"), then one 56 wide column per
 point with two 28 high number inputs and a remove button in a 24 high footer. It scrolls
 sideways and keeps the selected point visible.
+
+**Power mode list.** The machine reports how many power states it has, not their names. An entry
+reads "Power state 2" until the user has applied it and the machine has confirmed it; from then on
+it reads "Balanced (state 2)", using the name the machine reported. Names are never guessed. State
+0 reads "Power state 0 (usually manual)" until its name is known. The current mode line always
+shows the name read from the machine, or "--" if it could not be read. Names learned this way are
+kept until the app closes.
+
+**Fan readings.** A fan reads "2400 RPM · 46 % of BIOS maximum". The percentage is speed
+relative to the maximum the BIOS reports and can exceed 100. It is not the boost value, and the
+interface never calls it calibrated. Without a maximum, show the RPM alone.
+
+**CPU boost mode** cannot be read back or restored. Before the app has sent one, the field reads
+"Not known". After a write it reads "Last sent: Aggressive", with the help text "Windows does not
+report this setting back, and turning control off does not restore it." Never show a check mark,
+"Applied" or "Confirmed" for it.
 
 The Fans centre column (toolbar, plot, point table) is **not** a padded card: it has no padding or
 header of its own, because the heights above only fit that way. The side columns are cards.
@@ -430,12 +454,18 @@ Tabs are never hidden. A missing capability shows an empty state in place.
 | Backend unavailable | banner "Hardware service not running" | read and write disabled | same | profiles still editable | hardware rows disabled |
 | No fan device | cooling card: "No supported fan hardware" | full-page empty state | normal | fan options disabled with reason | Cooling disabled |
 | No light device | lighting card: "No lights found" plus Detect | normal | full-page empty state plus Detect | lighting options disabled | Lighting disabled |
+| Lighting cannot be read safely | lighting card: "Lighting unavailable" | normal | full-page empty state, text below | lighting options disabled with reason | Lighting disabled |
 | Not administrator | banner "Fan data needs administrator" | empty state with "Restart as administrator" | normal | fan options disabled | system rows disabled |
+
+Lighting that cannot be read safely is its own state, not an error and not "no lights". The text
+is "Lighting is unavailable. It cannot be read on this computer without risking a change to the
+lights." There is no Detect or Retry button.
 
 While calibration runs: Fans shows progress, current boost and RPM, elapsed time and a Stop
 button; mode bar and curve are disabled; the status bar shows it from every tab. If the backend
-is lost while control is enabled, control turns off and a persistent error banner says the last
-hardware state is unknown.
+is lost while cooling control is enabled, the app turns control off through disable and shows the
+result from 6.3, adding "The hardware service stopped responding." It never only drops the
+permit.
 
 ## 5. Fan curve editor
 
@@ -466,9 +496,23 @@ Endpoints move vertically only. A hover readout shows "62 °C, 45 %". Double-cli
 **Editing rule.** New edits keep temperatures strictly increasing: a point stops 1 C short of its
 neighbours. Boost is unrestricted; if a later point is lower than an earlier one, show the
 warning "Boost drops as temperature rises". Imported curves with equal temperatures or other
-shapes are shown unchanged until edited. The first edit of a point that shares a temperature may
+shapes are shown unchanged until edited. A saved curve that is refused (below) is never
+editable in place. The first edit of a point that shares a temperature may
 change its boost only, or move it away from the shared value; other points are not altered. (Legacy lets points cross and re-sorts them; this is a
 deliberate change.)
+
+**Refused saved curve.** A saved curve that breaks the curve rules is shown, not used. Its points
+appear read-only in the plot and the point table, **Apply** is locked, and no automatic path
+applies it. The app does not sort, clamp or complete it. A warning above the plot reads "This
+saved curve is not used: {reason}. It will not be applied." The only action is "Replace with a new
+curve", which asks for confirmation before the saved points are discarded.
+
+| Problem | {reason} |
+|---|---|
+| Fewer than 2 points | "it has fewer than 2 points" |
+| A value outside 0 to 100 | "a temperature or boost is outside 0 to 100" |
+| Temperature goes down | "its temperatures go down" |
+| Does not run from 0 to 100 °C | "it does not start at 0 °C and end at 100 °C" |
 
 **Keyboard.** The plot is one tab stop.
 
@@ -511,8 +555,9 @@ lighting" (`write_fg`). Clicking it opens a popover with one Enable or Disable b
 While a domain is enabled, its tab shows a slim `write_bg` banner with "Disable".
 
 **Enable dialog** states what will start (the active profile's settings, listed; never the
-guarded settings below, which it shows as skipped), what stops on
-Disable or exit (fan boost is reset; the previous power mode is restored if that setting is on),
+guarded settings below, which it shows as skipped), what happens on
+Disable or exit ("The app leaves manual fan mode and resets fan boost, and says so if it cannot. The previous power mode
+is restored if that setting is on. CPU boost mode is not restored."),
 and buttons "Cancel" and "Enable cooling control". Saved preference never enables a domain.
 
 **Two-step editing.** Edits to curves, TCC, XMP, power mode and CPU boost are drafts. **Apply**
@@ -542,6 +587,143 @@ profile in read-only state changes what is shown, not the hardware.
 shows the value read back from hardware, not the requested one.
 
 Confirmation text names the action: "Apply fan curve", "Set TCC to 95 °C". Never "OK" or "Yes".
+
+Interface text writes temperatures as "°C" and a change as "old → new", never "C" or "->".
+
+The rules below follow `crates/alien-backend/src/control/`. Text in quotes is shown to the user
+as written; `{...}` is filled from what the machine reports.
+
+### 6.1 Return mode
+
+Manual mode and fan boost are refused until the app knows a normal power mode to go back to. The
+user supplies it by applying a power mode that is neither manual nor G-Mode, and it counts only
+once the machine confirms it. It is asked for once each time the app runs. The app never tries
+power states on its own to find one.
+
+Until then, the Manual mode control, the boost inputs and curve **Apply** are locked, with this
+line above them on the Fans tab: "Before using manual fan control, choose a normal power mode. The
+app returns to it when you turn control off." and a button "Choose power mode" that moves focus to
+the mode list. Power state 0 is locked the same way. This lock has its own tooltip, "Choose a normal power mode first.", not the
+read-only one. A profile applied by enabling control or by an automatic path skips its fan boost
+and reports: "Skipped: fan boost. Choose a normal power mode on the Fans tab."
+
+### 6.2 Turning control off
+
+Disable and exit always try to leave manual mode if this session changed the mode or the boost, even with
+"Restore previous power mode" off. That setting only chooses between normal modes. The Settings
+help text reads: "When off, the app goes to the power mode you picked. It always tries to leave manual fan mode, and says so if it could not."
+
+On success a notification reads "Cooling control is off. Power mode: {mode}." When disabling had
+to change the mode, add "Your previous mode was restored." or "Returned to the mode you picked."
+
+If disable fails while the window is closing, the window stays open with the message. What a
+second close does depends on whether the computer may still be in manual fan mode (still in manual
+mode, manual mode not set since the app opened, or an unreadable mode). If it may, the second close
+opens the confirmation "Quit while manual fan mode may still be on?" with focus on "Cancel" and a danger
+button "Quit anyway", so a double click cannot skip the warning. For the other results the second
+close quits.
+
+### 6.3 Messages
+
+**After disable.** A persistent error banner on every tab, placed by the banner priority in section
+4. It stays until a retry succeeds; only the message with "Dismiss" can be closed by hand. Control is already off; "Try again" repeats the restore only
+and writes nothing else.
+
+| Result | Banner text | Action |
+|---|---|---|
+| Manual or unconfirmed mode, fans at full | "The computer is, or may be, in manual fan mode: a normal power mode could not be confirmed. The fans are set to full." | Try again |
+| Manual or unconfirmed mode, full not confirmed | "The computer is, or may be, in manual fan mode. Neither a normal power mode nor fans at full could be confirmed. Watch the temperatures, and shut the computer down if they keep rising." | Try again |
+| Manual mode not set since the app opened | "The computer is in manual fan mode, which was not set since the app opened. Nothing was changed; another program may be controlling the fans." | Dismiss |
+| Same, mode unreadable | "The power mode could not be read, so the app cannot tell whether manual fan mode is on. Nothing was changed." | Try again |
+| G-mode needs the keyboard key | "G-Mode is still on. Turn it off with the G-Mode key on the keyboard." plus "No fan boost from this app remains." or "Fan boost could not be reset." | Try again |
+| Restore incomplete: mode | "The power mode was not restored. No fan boost from this app remains." | Try again |
+| Restore incomplete: boost | "Fan boost could not be reset." | Try again |
+| Restore incomplete: both | "The power mode and fan boost were not restored." | Try again |
+
+**Refusals before a write.** Nothing was sent. Shown in place, next to the control that was used.
+
+| Reason | Text |
+|---|---|
+| Control off | "Cooling control is off." |
+| G-Mode on | "Turn G-Mode off first." |
+| G-Mode needs the keyboard key | "Turn G-Mode off with the G-Mode key on the keyboard." |
+| No return mode | "Choose a normal power mode first." |
+| Not supported | "This computer has no {feature}." |
+| Invalid value | "That value cannot be used." plus the allowed range when known |
+| State unreadable, or the hardware tool failed during the check before a write | "{what} could not be read, so nothing was changed." |
+| No fan device | "No supported fan hardware." |
+| Not administrator | "Fan control needs administrator rights." |
+| Backend unavailable or busy | "The hardware service did not respond. Nothing was changed." |
+
+**After a write was sent.** The interface shows the value read back, never the value requested.
+
+| Outcome | Text |
+|---|---|
+| Confirmed | "{setting}: {value}." |
+| Differs | "{setting} was not applied. The computer reports {value}." |
+| Cannot be read back | "{setting} could not be confirmed. Check the current value before trying again." |
+| Tool refused, crashed, failed to run (`BackendError::Process`), timed out or gave unreadable output | "The change may not have been applied. Check the current value." |
+| TCC outside the tool's range (sent, then rejected by the tool) | "The temperature limit must be between {min} and {max} °C." |
+
+A failure after a write was sent never says "Nothing was changed".
+
+**A G-Mode write after which a normal mode cannot be confirmed.** Cooling control is still on, so this has its own
+banner with one button, "Turn off cooling control". The button runs disable and then shows its
+result as above. Until then no curve or fixed boost is written over the fans.
+
+| Fans | Banner text |
+|---|---|
+| At full | "The computer is, or may be, in manual fan mode: the power mode after the G-Mode change could not be confirmed. The fans are set to full. Turn cooling control off to return to a normal power mode." |
+| Full not confirmed | "The computer is, or may be, in manual fan mode. Neither the power mode after the G-Mode change nor fans at full could be confirmed. Turn cooling control off now. Shut the computer down if temperatures keep rising." |
+
+**Turning G-Mode off** reports the mode that was reached: "G-Mode is off. Power mode: {mode}." If
+it is not the mode the app asked for: "G-Mode is off, but the computer is in {mode}, not the mode
+asked for." If it is still on: "G-Mode is still on."
+
+### 6.4 Manual mode found at startup
+
+If the first reading shows manual fan mode, every tab shows a banner in the error style: "The computer is in
+manual fan mode, which was not set since the app opened. The app changes nothing. If no other fan program is
+running, turn on cooling control and choose a normal power mode." The app never fixes this on its
+own. The banner can be dismissed and goes away when a later reading shows another mode.
+
+### 6.5 While manual mode is held
+
+From the moment this session puts the computer in manual mode until it has left it, these rules
+override every other rule in this document, including the pause-when-hidden rules in section 8.
+
+- **Reading and curve control continue** whether the window is visible, hidden, minimised or in
+  the tray. Only painting may stop.
+- **The control interval is separate** from the display interval and is still to be measured. The
+  5 s display default must not be assumed safe for it, and the polling setting does not change it.
+- **A needed sensor is never left out.** A sensor is needed if an active curve uses it. If it
+  cannot be read, the app does not compute a boost from the remaining sensors. After 3 failed
+  reads in a row (a proposal, to be checked against the measured interval) it leaves manual mode
+  through disable and shows the matching banner from 6.3, plus "Fan control stopped because a needed reading failed." A read that is still running when the next one is due counts as
+  failed. If disable cannot leave manual mode, the fans are set to full (6.3). Once the control
+  interval is measured, this document must also state the longest time without a reading.
+- **A fixed boost with no curve** follows the same 3-failures rule for the power mode and
+  temperature readings.
+- **Before the computer sleeps**, the app leaves manual mode through disable. Whether Windows
+  allows enough time for this is unverified.
+- **"Pause fan control" on battery** leaves manual mode through disable. It never just stops the
+  loop with the last boost in place.
+- After either of these, cooling control is off and stays off until the user enables it again. A
+  notification says why: "Cooling control was turned off before sleep." or "Cooling control was
+  turned off on battery power."
+
+**Applying a curve stays locked** until the curve control loop exists. The button's tooltip reads
+"Fan curves cannot be applied yet." and enabling control reports "Skipped: fan curve." Editing and
+saving drafts still work.
+
+**Turning off "Enable fan control and monitoring"** (Settings) while cooling control is enabled
+first turns control off through disable. Monitoring stops only after the computer has left manual
+mode. If disable fails, the setting stays on and the 6.3 result shows.
+
+The setting stays locked on for as long as the computer is, or may be, in manual mode because of
+this session, also after a failed disable, when control already reads off. Its tooltip reads
+"Monitoring stays on until a normal power mode is confirmed." It unlocks when a retry of disable
+succeeds or a later reading shows a normal power mode.
 
 ## 7. Accessibility
 
@@ -573,11 +755,14 @@ fills, 1 px borders and the library shadow.
 Targets (not yet measured): **under 80 MB private working set, under 1 % CPU when idle.**
 
 - Repaint only when data or input changes. No continuous animation frames.
-- Poll at the configured interval (default 750 ms); notify only views whose values changed.
+- Poll at the configured interval while the window is visible, default 5 s, and stop when it is
+  hidden or minimised, **except while manual mode is held: section 6.5 then applies and nothing
+  here may pause reading or curve control.** 5 s replaces the legacy 750 ms until polling cost is measured. Skip a tick
+  while the previous read is still running. Notify only views whose values changed.
 - History: ring buffers of 60 samples (tiles) and 300 samples (history chart) per series.
 - Paint the light grid and curve as custom elements, not one view per cell.
 - Virtualise any list over 50 rows.
-- Minimised or in tray: stop all painting and UI timers. Screen and audio capture run only while
+- Minimised or in tray: stop all painting and UI timers (never the control loop of section 6.5). Screen and audio capture run only while
   an enabled effect needs them.
 - Build a tab's view state when first opened.
 - Ambient, haptics and grid effects are exempt from the idle CPU target while running; show

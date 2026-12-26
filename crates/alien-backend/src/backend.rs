@@ -21,6 +21,26 @@ pub enum BackendError {
     LightingUnavailable,
     #[error("administrator rights are required")]
     NotAdministrator,
+    #[error("cooling control is off")]
+    ControlOff,
+    #[error("turn G-mode off first")]
+    GModeOn,
+    #[error("turn G-mode off with the keyboard key first")]
+    GModeNeedsKeyboard,
+    #[error("the machine is still in manual mode (fans at full: {fans_at_full})")]
+    StillInManualMode { fans_at_full: bool },
+    #[error("choose a power mode to return to first")]
+    NoReturnMode,
+    #[error("this machine has no {0}")]
+    Unsupported(&'static str),
+    #[error("invalid value: {0}")]
+    InvalidValue(&'static str),
+    #[error("{0} could not be read, so nothing was changed")]
+    Unreadable(&'static str),
+    #[error("the tool refused the change")]
+    Rejected,
+    #[error("the TCC limit must be between {min} and {max}")]
+    TccOutOfRange { min: u8, max: u8 },
     #[error("the backend is not available")]
     Unavailable,
     #[error("a read is already running")]

@@ -22,9 +22,10 @@ pub struct ProcessLimits {
 /// What a finished program returned. A non-zero exit code is not an error
 /// here: only the caller knows what each program means by it.
 #[derive(Debug)]
-pub struct ProcessOutput {
+pub(crate) struct ProcessOutput {
     pub exit_code: Option<i32>,
     pub stdout: Vec<u8>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "only the runner tests read it"))]
     pub stderr: Vec<u8>,
 }
 
@@ -62,6 +63,9 @@ pub enum ProcessError {
     Wait(#[source] io::Error),
 }
 
+#[cfg(test)]
+mod tests;
+
 type ReadResult = (OutputStream, io::Result<Vec<u8>>);
 
 /// Held by everything a run leaves working in the background. While a copy is
@@ -70,7 +74,7 @@ type ReadResult = (OutputStream, io::Result<Vec<u8>>);
 type Slot = Arc<()>;
 
 #[derive(Debug)]
-pub struct ProcessRunner {
+pub(crate) struct ProcessRunner {
     limits: ProcessLimits,
     slot: Slot,
 }

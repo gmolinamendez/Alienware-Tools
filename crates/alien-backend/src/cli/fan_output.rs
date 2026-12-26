@@ -73,11 +73,49 @@ pub(super) fn parse_snapshot(text: &str) -> Result<ThermalSnapshot, BackendError
     Ok(ThermalSnapshot {
         fans,
         temperatures,
-        // With a failed power read the tool reports G-mode as on.
-        g_mode: g_mode.filter(|_| capabilities.g_mode && power_mode.is_some()),
+        // The tool reads the power mode again for this line, and reports
+        // G-mode as on if that second read fails.
+        g_mode: Some(g_mode).filter(|&on| {
+            let agrees = |mode: &PowerMode| on == (mode.raw == PowerMode::G_MODE_RAW);
+            capabilities.g_mode && power_mode.as_ref().is_some_and(agrees)
+        }),
         power_mode,
         tcc,
         xmp_profile,
+    })
+}
+
+/// Reads the answer to a single write command. Returns the mode code a power
+/// mode write announces. Success messages are not proof of anything.
+pub(super) fn parse_write(text: &str) -> Result<Option<u8>, BackendError> {
+    parse_probe(text)?;
+    let mut announced = None;
+    for line in text.lines() {
+        if let Some(range) = line.strip_prefix("Incorrect TCC value - should be in [") {
+            return Err(parse_tcc_range(range).ok_or(unexpected("TCC range"))?);
+        }
+        let refused = matches!(
+            line,
+            "Unlock failed!" | "Power mode error." | "XMP switch locked"
+        );
+        if refused || line.starts_with("Unknown command") || line.contains(": Incorrect arg") {
+            return Err(BackendError::Rejected);
+        }
+        if line.starts_with("Power mode set to ") {
+            announced = line
+                .strip_suffix(')')
+                .and_then(|rest| rest.rsplit_once(" ("))
+                .and_then(|(_, raw)| u8::from_str_radix(raw, 16).ok());
+        }
+    }
+    Ok(announced)
+}
+
+fn parse_tcc_range(range: &str) -> Option<BackendError> {
+    let (min, max) = range.strip_suffix(']')?.split_once("..")?;
+    Some(BackendError::TccOutOfRange {
+        min: min.parse().ok()?,
+        max: max.parse().ok()?,
     })
 }
 
@@ -183,10 +221,10 @@ fn parse_power_mode(line: &str) -> Result<Option<PowerMode>, BackendError> {
     mode.map(Some).ok_or(unexpected("power mode line"))
 }
 
-fn parse_g_mode(line: &str) -> Result<Option<bool>, BackendError> {
+fn parse_g_mode(line: &str) -> Result<bool, BackendError> {
     match line {
-        "G-mode is On" => Ok(Some(true)),
-        "G-mode is Off" => Ok(Some(false)),
+        "G-mode is On" => Ok(true),
+        "G-mode is Off" => Ok(false),
         _ => Err(unexpected("G-mode line")),
     }
 }

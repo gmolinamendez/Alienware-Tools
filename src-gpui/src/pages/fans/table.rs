@@ -1,0 +1,176 @@
+//! The point table: the curve as numbers, and the alternative to dragging.
+
+use alien_core::CurvePoint;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::prelude::*;
+use gpui_kit::{Context, Entity, Pixels, SharedString, Subscription, Window, div, px};
+
+use super::Page;
+use crate::theme::size::*;
+
+const LABEL_WIDTH: Pixels = px(72.);
+const COLUMN_WIDTH: Pixels = px(56.);
+const INPUT_HEIGHT: Pixels = px(28.);
+
+/// The two inputs of one point.
+pub struct Column {
+    temperature: Entity<InputState>,
+    boost: Entity<InputState>,
+    _subscriptions: [Subscription; 2],
+}
+
+#[derive(Clone, Copy)]
+enum Field {
+    Temperature,
+    Boost,
+}
+
+impl Page {
+    /// Makes the inputs match the selected curve.
+    pub(super) fn sync_table(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let points = self
+            .draft
+            .curve()
+            .map(|curve| curve.points().to_vec())
+            .unwrap_or_default();
+        self.columns.truncate(points.len());
+        while self.columns.len() < points.len() {
+            let column = self.column(self.columns.len(), window, cx);
+            self.columns.push(column);
+        }
+        for (column, point) in self.columns.iter().zip(points) {
+            set_text(&column.temperature, point.temperature, window, cx);
+            set_text(&column.boost, point.boost, window, cx);
+        }
+    }
+
+    fn column(&self, index: usize, window: &mut Window, cx: &mut Context<Self>) -> Column {
+        let temperature = cx.new(|cx| InputState::new(window, cx));
+        let boost = cx.new(|cx| InputState::new(window, cx));
+        let mut listen = |input: &Entity<InputState>, field| {
+            cx.subscribe_in(input, window, move |page, input, event, window, cx| {
+                // Read on leaving or Enter, so a half-typed number stays.
+                if matches!(event, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                    page.read_cell(index, field, input, window, cx);
+                }
+            })
+        };
+        let subscriptions = [
+            listen(&temperature, Field::Temperature),
+            listen(&boost, Field::Boost),
+        ];
+        Column {
+            temperature,
+            boost,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    fn read_cell(
+        &mut self,
+        index: usize,
+        field: Field,
+        input: &Entity<InputState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let typed = input.read(cx).value();
+        let current = self
+            .draft
+            .curve()
+            .and_then(|curve| curve.points().get(index).copied());
+        let Some(current) = current else {
+            return;
+        };
+        let result = match typed.trim().parse::<u8>() {
+            Ok(number) => {
+                let target = match field {
+                    Field::Temperature => CurvePoint::new(number.min(100), current.boost),
+                    Field::Boost => CurvePoint::new(current.temperature, number.min(100)),
+                };
+                if target == current {
+                    Ok(())
+                } else {
+                    self.draft.move_to(index, target)
+                }
+            }
+            Err(_) => Err("Enter a whole number from 0 to 100."),
+        };
+        self.after_edit(result, window, cx);
+    }
+
+    pub(super) fn table(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        let selected = cx.theme().list_active;
+        let last = self.columns.len().saturating_sub(1);
+        let labels = div()
+            .w(LABEL_WIDTH)
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .gap(SPACE_1)
+            .text_color(muted)
+            .child(row("°C"))
+            .child(row("%"));
+        let columns = self.columns.iter().enumerate().map(|(index, column)| {
+            let cell = |input: &Entity<InputState>, name: &str| {
+                let label: SharedString = format!("Point {} {name}", index + 1).into();
+                Input::new(input).small().aria_label(label)
+            };
+            let fixed = index == 0 || index == last;
+            div()
+                .w(COLUMN_WIDTH)
+                .flex_shrink_0()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(SPACE_1)
+                .when(index == self.draft.point, |column| column.bg(selected))
+                .child(row(cell(&column.temperature, "temperature")))
+                .child(row(cell(&column.boost, "boost")))
+                .when(!fixed, |element| {
+                    element.child(
+                        Button::new(("remove-point", index))
+                            .ghost()
+                            .small()
+                            .icon(IconName::X)
+                            .accessibility_label(format!("Remove point {}", index + 1))
+                            .on_click(cx.listener(move |page, _, window, cx| {
+                                let result = page.draft.remove(index);
+                                page.after_edit(result, window, cx);
+                            })),
+                    )
+                })
+        });
+        div()
+            .id("point-table")
+            .overflow_x_scroll()
+            .flex()
+            .gap(SPACE_1)
+            .py(SPACE_2)
+            .child(labels)
+            .children(columns)
+    }
+}
+
+/// Keeps the labels level with the inputs beside them.
+fn row(content: impl IntoElement) -> impl IntoElement {
+    div()
+        .h(INPUT_HEIGHT)
+        .w_full()
+        .flex()
+        .items_center()
+        .child(content)
+}
+
+fn set_text(input: &Entity<InputState>, value: u8, window: &mut Window, cx: &mut Context<Page>) {
+    input.update(cx, |input, cx| {
+        if input.value().as_ref() != value.to_string() {
+            input.set_value(value.to_string(), window, cx);
+        }
+    });
+}

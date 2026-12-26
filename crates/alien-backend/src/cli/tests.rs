@@ -274,3 +274,44 @@ fn banner_lists_every_capability() -> Result<(), BackendError> {
     );
     Ok(())
 }
+
+#[test]
+fn a_failed_raw_boost_read_hides_the_cooked_value() -> Result<(), BackendError> {
+    let text = "Supported hardware (1) detected, 1 fans, 0 sensors, 1 power states, TCC, XMP.
+Fan 0 RPM: 2000
+Fan 0 Max. RPM: 5000
+Fan 0 boost: 0
+Fan 0 boost: -1
+Power mode: Manual (0)
+G-mode is Off
+Current TCC is 100 (max 255)
+Current XMP profile is -1";
+
+    let snapshot = fan_output::parse_snapshot(text)?;
+
+    let fan = snapshot.fans.first().ok_or(BackendError::Unavailable)?;
+    assert_eq!((fan.boost, fan.raw_boost), (None, None));
+    assert_eq!((snapshot.tcc, snapshot.xmp_profile), (None, None));
+    // The banner does not list G-mode.
+    assert_eq!(snapshot.g_mode, None);
+    Ok(())
+}
+
+#[test]
+fn reports_g_mode_only_when_it_matches_the_power_mode() -> Result<(), BackendError> {
+    for (mode, line, expected) in [
+        ("G-Mode (ab)", "G-mode is On", Some(true)),
+        ("Level 160 (a0)", "G-mode is Off", Some(false)),
+        ("Level 160 (a0)", "G-mode is On", None),
+        ("G-Mode (ab)", "G-mode is Off", None),
+    ] {
+        let text = format!(
+            "Supported hardware (1) detected, 0 fans, 0 sensors, 1 power states, G-Mode.
+Power mode: {mode}
+{line}"
+        );
+
+        assert_eq!(fan_output::parse_snapshot(&text)?.g_mode, expected);
+    }
+    Ok(())
+}

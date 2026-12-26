@@ -9,10 +9,10 @@ use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use alien_backend::{OutputStream, ProcessError, ProcessLimits, ProcessOutput, ProcessRunner};
+use super::*;
 
 const MODE_PREFIX: &str = "mode=";
-const HELPER_ARGS: [&str; 3] = ["helper", "--exact", "--nocapture"];
+const HELPER_ARGS: [&str; 3] = ["process::tests::helper", "--exact", "--nocapture"];
 const HELPER_SLEEP: Duration = Duration::from_secs(10);
 const ORPHAN_NAP: Duration = Duration::from_secs(3);
 const SHORT_TIMEOUT: Duration = Duration::from_millis(500);

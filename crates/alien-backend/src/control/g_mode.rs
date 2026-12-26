@@ -24,12 +24,22 @@ impl CoolingControl {
         }
         // The tool does not check the stored index, and 0 is manual mode.
         let return_index = usize::from(self.backend.g_mode_return_index());
-        if return_index >= capabilities.power_state_count {
-            return Err(BackendError::InvalidValue("stored G-mode return mode"));
-        }
-        if return_index == 0 && state.return_mode.is_none() {
+        if on {
+            if return_index >= capabilities.power_state_count {
+                return Err(BackendError::InvalidValue("stored G-mode return mode"));
+            }
+            if return_index == 0 && state.return_mode.is_none() {
+                self.require_g_mode_off(&state)?;
+                return Err(BackendError::NoReturnMode);
+            }
+        } else if !self.can_leave_g_mode(&state, capabilities) {
             self.require_g_mode_off(&state)?;
-            return Err(BackendError::NoReturnMode);
+            // G-mode is already off, but the command would still apply the index.
+            return Err(if return_index == 0 {
+                BackendError::NoReturnMode
+            } else {
+                BackendError::GModeNeedsKeyboard
+            });
         }
         let written = self.send(Action::GMode(on))?;
         state.changes(permit)?.mode = true;
@@ -83,9 +93,8 @@ impl CoolingControl {
         if mode.raw != PowerMode::G_MODE_RAW {
             return Ok(());
         }
-        // With no return mode and stored index 0, turning G-mode off here
-        // would end in manual mode.
-        let stuck = state.return_mode.is_none() && self.backend.g_mode_return_index() == 0;
+        let changes = state.changes.as_ref().ok_or(BackendError::ControlOff)?;
+        let stuck = !self.can_leave_g_mode(state, changes.capabilities);
         Err(if stuck {
             BackendError::GModeNeedsKeyboard
         } else {

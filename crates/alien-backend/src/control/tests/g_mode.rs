@@ -216,3 +216,36 @@ fn g_mode_is_not_a_return_mode() -> TestResult {
     assert!(matches!(boost, Err(BackendError::NoReturnMode)));
     Ok(())
 }
+
+/// G-mode is on and the stored index is out of range.
+fn every_call_asks_for_the_keyboard(confirmed_mode: bool) -> TestResult {
+    let rig = rig(|machine| machine.stage = 9);
+    let (permit, _) = rig.control.enable(false)?;
+    if confirmed_mode {
+        rig.control.set_power_mode(&permit, 2)?;
+    }
+    let sent_before = rig.writes();
+    rig.machine().mode = G_MODE;
+
+    let results = [
+        rig.control.set_g_mode(&permit, false).map(drop),
+        rig.control.set_power_mode(&permit, 1).map(drop),
+        rig.control.set_manual_mode(&permit).map(drop),
+    ];
+
+    for result in results {
+        assert!(matches!(result, Err(BackendError::GModeNeedsKeyboard)));
+    }
+    assert_eq!(rig.writes(), sent_before);
+    Ok(())
+}
+
+#[test]
+fn a_stored_index_out_of_range_asks_for_the_keyboard_key() -> TestResult {
+    every_call_asks_for_the_keyboard(false)
+}
+
+#[test]
+fn a_confirmed_mode_does_not_allow_an_index_out_of_range() -> TestResult {
+    every_call_asks_for_the_keyboard(true)
+}

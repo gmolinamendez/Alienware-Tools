@@ -143,7 +143,7 @@ impl CoolingControl {
 
     /// The tool does not check the stored index it applies, and index 0 is
     /// manual mode, which needs a mode to go to afterwards.
-    fn can_leave_g_mode(&self, state: &State, capabilities: Capabilities) -> bool {
+    pub(super) fn can_leave_g_mode(&self, state: &State, capabilities: Capabilities) -> bool {
         let index = usize::from(self.backend.g_mode_return_index());
         index < capabilities.power_state_count && (index != 0 || after_g_mode(state).is_some())
     }

@@ -122,6 +122,7 @@ fn rig(change: impl FnOnce(&mut Machine)) -> Rig {
     let stage: fn() -> u8 = match machine.stage {
         0 => || 0,
         1 => || 1,
+        2 => || 2,
         _ => || 9,
     };
     let machine = Arc::new(Mutex::new(machine));
@@ -368,6 +369,66 @@ fn restores_a_previous_g_mode_with_the_g_mode_command() -> TestResult {
     rig.control.disable(true)?;
 
     assert_eq!(rig.writes(), ["setgmode=0", "setgmode=1"]);
+    Ok(())
+}
+
+/// Turns G-mode on from the first BIOS mode, then disables control.
+fn disable_from_g_mode(rig: &Rig) -> Result<Result<DisableReport, DisableError>, BackendError> {
+    let (permit, _) = rig.control.enable(false)?;
+    rig.control.set_g_mode(&permit, true)?;
+    Ok(rig.control.disable(true))
+}
+
+#[test]
+fn disabling_turns_g_mode_off_with_its_own_command() -> TestResult {
+    let rig = rig(|_| {});
+
+    let report = disable_from_g_mode(&rig)??;
+
+    assert_eq!(report.applied_mode, Some((0xa0, ModeSource::Previous)));
+    assert_eq!(rig.writes(), ["setgmode=1", "setgmode=0"]);
+    Ok(())
+}
+
+#[test]
+fn g_mode_landing_elsewhere_ends_in_the_return_mode() -> TestResult {
+    let rig = rig(|machine| machine.stage = 2);
+    let (permit, _) = rig.control.enable(false)?;
+    rig.control.set_power_mode(&permit, 2)?;
+    rig.control.set_g_mode(&permit, true)?;
+
+    let report = rig.control.disable(true)?;
+
+    assert_eq!(report.applied_mode, Some((0xa1, ModeSource::ReturnMode)));
+    assert_eq!(rig.writes(), ["setpower=2", "setgmode=1", "setgmode=0"]);
+    Ok(())
+}
+
+#[test]
+fn g_mode_landing_elsewhere_without_a_return_mode_is_reported() -> TestResult {
+    let rig = rig(|machine| machine.stage = 2);
+
+    let result = disable_from_g_mode(&rig)?;
+
+    assert!(matches!(result, Err(DisableError::Incomplete { .. })));
+    assert_eq!(rig.writes(), ["setgmode=1", "setgmode=0"]);
+    assert_eq!(rig.machine().mode, 0xa1);
+    Ok(())
+}
+
+#[test]
+fn refuses_other_mode_writes_while_g_mode_is_on() -> TestResult {
+    let rig = rig(|_| {});
+    let (permit, _) = rig.control.enable(false)?;
+    rig.control.set_power_mode(&permit, 2)?;
+    rig.control.set_g_mode(&permit, true)?;
+
+    let power = rig.control.set_power_mode(&permit, 1);
+    let manual = rig.control.set_manual_mode(&permit);
+
+    assert!(matches!(power, Err(BackendError::GModeOn)));
+    assert!(matches!(manual, Err(BackendError::GModeOn)));
+    assert_eq!(rig.writes(), ["setpower=2", "setgmode=1"]);
     Ok(())
 }
 

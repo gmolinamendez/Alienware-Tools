@@ -42,27 +42,15 @@ impl CoolingControl {
         let Some(changes) = &state.changes else {
             return Ok(DisableReport::default());
         };
-        let (capabilities, previous) = (changes.capabilities, changes.previous);
+        let capabilities = changes.capabilities;
         let fan_count = capabilities.fan_count;
-        let (mode_changed, mut boost_changed) = (changes.mode, changes.boost);
-        if !mode_changed && !boost_changed {
+        let mut boost_changed = changes.boost;
+        if !changes.mode && !boost_changed {
             state.changes = None;
             return Ok(DisableReport::default());
         }
 
-        let mut report = DisableReport::default();
-        let mut mode_restored = true;
-        let current = self.current_mode();
-        let wants_previous = restore_previous_mode && mode_changed && current != Some(previous);
-        if wants_previous || is_manual(current) {
-            match target(&state, previous, restore_previous_mode) {
-                Some((mode, source)) => {
-                    mode_restored = self.apply_mode(&state, current, mode, capabilities);
-                    report.applied_mode = mode_restored.then_some((mode, source));
-                }
-                None => mode_restored = false,
-            }
-        }
+        let (mode_restored, applied_mode) = self.restore_mode(&state, restore_previous_mode);
 
         if is_manual(self.current_mode()) {
             let fans_at_full = self.set_every_fan(fan_count, Percent::MAX);
@@ -81,7 +69,37 @@ impl CoolingControl {
             });
         }
         state.changes = None;
-        Ok(report)
+        Ok(DisableReport { applied_mode })
+    }
+
+    /// Changes the power mode if it has to. Returns whether that succeeded and
+    /// which mode was applied.
+    fn restore_mode(
+        &self,
+        state: &State,
+        restore_previous: bool,
+    ) -> (bool, Option<(u8, ModeSource)>) {
+        let Some(changes) = &state.changes else {
+            return (true, None);
+        };
+        let previous = changes.previous;
+        let restores = restore_previous && changes.mode;
+        let mut current = self.current_mode();
+        let mut applied = None;
+        if restores && current == Some(PowerMode::G_MODE_RAW) && previous != PowerMode::G_MODE_RAW {
+            current = self.leave_g_mode(changes.capabilities);
+            if current == Some(previous) {
+                applied = Some((previous, ModeSource::Previous));
+            }
+        }
+        if !(restores && current != Some(previous) || is_manual(current)) {
+            return (true, applied);
+        }
+        let Some((mode, source)) = target(state, previous, restore_previous) else {
+            return (false, applied);
+        };
+        let restored = self.apply_mode(state, current, mode);
+        (restored, restored.then_some((mode, source)))
     }
 
     fn current_mode(&self) -> Option<u8> {
@@ -89,25 +107,25 @@ impl CoolingControl {
         snapshot.power_mode.map(|mode| mode.raw)
     }
 
+    /// Returns the mode the machine is in afterwards.
+    fn leave_g_mode(&self, capabilities: Capabilities) -> Option<u8> {
+        // The tool does not check the stored index it applies here.
+        if usize::from(self.backend.g_mode_return_index()) < capabilities.power_state_count {
+            // A failure shows in the read-back.
+            let _ = self.send(Action::GMode(false));
+        }
+        self.current_mode()
+    }
+
     /// Applies a BIOS mode and confirms it by reading back.
-    fn apply_mode(
-        &self,
-        state: &State,
-        current: Option<u8>,
-        mode: u8,
-        capabilities: Capabilities,
-    ) -> bool {
+    fn apply_mode(&self, state: &State, current: Option<u8>, mode: u8) -> bool {
         if mode == PowerMode::G_MODE_RAW {
             // A failure shows in the read-back below.
             let _ = self.send(Action::GMode(true));
-        } else {
-            // The tool does not check the stored index it applies here.
-            let stored = usize::from(self.backend.g_mode_return_index());
-            if current == Some(PowerMode::G_MODE_RAW) && stored < capabilities.power_state_count {
-                let _ = self.send(Action::GMode(false));
-            }
+        } else if current != Some(PowerMode::G_MODE_RAW) {
+            // Selecting another mode would not switch G-mode fully off.
             let index = state.known_modes.get(&mode);
-            if let Some(&index) = index.filter(|_| self.current_mode() != Some(mode)) {
+            if let Some(&index) = index.filter(|_| current != Some(mode)) {
                 let _ = self.send(Action::Power(index));
             }
         }

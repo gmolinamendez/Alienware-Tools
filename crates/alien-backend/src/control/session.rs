@@ -103,6 +103,7 @@ impl CoolingControl {
         let mut state = self.state();
         state.changes(permit)?;
         state.require_return_mode()?;
+        self.require_g_mode_off()?;
         let written = self.send(Action::Manual)?;
         state.changes(permit)?.mode = true;
         judge(written, power_mode, |mode| {
@@ -124,6 +125,7 @@ impl CoolingControl {
         if index == 0 {
             state.require_return_mode()?;
         }
+        self.require_g_mode_off()?;
         let written = self.send(Action::Power(index))?;
         state.changes(permit)?.mode = true;
         let announced = written.sent.as_ref().ok().copied().flatten();
@@ -235,6 +237,19 @@ impl CoolingControl {
             |after| after.xmp_profile,
             |&actual| actual == profile.get(),
         )
+    }
+
+    /// The tool's other mode commands leave part of G-mode switched on, so it
+    /// is only ever left through its own command.
+    fn require_g_mode_off(&self) -> Result<(), BackendError> {
+        let snapshot = self.backend.settled_snapshot()?;
+        let mode = snapshot
+            .power_mode
+            .ok_or(BackendError::Unreadable("power mode"))?;
+        if mode.raw == PowerMode::G_MODE_RAW {
+            return Err(BackendError::GModeOn);
+        }
+        Ok(())
     }
 
     /// Revokes the permit and returns the state for undoing the changes.

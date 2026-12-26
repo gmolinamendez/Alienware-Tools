@@ -23,6 +23,8 @@ pub enum BackendError {
     NotAdministrator,
     #[error("cooling control is off")]
     ControlOff,
+    #[error("turn G-mode off first")]
+    GModeOn,
     #[error("choose a power mode to return to first")]
     NoReturnMode,
     #[error("this machine has no {0}")]

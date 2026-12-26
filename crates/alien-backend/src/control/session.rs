@@ -31,6 +31,8 @@ pub(super) struct State {
     pub(super) known_modes: BTreeMap<u8, usize>,
     /// The last BIOS mode the user chose and the machine confirmed.
     pub(super) return_mode: Option<u8>,
+    /// The session whose fan loop is running.
+    pub(super) looping: Option<u64>,
 }
 
 impl State {
@@ -39,6 +41,10 @@ impl State {
             return Err(BackendError::ControlOff);
         }
         self.changes.as_mut().ok_or(BackendError::ControlOff)
+    }
+
+    pub(super) fn is_disabled(&self) -> bool {
+        self.active.is_none()
     }
 
     fn require_return_mode(&self) -> Result<(), BackendError> {
@@ -151,8 +157,9 @@ impl CoolingControl {
         }
         state.require_return_mode()?;
         let wanted: Vec<u8> = boosts.iter().map(|boost| boost.get()).collect();
-        let written = self.send(Action::FanBoost(wanted.clone()))?;
+        // Marked first: the fans may be written even if this never returns.
         state.changes(permit)?.boost = true;
+        let written = self.send(Action::FanBoost(wanted.clone()))?;
         judge(written, fan_boosts, |actual| boosts_match(&wanted, actual))
     }
 
@@ -220,6 +227,21 @@ impl CoolingControl {
         let mut state = self.state();
         state.active = None;
         state
+    }
+
+    /// Like [`revoke`](Self::revoke), but only while `session` holds control,
+    /// or nobody does when `session` is `None`.
+    pub(super) fn revoke_if(&self, session: Option<u64>) -> Option<MutexGuard<'_, State>> {
+        let mut state = self.state();
+        if state.active != session {
+            return None;
+        }
+        state.active = None;
+        Some(state)
+    }
+
+    pub(super) fn is_active(&self, permit: &CoolingPermit) -> bool {
+        self.state().active == Some(permit.session)
     }
 
     pub(super) fn send(&self, action: Action) -> Result<Written, BackendError> {

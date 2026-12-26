@@ -1,6 +1,8 @@
 //! Undoing a session's changes. The machine must never be left in manual mode
 //! with its fans held low.
 
+use std::sync::MutexGuard;
+
 use alien_core::{Capabilities, Percent, PowerMode};
 
 use super::session::{State, boosts_match, fan_boosts};
@@ -59,7 +61,16 @@ impl CoolingControl {
     /// between BIOS modes: manual mode this session changed is always left.
     /// After an error that left changes behind, call it again.
     pub fn disable(&self, restore_previous_mode: bool) -> Result<DisableReport, DisableError> {
-        let mut state = self.revoke();
+        let state = self.revoke();
+        self.restore(state, restore_previous_mode)
+    }
+
+    /// Undoes the changes of a session that has already been revoked.
+    pub(super) fn restore(
+        &self,
+        mut state: MutexGuard<'_, State>,
+        restore_previous_mode: bool,
+    ) -> Result<DisableReport, DisableError> {
         let Some(changes) = &state.changes else {
             return Ok(DisableReport::default());
         };

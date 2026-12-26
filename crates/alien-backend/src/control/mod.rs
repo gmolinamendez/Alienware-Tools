@@ -1,6 +1,7 @@
 //! Thermal and power writes. Nothing here runs unless the user enables
 //! cooling control: see [`CoolingControl`].
 
+mod fan_loop;
 mod g_mode;
 mod permit;
 mod restore;
@@ -12,6 +13,10 @@ use alien_core::{CpuBoostMode, ThermalSnapshot, XmpProfile};
 
 use crate::{BackendError, ReadBackend};
 
+pub use fan_loop::{
+    FanLoop, FanPlan, LoopExit, LoopReport, LoopSettings, Restore, SensorCurve, StartError,
+    StopRequest,
+};
 pub use permit::{CoolingPermit, OverclockingConfirmer, TccConfirmation, XmpConfirmation};
 pub use restore::{DisableError, DisableReport, ModeSource};
 pub use session::CoolingControl;

@@ -10,4 +10,5 @@ mod process;
 pub use backend::{BackendError, ReadBackend};
 pub use cli::CliBackend;
 pub use mock::{MockBackend, MockScenario};
-pub use process::{OutputStream, ProcessError, ProcessLimits, ProcessOutput, ProcessRunner};
+pub use process::{OutputStream, ProcessError, ProcessLimits};
+pub(crate) use process::{ProcessOutput, ProcessRunner};

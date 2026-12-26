@@ -11,6 +11,8 @@ use alien_core::{
 use crate::BackendError;
 
 const SUPPORTED: &str = "Supported hardware (";
+/// The power mode code the firmware uses while G-mode is on.
+pub(crate) const G_MODE_RAW: u8 = 0xab;
 
 /// Reads the probe line. Everything after it (the usage text) is ignored.
 pub(super) fn parse_probe(text: &str) -> Result<Capabilities, BackendError> {
@@ -73,8 +75,12 @@ pub(super) fn parse_snapshot(text: &str) -> Result<ThermalSnapshot, BackendError
     Ok(ThermalSnapshot {
         fans,
         temperatures,
-        // With a failed power read the tool reports G-mode as on.
-        g_mode: g_mode.filter(|_| capabilities.g_mode && power_mode.is_some()),
+        // The tool reads the power mode again for this line, and reports
+        // G-mode as on if that second read fails.
+        g_mode: Some(g_mode).filter(|&on| {
+            let agrees = |mode: &PowerMode| on == (mode.raw == G_MODE_RAW);
+            capabilities.g_mode && power_mode.as_ref().is_some_and(agrees)
+        }),
         power_mode,
         tcc,
         xmp_profile,
@@ -183,10 +189,10 @@ fn parse_power_mode(line: &str) -> Result<Option<PowerMode>, BackendError> {
     mode.map(Some).ok_or(unexpected("power mode line"))
 }
 
-fn parse_g_mode(line: &str) -> Result<Option<bool>, BackendError> {
+fn parse_g_mode(line: &str) -> Result<bool, BackendError> {
     match line {
-        "G-mode is On" => Ok(Some(true)),
-        "G-mode is Off" => Ok(Some(false)),
+        "G-mode is On" => Ok(true),
+        "G-mode is Off" => Ok(false),
         _ => Err(unexpected("G-mode line")),
     }
 }

@@ -1,0 +1,201 @@
+//! Window frame: title bar, tabs, the current page and the status bar.
+
+use gpui_kit::component::status_bar::StatusBar;
+use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::{ActiveTheme as _, Sizable as _, TitleBar};
+use gpui_kit::prelude::*;
+use gpui_kit::{
+    AnyView, App, Context, FocusHandle, KeyBinding, SharedString, Subscription, Window, actions,
+    div,
+};
+
+use crate::components::status_pill::{ControlState, status_pill};
+use crate::pages::PageId;
+use crate::theme::size::*;
+
+actions!(
+    shell,
+    [
+        ShowOverview,
+        ShowFans,
+        ShowLighting,
+        ShowProfiles,
+        ShowSettings
+    ]
+);
+
+const APP_NAME: &str = "Alienware Tools";
+const KEY_CONTEXT: &str = "Shell";
+
+pub fn open(cx: &mut App) {
+    crate::backend::init(cx);
+    bind_tab_keys(cx);
+    crate::window::open_or_quit(APP_NAME, cx, |window, cx| {
+        cx.new(|cx| Shell::new(window, cx))
+    });
+}
+
+fn bind_tab_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("ctrl-1", ShowOverview, Some(KEY_CONTEXT)),
+        KeyBinding::new("ctrl-2", ShowFans, Some(KEY_CONTEXT)),
+        KeyBinding::new("ctrl-3", ShowLighting, Some(KEY_CONTEXT)),
+        KeyBinding::new("ctrl-4", ShowProfiles, Some(KEY_CONTEXT)),
+        KeyBinding::new("ctrl-5", ShowSettings, Some(KEY_CONTEXT)),
+    ]);
+}
+
+pub struct Shell {
+    focus: FocusHandle,
+    selected: PageId,
+    /// Each page is built the first time it is shown.
+    pages: [Option<AnyView>; PageId::ALL.len()],
+    _restore_focus: Subscription,
+}
+
+impl Shell {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        // Without this the tab shortcuts stop working when the focused
+        // control leaves the window, for example with its page.
+        let restore_focus =
+            cx.on_focus_lost(window, |shell, window, cx| shell.focus.focus(window, cx));
+        let mut shell = Self {
+            focus,
+            selected: PageId::Overview,
+            pages: Default::default(),
+            _restore_focus: restore_focus,
+        };
+        shell.show(PageId::Overview, window, cx);
+        shell
+    }
+
+    pub fn selected(&self) -> PageId {
+        self.selected
+    }
+
+    fn show(&mut self, page: PageId, window: &mut Window, cx: &mut Context<Self>) {
+        self.selected = page;
+        self.pages[page as usize].get_or_insert_with(|| page.build(window, cx));
+        cx.notify();
+    }
+
+    fn tab_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        TabBar::new("pages")
+            .underline()
+            // Large is the size with 14 px text, the design's body size.
+            .large()
+            .h(TAB_BAR_HEIGHT)
+            .px(SPACE_4)
+            .selected_index(self.selected as usize)
+            .children(PageId::ALL.map(|page| Tab::new().label(SharedString::from(page.title()))))
+            .on_click(cx.listener(|shell, index: &usize, window, cx| {
+                if let Some(page) = PageId::ALL.get(*index) {
+                    shell.show(*page, window, cx);
+                }
+            }))
+    }
+}
+
+impl Render for Shell {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let title = TitleBar::new().h(TITLE_BAR_HEIGHT).child(APP_NAME);
+        let status = StatusBar::new()
+            .h(STATUS_BAR_HEIGHT)
+            .text_size(TYPE_LABEL)
+            .text_color(cx.theme().muted_foreground)
+            .left("Mock backend: no hardware is read")
+            .right(status_pill(ControlState::ReadOnly, cx));
+
+        div()
+            .key_context(KEY_CONTEXT)
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|shell, _: &ShowOverview, window, cx| {
+                shell.show(PageId::Overview, window, cx)
+            }))
+            .on_action(
+                cx.listener(|shell, _: &ShowFans, window, cx| shell.show(PageId::Fans, window, cx)),
+            )
+            .on_action(cx.listener(|shell, _: &ShowLighting, window, cx| {
+                shell.show(PageId::Lighting, window, cx)
+            }))
+            .on_action(cx.listener(|shell, _: &ShowProfiles, window, cx| {
+                shell.show(PageId::Profiles, window, cx)
+            }))
+            .on_action(cx.listener(|shell, _: &ShowSettings, window, cx| {
+                shell.show(PageId::Settings, window, cx)
+            }))
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(title)
+            .child(self.tab_bar(cx))
+            .child(
+                div()
+                    .id("page")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .children(self.pages[self.selected as usize].clone()),
+            )
+            .child(status)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::{Entity, TestAppContext, VisualTestContext};
+
+    /// The shell in a window, set up the way `open` does it.
+    fn shell(cx: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::theme::init(cx);
+            crate::backend::init(cx);
+            bind_tab_keys(cx);
+        });
+        cx.add_window_view(Shell::new)
+    }
+
+    #[gpui_kit::test]
+    fn control_and_number_switches_tabs(cx: &mut TestAppContext) {
+        let (shell, cx) = shell(cx);
+        cx.run_until_parked();
+
+        cx.simulate_keystrokes("ctrl-3");
+        shell.update(cx, |shell, _| {
+            assert_eq!(shell.selected(), PageId::Lighting)
+        });
+    }
+
+    #[gpui_kit::test]
+    fn shortcuts_still_work_after_the_focused_control_is_gone(cx: &mut TestAppContext) {
+        let (shell, cx) = shell(cx);
+        cx.run_until_parked();
+
+        // A handle that no element tracks stands for a control on a page that
+        // has just been closed.
+        cx.update(|window, cx| cx.focus_handle().focus(window, cx));
+        cx.run_until_parked();
+        cx.simulate_keystrokes("ctrl-3");
+        shell.update(cx, |shell, _| {
+            assert_eq!(shell.selected(), PageId::Lighting)
+        });
+    }
+
+    #[gpui_kit::test]
+    fn pages_are_built_on_first_open_only(cx: &mut TestAppContext) {
+        let (shell, cx) = shell(cx);
+        let built = |shell: &Shell| shell.pages.iter().filter(|page| page.is_some()).count();
+
+        shell.update(cx, |shell, _| assert_eq!(built(shell), 1));
+        shell.update_in(cx, |shell, window, cx| shell.show(PageId::Fans, window, cx));
+        shell.update_in(cx, |shell, window, cx| shell.show(PageId::Fans, window, cx));
+        shell.update(cx, |shell, _| {
+            assert_eq!(shell.selected(), PageId::Fans);
+            assert_eq!(built(shell), 2);
+        });
+    }
+}

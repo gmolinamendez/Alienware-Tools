@@ -1,0 +1,154 @@
+//! Window frame: title bar, tabs, the current page and the status bar.
+
+use gpui_kit::component::status_bar::StatusBar;
+use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::{ActiveTheme as _, TitleBar};
+use gpui_kit::prelude::*;
+use gpui_kit::{
+    AnyView, App, Context, FocusHandle, KeyBinding, SharedString, Window, actions, div,
+};
+
+use crate::components::status_pill::{ControlState, status_pill};
+use crate::pages::PageId;
+use crate::theme::size::*;
+
+actions!(
+    shell,
+    [
+        ShowOverview,
+        ShowFans,
+        ShowLighting,
+        ShowProfiles,
+        ShowSettings
+    ]
+);
+
+const APP_NAME: &str = "Alienware Tools";
+const KEY_CONTEXT: &str = "Shell";
+
+pub fn open(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("ctrl-1", ShowOverview, Some(KEY_CONTEXT)),
+        KeyBinding::new("ctrl-2", ShowFans, Some(KEY_CONTEXT)),
+        KeyBinding::new("ctrl-3", ShowLighting, Some(KEY_CONTEXT)),
+        KeyBinding::new("ctrl-4", ShowProfiles, Some(KEY_CONTEXT)),
+        KeyBinding::new("ctrl-5", ShowSettings, Some(KEY_CONTEXT)),
+    ]);
+    crate::window::open_or_quit(APP_NAME, cx, |window, cx| {
+        cx.new(|cx| Shell::new(window, cx))
+    });
+}
+
+pub struct Shell {
+    focus: FocusHandle,
+    selected: PageId,
+    /// Each page is built the first time it is shown.
+    pages: [Option<AnyView>; PageId::ALL.len()],
+}
+
+impl Shell {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        let mut shell = Self {
+            focus,
+            selected: PageId::Overview,
+            pages: Default::default(),
+        };
+        shell.show(PageId::Overview, window, cx);
+        shell
+    }
+
+    pub fn selected(&self) -> PageId {
+        self.selected
+    }
+
+    fn show(&mut self, page: PageId, window: &mut Window, cx: &mut Context<Self>) {
+        self.selected = page;
+        self.pages[page as usize].get_or_insert_with(|| page.build(window, cx));
+        cx.notify();
+    }
+
+    fn tab_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        TabBar::new("pages")
+            .underline()
+            .h(TAB_BAR_HEIGHT)
+            .px(SPACE_4)
+            .selected_index(self.selected as usize)
+            .children(PageId::ALL.map(|page| Tab::new().label(SharedString::from(page.title()))))
+            .on_click(cx.listener(|shell, index: &usize, window, cx| {
+                if let Some(page) = PageId::ALL.get(*index) {
+                    shell.show(*page, window, cx);
+                }
+            }))
+    }
+}
+
+impl Render for Shell {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let title = TitleBar::new().h(TITLE_BAR_HEIGHT).child(APP_NAME);
+        let status = StatusBar::new()
+            .h(STATUS_BAR_HEIGHT)
+            .text_size(TYPE_LABEL)
+            .text_color(cx.theme().muted_foreground)
+            .left("Backend not connected")
+            .right(status_pill(ControlState::ReadOnly, cx));
+
+        div()
+            .key_context(KEY_CONTEXT)
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|shell, _: &ShowOverview, window, cx| {
+                shell.show(PageId::Overview, window, cx)
+            }))
+            .on_action(
+                cx.listener(|shell, _: &ShowFans, window, cx| shell.show(PageId::Fans, window, cx)),
+            )
+            .on_action(cx.listener(|shell, _: &ShowLighting, window, cx| {
+                shell.show(PageId::Lighting, window, cx)
+            }))
+            .on_action(cx.listener(|shell, _: &ShowProfiles, window, cx| {
+                shell.show(PageId::Profiles, window, cx)
+            }))
+            .on_action(cx.listener(|shell, _: &ShowSettings, window, cx| {
+                shell.show(PageId::Settings, window, cx)
+            }))
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(title)
+            .child(self.tab_bar(cx))
+            .child(
+                div()
+                    .id("page")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .children(self.pages[self.selected as usize].clone()),
+            )
+            .child(status)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::TestAppContext;
+
+    #[gpui_kit::test]
+    fn pages_are_built_on_first_open_only(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::theme::init(cx);
+        });
+        let (shell, cx) = cx.add_window_view(Shell::new);
+        let built = |shell: &Shell| shell.pages.iter().filter(|page| page.is_some()).count();
+
+        shell.update(cx, |shell, _| assert_eq!(built(shell), 1));
+        shell.update_in(cx, |shell, window, cx| shell.show(PageId::Fans, window, cx));
+        shell.update_in(cx, |shell, window, cx| shell.show(PageId::Fans, window, cx));
+        shell.update(cx, |shell, _| {
+            assert_eq!(shell.selected(), PageId::Fans);
+            assert_eq!(built(shell), 2);
+        });
+    }
+}

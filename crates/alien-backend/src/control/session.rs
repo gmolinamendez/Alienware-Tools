@@ -170,8 +170,10 @@ impl CoolingControl {
         state.require_return_mode()?;
         let wanted: Vec<u8> = boosts.iter().map(|boost| boost.get()).collect();
         // Marked first: the fans may be written even if this never returns.
-        state.changes(permit)?.boost = true;
-        let written = self.send(Action::FanBoost(wanted.clone()))?;
+        let changes = state.changes(permit)?;
+        let marked = std::mem::replace(&mut changes.boost, true);
+        let sent = self.send(Action::FanBoost(wanted.clone()));
+        let written = sent.inspect_err(|_| changes.boost = marked)?;
         judge(written, fan_boosts, |actual| boosts_match(&wanted, actual))
     }
 

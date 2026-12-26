@@ -30,6 +30,7 @@ struct Machine {
     /// The next write lands or not, and then reports a timeout.
     times_out: Option<bool>,
     busy_once: bool,
+    tool_missing: bool,
     /// Another program sets this mode right after that argument is written.
     interference: Option<(&'static str, u8)>,
     /// The banner lists no G-mode, TCC or XMP.
@@ -122,6 +123,12 @@ impl Machine {
 
     fn run(&mut self, args: &[&str]) -> Result<ProcessOutput, ProcessError> {
         self.launches.push(args.join(" "));
+        if self.tool_missing {
+            return Err(ProcessError::Spawn {
+                program: "fan".into(),
+                source: std::io::ErrorKind::NotFound.into(),
+            });
+        }
         if std::mem::take(&mut self.busy_once) {
             return Err(ProcessError::StillRunning);
         }

@@ -288,6 +288,14 @@ by the read-only state is different: it **stays focusable**, ignores activation,
 icon and the tooltip "Read-only. Enable control to apply." on hover and on focus.
 Draft editing stays enabled in read-only state (section 6).
 
+**Explanations.** Every new control gets one: one or two short sentences in plain words that say
+what it does and what changes for the user (noise, heat, speed). It shows on hover and on keyboard
+focus, never covers the control, and is also the control's description for a screen reader. Wrap
+the control in `components/explain.rs` and add the text to `components/explanations.rs`. A locked
+control shows the explanation first, then the lock reason. Never state what the documents do not
+prove; write "Estimated" where that applies. Settings rows already have a text under them and get
+no explanation.
+
 | Component | Build from | Specification and extra states |
 |---|---|---|
 | Primary button | `button`, primary | 32 high, padding 12, radius 6. One per region. Loading: spinner replaces the icon, label stays, not clickable |

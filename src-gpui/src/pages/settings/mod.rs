@@ -14,19 +14,21 @@ use std::sync::Arc;
 
 use alien_backend::ReadBackend;
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, FocusHandle, Task, Window};
+use gpui_kit::{Context, FocusHandle, Point, Task, Window};
 
 use self::availability::{FanSide, Hardware, LightSide};
 use self::catalog::Section;
 use self::draft::{Draft, Toggle};
 use self::fields::Fields;
 use crate::backend::backend;
+use crate::components::reveal::Reveal;
 
 pub struct Page {
     backend: Arc<dyn ReadBackend>,
     hardware: Hardware,
     draft: Draft,
     section: Section,
+    reveal: Reveal,
     /// One per section, in list order.
     section_focus: [FocusHandle; Section::ALL.len()],
     fields: Fields,
@@ -51,6 +53,7 @@ impl Page {
             draft,
             section: Section::Application,
             section_focus: Section::ALL.map(|_| cx.focus_handle()),
+            reveal: Reveal::default(),
             fields,
             probe: Task::ready(()),
         };
@@ -81,6 +84,8 @@ impl Page {
 
     fn show(&mut self, section: Section, cx: &mut Context<Self>) {
         self.section = section;
+        // Another section starts at its top.
+        self.reveal.scroll.set_offset(Point::default());
         cx.notify();
     }
 

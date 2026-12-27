@@ -2,7 +2,7 @@
 //! fight over the fans. A second copy asks the first to come forward and
 //! leaves. Copies run by different Windows users are not covered.
 
-use std::fs::{self, File, TryLockError};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -43,7 +43,7 @@ pub fn claim(folder: &Path) -> Result<Instance, FolderError> {
     // Never truncated: it could be a hard link to another file.
     let mut options = File::options();
     options.write(true).create(true).truncate(false);
-    let lock = open_in_place(&mut options, &folder.join(LOCK_NAME))?;
+    let lock = open_in_place(held(&mut options), &folder.join(LOCK_NAME))?;
     let show = folder.join(SHOW_NAME);
     match lock.try_lock() {
         Ok(()) => {
@@ -64,6 +64,23 @@ pub fn claim(folder: &Path) -> Result<Instance, FolderError> {
         }
         Err(TryLockError::Error(error)) => Err(error.into()),
     }
+}
+
+/// Others may open the file, to find it locked, but not delete or rename it:
+/// a new file of that name would let a second copy be the first.
+#[cfg(windows)]
+fn held(options: &mut OpenOptions) -> &mut OpenOptions {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    const SHARE_READ: u32 = 0x1;
+    const SHARE_WRITE: u32 = 0x2;
+    options.share_mode(SHARE_READ | SHARE_WRITE)
+}
+
+/// The app runs on Windows only. This lets the crate build elsewhere.
+#[cfg(not(windows))]
+fn held(options: &mut OpenOptions) -> &mut OpenOptions {
+    options
 }
 
 /// Brings the window forward when another copy asks for it.
@@ -88,6 +105,23 @@ pub fn watch(guard: Guard, cx: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn the_lock_cannot_be_taken_away_while_held() -> Result<(), FolderError> {
+        let name = format!("alien-lock-{}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        let lock = folder.join(LOCK_NAME);
+        let first = claim(&folder)?;
+
+        assert!(fs::remove_file(&lock).is_err());
+        assert!(fs::rename(&lock, folder.join("moved")).is_err());
+
+        assert!(matches!(claim(&folder)?, Instance::Second));
+        drop(first);
+        fs::remove_dir_all(&folder)?;
+        Ok(())
+    }
 
     #[test]
     fn a_second_copy_asks_the_first_and_leaves() -> Result<(), FolderError> {

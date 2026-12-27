@@ -53,7 +53,7 @@ pub fn banner(cx: &App) -> Option<AnyElement> {
             .on_click(move |_, _, cx| {
                 let request = match action {
                     Action::KeepOld => Request::KeepOldAndStartNew,
-                    Action::Retry => Request::SaveConfig,
+                    Action::Retry => Request::RetrySave,
                 };
                 send(request, cx);
             })

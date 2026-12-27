@@ -82,3 +82,74 @@ fn refused_folder_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     assert_eq!(std::fs::read_dir(&target)?.count(), 0);
     Ok(())
 }
+
+/// Holds the settings file so that no save can replace it.
+fn holding(folder: &Folder) -> std::io::Result<std::fs::File> {
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0x1)
+        .open(folder.store().path())
+}
+
+#[gpui_kit::test]
+fn trying_again_writes_only_what_failed(cx: &mut TestAppContext) {
+    passes(only_what_failed_case(cx));
+}
+
+fn only_what_failed_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let folder = Folder::new()?;
+    folder.store().save(&AppConfig::default())?;
+    start(Some(folder.store()), cx);
+    let held = holding(&folder)?;
+    // The settings are saved by themselves, and that fails.
+    let mut edited = changed(4);
+    let renamed = vec![alien_core::Profile::new("Loud")];
+    edited.profiles = alien_core::Profiles::new(renamed, "Loud".to_owned())?;
+    cx.update(|cx| {
+        change_settings(&edited, cx);
+        change_profiles(&edited, cx);
+    });
+    pass(Duration::from_secs(2), cx);
+    assert_eq!(offered(cx).and_then(|shown| shown.1), Some(Action::Retry));
+    drop(held);
+
+    cx.update(|cx| send(Request::RetrySave, cx));
+    cx.run_until_parked();
+
+    assert_eq!(folder.store().load()?, Some(changed(4)));
+    assert_eq!(offered(cx), None);
+    cx.update(|cx| assert!(state(cx).read(cx).config().unsaved()));
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_later_smaller_save_does_not_hide_a_failed_one(cx: &mut TestAppContext) {
+    passes(smaller_save_case(cx));
+}
+
+fn smaller_save_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let folder = Folder::new()?;
+    folder.store().save(&AppConfig::default())?;
+    start(Some(folder.store()), cx);
+    let mut edited = AppConfig::default();
+    let renamed = vec![alien_core::Profile::new("Loud")];
+    edited.profiles = alien_core::Profiles::new(renamed, "Loud".to_owned())?;
+    let held = holding(&folder)?;
+    cx.update(|cx| {
+        change_profiles(&edited, cx);
+        send(Request::SaveConfig, cx);
+    });
+    cx.run_until_parked();
+    drop(held);
+
+    cx.update(|cx| change_settings(&changed(6), cx));
+    pass(Duration::from_secs(2), cx);
+    assert!(offered(cx).is_some());
+    cx.update(|cx| send(Request::RetrySave, cx));
+    cx.run_until_parked();
+
+    let saved = folder.store().load()?.ok_or("nothing saved")?;
+    assert_eq!(saved.profiles, edited.profiles);
+    assert_eq!(offered(cx), None);
+    Ok(())
+}

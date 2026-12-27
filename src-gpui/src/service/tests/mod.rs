@@ -20,6 +20,7 @@ use super::{Request, send, state};
 struct Counting {
     mock: MockBackend,
     reads: AtomicU32,
+    lighting_reads: AtomicU32,
     fails: AtomicBool,
 }
 
@@ -37,6 +38,10 @@ impl ReadBackend for Counting {
     }
 
     fn lighting_inventory(&self) -> Result<LightingInventory, BackendError> {
+        self.lighting_reads.fetch_add(1, Ordering::SeqCst);
+        if self.fails.load(Ordering::SeqCst) {
+            return Err(BackendError::Unavailable);
+        }
         self.mock.lighting_inventory()
     }
 }
@@ -182,4 +187,34 @@ fn nothing_is_read_while_monitoring_is_off(cx: &mut TestAppContext) {
     cx.run_until_parked();
 
     assert_eq!(reads(&backend), 1);
+}
+
+#[gpui_kit::test]
+fn lights_are_read_only_when_asked_and_once_at_a_time(cx: &mut TestAppContext) {
+    let backend = start(None, cx);
+    let lighting_reads = || backend.lighting_reads.load(Ordering::SeqCst);
+    pass(Duration::from_secs(120), cx);
+    assert_eq!(lighting_reads(), 0);
+
+    cx.update(|cx| {
+        send(Request::ReadLighting, cx);
+        send(Request::ReadLighting, cx);
+        assert!(state(cx).read(cx).lighting().loading());
+    });
+    cx.run_until_parked();
+
+    assert_eq!(lighting_reads(), 1);
+    let read = cx.update(|cx| state(cx).read(cx).lighting().inventory().cloned());
+    assert!(read.is_some());
+
+    backend.fails.store(true, Ordering::SeqCst);
+    cx.update(|cx| send(Request::ReadLighting, cx));
+    cx.run_until_parked();
+
+    cx.update(|cx| {
+        let lighting = state(cx);
+        let lighting = lighting.read(cx).lighting();
+        assert!(!lighting.loading() && lighting.error().is_some());
+        assert_eq!(lighting.inventory().cloned(), read);
+    });
 }

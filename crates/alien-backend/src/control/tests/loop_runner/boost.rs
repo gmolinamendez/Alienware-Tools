@@ -1,6 +1,6 @@
 //! The CPU boost mode waits until the fan tries are over.
 
-use std::sync::mpsc;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
@@ -15,6 +15,16 @@ const QUICK: LoopSettings = LoopSettings {
     ..SETTINGS
 };
 
+/// The next event that is not a step's reading.
+fn next(received: &Receiver<LoopEvent>) -> Result<LoopEvent, RecvTimeoutError> {
+    loop {
+        match received.recv_timeout(DEADLINE)? {
+            LoopEvent::Tick { .. } => {}
+            event => return Ok(event),
+        }
+    }
+}
+
 /// A loop that changed the boost mode and can no longer leave manual mode.
 /// `recovers` says whether the tool comes back before the stop.
 fn stuck_then_stopped(recovers: bool) -> Result<(Rig, LoopReport), Box<dyn std::error::Error>> {
@@ -26,7 +36,7 @@ fn stuck_then_stopped(recovers: bool) -> Result<(Rig, LoopReport), Box<dyn std::
     // A restore that fails is kept, so an early one would be run again.
     rig.plans().fails = Some("/qh");
     rig.machine().tool_missing = true;
-    let first = received.recv_timeout(DEADLINE)?;
+    let first = next(&received)?;
     assert!(matches!(first, LoopEvent::StuckInManualMode(_)));
     rig.plans().runs = 0;
     thread::sleep(Duration::from_millis(100));
@@ -35,7 +45,7 @@ fn stuck_then_stopped(recovers: bool) -> Result<(Rig, LoopReport), Box<dyn std::
     rig.plans().fails = None;
     let report = if recovers {
         rig.machine().tool_missing = false;
-        match received.recv_timeout(DEADLINE)? {
+        match next(&received)? {
             LoopEvent::Ended(report) => report,
             other => return Err(format!("{other:?}").into()),
         }

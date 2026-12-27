@@ -10,6 +10,8 @@ use super::data::{Problem, Sensor, Thermal, fan_name, listed_modes};
 use crate::components::banner::{BannerKind, banner};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
+use crate::components::explain::explain;
+use crate::components::explanations::overview as texts;
 use crate::components::metric_tile::{Metric, metric_tile};
 use crate::components::power_mode::power_mode_picker;
 use crate::theme::{self, size::*};
@@ -130,7 +132,7 @@ impl Page {
             Some(Err(Problem::NotAdministrator)) => CardState::Empty(NEEDS_ADMINISTRATOR.into()),
             Some(Err(_)) => CardState::Error {
                 message: "Fan data could not be read".into(),
-                retry: self.retry_button(retry_id, "Retry", cx),
+                retry: self.retry_button(retry_id, "Retry", texts::RETRY, cx),
             },
         })
     }
@@ -139,11 +141,12 @@ impl Page {
         &self,
         id: &'static str,
         label: &'static str,
+        explanation: &'static str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        secondary_button(id, label, cx)
-            .on_click(cx.listener(|page, _, _, cx| page.retry(cx)))
-            .into_any_element()
+        let button =
+            secondary_button(id, label, cx).on_click(cx.listener(|page, _, _, cx| page.retry(cx)));
+        explain((id, 0usize), label, explanation, button).into_any_element()
     }
 
     fn tiles(&self, height: Pixels, gap: Pixels, cx: &App) -> impl IntoElement {
@@ -159,7 +162,21 @@ impl Page {
             .into_iter()
             .map(|sensor| self.temperature_metric(sensor, cx))
             .chain([self.fan_metric(cx)]);
-        row.children(metrics.map(|metric| filled(height).flex_1().child(metric_tile(metric, cx))))
+        let explanations = [
+            texts::CPU_TEMPERATURE,
+            texts::GPU_TEMPERATURE,
+            texts::BOARD_TEMPERATURE,
+            texts::FASTEST_FAN,
+        ];
+        let tiles = metrics.zip(explanations).enumerate();
+        row.children(tiles.map(|(index, (metric, explanation))| {
+            let label = metric.label.clone();
+            let tile = metric_tile(metric, cx);
+            let id = ("explain-tile", index);
+            filled(height)
+                .flex_1()
+                .child(explain(id, label, explanation, tile).tab_stop())
+        }))
     }
 
     fn temperature_metric(&self, sensor: Sensor, cx: &App) -> Metric {
@@ -238,7 +255,7 @@ impl Page {
                 ),
                 _ => listed_modes(false, None),
             };
-            CardState::Ready(power_mode_picker(&modes, current, cx).into_any_element())
+            CardState::Ready(power_mode_picker(&modes, current).into_any_element())
         });
         card("Power modes (sample list)", state, cx)
     }

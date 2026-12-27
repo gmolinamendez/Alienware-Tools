@@ -153,7 +153,7 @@ impl Render for Gallery {
             .child(Self::cards(cx))
             .child(Self::tiles(cx))
             .child(Self::meters(cx))
-            .child(power_mode_picker(&sample_modes(), Some(1), cx))
+            .child(power_mode_picker(&sample_modes(), Some(1)))
             .child(div().w(px(480.)).child(self.limit.clone()))
             .child(
                 row()

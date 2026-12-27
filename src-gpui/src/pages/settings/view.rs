@@ -11,10 +11,11 @@ use gpui_kit::{
 };
 
 use super::Page;
-use super::catalog::{Control, Row, Section};
-use super::draft::Toggle;
+use super::catalog::{Control, Row, Section, Shown};
+use super::values::Toggle;
 use crate::components::banner::{BannerKind, banner};
 use crate::components::button::secondary_button;
+use crate::service::{self, Request};
 use crate::theme::size::*;
 
 const LIST_WIDTH: Pixels = px(200.);
@@ -63,7 +64,11 @@ impl Page {
                 page.step_section(step, window, cx);
                 cx.stop_propagation();
             }))
-            .children(Section::ALL.map(|section| self.section_item(section, window, cx)))
+            .children(
+                Section::listed()
+                    .map(|section| self.section_item(section, window, cx))
+                    .collect::<Vec<_>>(),
+            )
     }
 
     fn section_item(
@@ -108,15 +113,21 @@ impl Page {
     }
 
     fn form(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let rows = self.section.rows();
-        let failed = rows.iter().any(|row| self.hardware.read_failed(row.need));
-        let rows: Vec<_> = rows
-            .iter()
+        let hardware = super::hardware(cx);
+        let shown = || {
+            let rows = self.section.rows().iter();
+            rows.filter(|row| row.shown == Shown::Always)
+        };
+        let failed = shown().any(|row| hardware.read_failed(row.need));
+        let rows: Vec<_> = shown()
             .enumerate()
             .map(|(index, row)| {
                 let row = self.form_row(row, cx);
                 let id = ("reveal-setting", index);
-                self.reveal.block(id, window, cx).child(row)
+                self.reveal
+                    .block(id, window, cx)
+                    .child(row)
+                    .into_any_element()
             })
             .collect();
         div()
@@ -133,7 +144,10 @@ impl Page {
                     .flex_col()
                     .gap(SPACE_2)
                     .child(self.heading(cx))
-                    .when(failed, |form| form.child(self.read_error(cx)))
+                    // One banner at a time, and the service's wins.
+                    .when(failed && !service::has_banner(cx), |form| {
+                        form.child(self.read_error(cx))
+                    })
                     // No gap between rows: the dividers separate them.
                     .child(div().flex().flex_col().children(rows)),
             )
@@ -149,17 +163,12 @@ impl Page {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(self.section.title()),
             )
-            .child(
-                div()
-                    .text_size(TYPE_LABEL)
-                    .text_color(cx.theme().muted_foreground)
-                    .child("Test data. Changes are not saved and have no effect yet."),
-            )
+            .children(super::unavailable(cx).map(|reason| muted(reason, cx)))
     }
 
     fn read_error(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let retry = secondary_button("settings-retry", "Retry", cx)
-            .on_click(cx.listener(|page, _, _, cx| page.check_hardware(cx)))
+            .on_click(|_, _, cx| service::send(Request::Refresh, cx))
             .into_any_element();
         banner(
             BannerKind::Error,
@@ -170,8 +179,9 @@ impl Page {
     }
 
     fn form_row(&self, row: &'static Row, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let locked = self.hardware.lock_reason(row.need);
-        let control = self.control(row, locked.is_some(), cx);
+        let locked = super::hardware(cx).lock_reason(row.need);
+        let disabled = locked.is_some() || super::unavailable(cx).is_some();
+        let control = self.control(row, disabled, cx);
         div()
             .min_h(ROW_HEIGHT)
             .py(SPACE_1)
@@ -197,8 +207,7 @@ impl Page {
                 .into_any_element(),
             // A locked number is shown as text: there is nothing to edit.
             Control::Input(number) if locked => {
-                let mut draft = self.draft.clone();
-                muted(number.value_mut(&mut draft).to_string(), cx)
+                muted(number.get(super::settings(cx)).to_string(), cx)
             }
             // The input ignores a width of its own.
             Control::Input(number) => div()
@@ -222,8 +231,7 @@ impl Page {
         locked: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mut draft = self.draft.clone();
-        let on = *toggle.value_mut(&mut draft);
+        let on = toggle.get(super::settings(cx));
         div()
             .flex()
             .items_center()

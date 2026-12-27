@@ -10,7 +10,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::{ActiveTheme as _, ElementExt as _, Icon};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Div, ElementId, FontWeight, Role, SharedString, Window, div};
+use gpui_kit::{App, Div, ElementId, FontWeight, Pixels, Role, SharedString, Window, div, px};
 
 use super::explain::{Area, explain};
 use super::explanations;
@@ -18,6 +18,8 @@ use super::reveal::Reveal;
 use crate::theme::{self, size::*};
 
 const COLUMNS: u16 = 4;
+/// Wide enough for "Performance", so the bars of a card line up.
+const RATING_LABEL_WIDTH: Pixels = px(80.);
 
 /// A rating from 1 to 5.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -175,6 +177,9 @@ impl PowerModeOption {
 struct RatingRow {
     label: &'static str,
     explanation: &'static str,
+    /// "3 of 5".
+    value: String,
+    /// "Noise 3 of 5", for a screen reader.
     text: String,
     percent: f32,
 }
@@ -195,6 +200,7 @@ fn rating_rows(ratings: &Ratings) -> Option<[RatingRow; 3]> {
     let row = |label: &'static str, explanation: &'static str, score: Score| RatingRow {
         label,
         explanation,
+        value: format!("{} of {}", score.get(), Score::MAX),
         text: format!("{label} {} of {}", score.get(), Score::MAX),
         percent: score.percent(),
     };
@@ -253,6 +259,12 @@ impl RenderOnce for ModeCard {
     }
 }
 
+/// What the mode does, and the level the machine calls it by.
+fn intro_explanation(mode: &PowerModeOption) -> SharedString {
+    let text = explanations::power_mode(mode.raw);
+    format!("{text} Original level: {}.", mode.original_level).into()
+}
+
 /// The name and description, which explain the mode.
 fn card_intro(mode: &PowerModeOption, current: bool, cx: &App) -> Div {
     div()
@@ -276,7 +288,6 @@ fn mode_card(
     cx: &App,
 ) -> impl IntoElement + use<> {
     let theme = cx.theme();
-    let faint = theme::tokens(cx).text_faint;
     let body = match rating_rows(&mode.ratings) {
         Some(rows) => estimated_rows(index, &mode.plain_name, rows, cx).into_any_element(),
         None => div()
@@ -304,7 +315,7 @@ fn mode_card(
             explain(
                 ("explain-mode", index),
                 mode.plain_name.clone(),
-                explanations::power_mode(mode.raw),
+                intro_explanation(mode),
                 card_intro(mode, current, cx),
             )
             .tab_stop()
@@ -312,13 +323,6 @@ fn mode_card(
             .clear_of(area.clone()),
         )
         .child(body)
-        .child(
-            div()
-                .mt_auto()
-                .text_size(TYPE_LABEL)
-                .text_color(faint)
-                .child(format!("Original level: {}", mode.original_level)),
-        )
         .on_prepaint(move |bounds, _, _| area.set(bounds))
 }
 
@@ -372,19 +376,23 @@ fn estimated_rows(
         .children(rows.into_iter().map(move |row| {
             let id = SharedString::from(format!("power-mode-{index}-{}", row.label));
             let spoken = SharedString::from(format!("{mode_name}: {}", row.text));
-            let text = SharedString::from(row.text);
+            // One line: name, bar, "3 of 5".
             let bar = div()
                 .flex()
-                .flex_col()
-                .gap(SPACE_1)
-                .child(div().text_size(TYPE_LABEL).child(text))
+                .items_center()
+                .gap(SPACE_2)
+                .text_size(TYPE_LABEL)
+                .child(div().w(RATING_LABEL_WIDTH).flex_shrink_0().child(row.label))
                 .child(
-                    Progress::new(id.clone())
-                        .h(METER_HEIGHT)
-                        .color(progress)
-                        .value(row.percent)
-                        .accessibility_label(spoken.clone()),
-                );
+                    div().flex_1().min_w_0().child(
+                        Progress::new(id.clone())
+                            .h(METER_HEIGHT)
+                            .color(progress)
+                            .value(row.percent)
+                            .accessibility_label(spoken.clone()),
+                    ),
+                )
+                .child(div().flex_shrink_0().child(row.value));
             explain(
                 (ElementId::from(id), "explain"),
                 spoken,

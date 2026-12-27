@@ -26,13 +26,7 @@ impl Page {
         let state = self
             .missing_thermal("retry-cooling", cx)
             .unwrap_or_else(|| match self.thermal() {
-                Some(Ok(read)) => match &self.age {
-                    Some(age) => CardState::Stale {
-                        content: cooling_summary(read, cx),
-                        age: age.clone().into(),
-                    },
-                    None => CardState::Ready(cooling_summary(read, cx)),
-                },
+                Some(Ok(read)) => self.aged(cooling_summary(read, cx)),
                 _ => CardState::Loading,
             });
         card("Cooling", state, cx).into_any_element()

@@ -4,6 +4,8 @@
 use alien_backend::BackendError;
 use alien_core::{Capabilities, LightingInventory};
 
+use crate::service::Service;
+
 /// Lighting that cannot be read safely is its own state, with no Retry.
 const LIGHTING_UNSAFE: &str = "Lighting is unavailable. It cannot be read on this computer \
                                without risking a change to the lights.";
@@ -51,7 +53,7 @@ pub struct Hardware {
 }
 
 impl FanSide {
-    pub fn from_probe(probe: Result<Capabilities, BackendError>) -> Self {
+    pub fn from_probe(probe: Result<Capabilities, &BackendError>) -> Self {
         match probe {
             Ok(capabilities) if capabilities.fan_count == 0 => Self::NoDevice,
             Ok(_) => Self::Ready,
@@ -64,7 +66,7 @@ impl FanSide {
 }
 
 impl LightSide {
-    pub fn from_probe(probe: Result<LightingInventory, BackendError>) -> Self {
+    pub fn from_probe(probe: Result<&LightingInventory, &BackendError>) -> Self {
         match probe {
             Ok(inventory) if inventory.devices.is_empty() => Self::NoDevice,
             Ok(_) => Self::Ready,
@@ -77,6 +79,23 @@ impl LightSide {
 }
 
 impl Hardware {
+    /// What the service has read so far. The page reads nothing itself.
+    pub fn from_service(service: &Service) -> Self {
+        let telemetry = service.telemetry();
+        let lighting = service.lighting();
+        let fans = match (telemetry.error(), telemetry.capabilities()) {
+            (Some(error), _) => FanSide::from_probe(Err(&**error)),
+            (None, Some(capabilities)) => FanSide::from_probe(Ok(capabilities)),
+            (None, None) => FanSide::Probing,
+        };
+        let lights = match (lighting.error(), lighting.inventory()) {
+            (Some(error), _) => LightSide::from_probe(Err(&**error)),
+            (None, Some(inventory)) => LightSide::from_probe(Ok(inventory)),
+            (None, None) => LightSide::Probing,
+        };
+        Self { fans, lights }
+    }
+
     /// The reason to show on a locked row, or `None` if it can be changed.
     pub fn lock_reason(self, need: Need) -> Option<&'static str> {
         match need {

@@ -29,6 +29,8 @@ pub struct Page {
     history: History,
     /// How many of the service's reads are in the history.
     reads: u64,
+    /// Why the latest read failed, also when an earlier one worked.
+    problem: Option<Problem>,
     /// "12 s", set while the reading shown is old.
     age: Option<String>,
     monitoring: bool,
@@ -56,6 +58,7 @@ impl Page {
             lighting: None,
             history: History::default(),
             reads: 0,
+            problem: None,
             age: None,
             monitoring: true,
             reveal: Reveal::default(),
@@ -83,6 +86,7 @@ impl Page {
             self.history.record(fresh);
         }
         self.thermal = data::thermal(telemetry);
+        self.problem = telemetry.error().map(|error| Problem::from(&**error));
         self.lighting = data::lighting(service.lighting());
         self.monitoring = service.config().config().settings.monitoring.enabled;
         self.age = age::of_old_reading(service);

@@ -56,7 +56,7 @@ pub(super) const APPLICATION: &[Row] = &[
 pub(super) const MONITORING: &[Row] = &[
     switch(
         "Enable fan control and monitoring",
-        "It never turns control on by itself.",
+        "Reads temperatures and fan speeds. When off, they stop updating.",
         Need::Nothing,
         Toggle::Monitoring,
     ),

@@ -12,10 +12,10 @@ use super::values::{Choice, Number, Toggle};
 use crate::service::{self, Request};
 
 /// The library, the theme and a service that saves nowhere unless given a store.
-fn start(store: Option<Store>, cx: &mut App) {
+fn start(store: Option<Store>, scenario: MockScenario, cx: &mut App) {
     gpui_kit::init(cx);
     crate::theme::init(cx);
-    crate::backend::init(cx);
+    crate::backend::init_with(Arc::new(MockBackend::new(scenario)), cx);
     service::init(store, cx);
 }
 
@@ -51,9 +51,8 @@ fn saved(cx: &App) -> AppSettings {
 }
 
 fn page(scenario: MockScenario, cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
-    cx.update(|cx| start(None, cx));
-    let backend = Arc::new(MockBackend::new(scenario));
-    let (page, cx) = cx.add_window_view(move |window, cx| Page::with_backend(backend, window, cx));
+    cx.update(|cx| start(None, scenario, cx));
+    let (page, cx) = cx.add_window_view(Page::new);
     cx.run_until_parked();
     (page, cx)
 }
@@ -93,15 +92,13 @@ fn each_scenario_locks_the_rows_it_takes_away(cx: &mut TestAppContext) {
             &[Need::Fans, Need::Lights, Need::Administrator],
         ),
     ];
-    cx.update(|cx| start(None, cx));
     for (scenario, lost) in cases {
-        let backend = Arc::new(MockBackend::new(scenario));
-        let (page, cx) =
-            cx.add_window_view(move |window, cx| Page::with_backend(backend, window, cx));
+        let (_page, cx) = page(scenario, cx);
+        cx.update(|_, cx| service::send(Request::ReadLighting, cx));
         cx.run_until_parked();
-        page.update(cx, |page, _| {
+        cx.update(|_, cx| {
             assert_eq!(
-                locked_rows(page.hardware),
+                locked_rows(super::hardware(cx)),
                 labels_needing(lost),
                 "{scenario:?}"
             );
@@ -119,7 +116,7 @@ fn every_row_that_needs_hardware_is_locked_while_checking() {
 
 #[test]
 fn unsafe_lighting_is_its_own_state_without_a_retry() {
-    let lights = LightSide::from_probe(Err(BackendError::LightingUnavailable));
+    let lights = LightSide::from_probe(Err(&BackendError::LightingUnavailable));
     let hardware = Hardware {
         fans: FanSide::Ready,
         lights,
@@ -137,7 +134,7 @@ fn unsafe_lighting_is_its_own_state_without_a_retry() {
 #[test]
 fn a_failed_read_locks_its_rows_and_offers_a_retry() {
     let hardware = Hardware {
-        fans: FanSide::from_probe(Err(BackendError::Busy)),
+        fans: FanSide::from_probe(Err(&BackendError::Busy)),
         lights: LightSide::Ready,
     };
 
@@ -288,14 +285,13 @@ fn a_change_keeps_the_settings_that_are_not_shown(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn monitoring_that_is_off_can_be_turned_on_again(cx: &mut TestAppContext) {
-    cx.update(|cx| start(None, cx));
+    cx.update(|cx| start(None, MockScenario::Normal, cx));
     cx.update(|cx| {
         let mut settings = saved(cx);
         settings.monitoring.enabled = false;
         service::send(Request::ChangeSettings(Box::new(settings)), cx);
     });
-    let backend = Arc::new(MockBackend::new(MockScenario::Normal));
-    let (page, cx) = cx.add_window_view(move |window, cx| Page::with_backend(backend, window, cx));
+    let (page, cx) = cx.add_window_view(Page::new);
     cx.run_until_parked();
 
     page.update(cx, |page, cx| {
@@ -311,10 +307,9 @@ fn a_file_that_cannot_be_used_blocks_changes(cx: &mut TestAppContext) {
     assert!(std::fs::create_dir_all(&folder).is_ok());
     assert!(std::fs::write(folder.join("settings.json"), "not json").is_ok());
     cx.executor().allow_parking();
-    cx.update(|cx| start(Some(Store::new(folder.clone())), cx));
+    cx.update(|cx| start(Some(Store::new(folder.clone())), MockScenario::Normal, cx));
     cx.run_until_parked();
-    let backend = Arc::new(MockBackend::new(MockScenario::Normal));
-    let (page, cx) = cx.add_window_view(move |window, cx| Page::with_backend(backend, window, cx));
+    let (page, cx) = cx.add_window_view(Page::new);
     cx.run_until_parked();
 
     cx.update(|_, cx| assert!(super::unavailable(cx).is_some()));

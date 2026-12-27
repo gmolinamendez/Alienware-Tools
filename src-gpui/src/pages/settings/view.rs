@@ -15,7 +15,7 @@ use super::catalog::{Control, Row, Section, Shown};
 use super::values::Toggle;
 use crate::components::banner::{BannerKind, banner};
 use crate::components::button::secondary_button;
-use crate::service;
+use crate::service::{self, Request};
 use crate::theme::size::*;
 
 const LIST_WIDTH: Pixels = px(200.);
@@ -113,6 +113,7 @@ impl Page {
     }
 
     fn form(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let hardware = super::hardware(cx);
         let listed = |shown| {
             self.section
                 .rows()
@@ -121,7 +122,7 @@ impl Page {
         };
         let failed = listed(Shown::Always)
             .chain(listed(Shown::Advanced))
-            .any(|row| self.hardware.read_failed(row.need));
+            .any(|row| hardware.read_failed(row.need));
         let advanced = listed(Shown::Advanced).next().is_some();
         let open = listed(Shown::Advanced).filter(|_| self.advanced_open);
         let shown: Vec<_> = listed(Shown::Always).collect();
@@ -201,7 +202,7 @@ impl Page {
 
     fn read_error(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let retry = secondary_button("settings-retry", "Retry", cx)
-            .on_click(cx.listener(|page, _, _, cx| page.check_hardware(cx)))
+            .on_click(|_, _, cx| service::send(Request::Refresh, cx))
             .into_any_element();
         banner(
             BannerKind::Error,
@@ -212,7 +213,7 @@ impl Page {
     }
 
     fn form_row(&self, row: &'static Row, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let locked = self.hardware.lock_reason(row.need);
+        let locked = super::hardware(cx).lock_reason(row.need);
         let disabled = locked.is_some() || super::unavailable(cx).is_some();
         let control = self.control(row, disabled, cx);
         div()

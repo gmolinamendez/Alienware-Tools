@@ -1,6 +1,8 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use alien_backend::{MockBackend, MockScenario};
+use alien_backend::{BackendError, MockBackend, MockScenario, ReadBackend};
+use alien_core::{Capabilities, LightingInventory, ThermalSnapshot};
 use gpui_kit::{Entity, TestAppContext, VisualTestContext, px, size};
 
 use super::*;
@@ -87,5 +89,57 @@ fn tabbing_to_a_control_below_the_fold_scrolls_it_into_view(cx: &mut TestAppCont
 
     page.read_with(cx, |page, _| {
         assert!(page.reveal.scroll.offset().y < px(0.));
+    });
+}
+
+/// The mock, until told that the hardware tool is gone.
+struct Failing {
+    mock: MockBackend,
+    gone: AtomicBool,
+}
+
+impl ReadBackend for Failing {
+    fn capabilities(&self) -> Result<Capabilities, BackendError> {
+        self.mock.capabilities()
+    }
+
+    fn thermal_snapshot(&self) -> Result<ThermalSnapshot, BackendError> {
+        if self.gone.load(Ordering::SeqCst) {
+            return Err(BackendError::Unavailable);
+        }
+        self.mock.thermal_snapshot()
+    }
+
+    fn lighting_inventory(&self) -> Result<LightingInventory, BackendError> {
+        self.mock.lighting_inventory()
+    }
+}
+
+#[gpui_kit::test]
+fn a_failed_read_keeps_the_values_and_says_why_they_are_old(cx: &mut TestAppContext) {
+    let backend = Arc::new(Failing {
+        mock: MockBackend::new(MockScenario::Normal),
+        gone: AtomicBool::new(false),
+    });
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(cx);
+        crate::backend::init_with(backend.clone(), cx);
+        service::init(None, cx);
+    });
+    let (page, cx) = cx.add_window_view(Page::new);
+    cx.run_until_parked();
+
+    backend.gone.store(true, Ordering::SeqCst);
+    cx.update(|_, cx| service::send(Request::Refresh, cx));
+    cx.run_until_parked();
+
+    page.read_with(cx, |page, _| {
+        let series = &page.history.slots[0].series;
+        assert_eq!(series.samples().last(), Some(None));
+        assert_eq!(series.known().len(), 1);
+        assert_eq!(page.problem, Some(Problem::Unavailable));
+        assert!(page.age.is_some());
+        assert!(matches!(page.thermal, Some(Ok(_))));
     });
 }

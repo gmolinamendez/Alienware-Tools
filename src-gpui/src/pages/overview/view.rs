@@ -127,17 +127,28 @@ impl Page {
         Some(self.thermal.as_ref()?.as_ref().map_err(|&problem| problem))
     }
 
-    fn problem_banner(&self, cx: &App) -> Option<AnyElement> {
-        // One banner at a time, and the service's wins.
+    /// The page's own banner: why the values shown are old or missing. One
+    /// banner at a time, and the service's wins.
+    fn problem_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if service::has_banner(cx) {
             return None;
         }
-        let message = match self.thermal()? {
-            Err(Problem::Unavailable) => "Hardware tool not found",
-            Err(Problem::NotAdministrator) => NEEDS_ADMINISTRATOR,
+        if !self.monitoring {
+            // Nothing is read, so there is nothing to retry.
+            self.thermal.as_ref()?;
+            let kind = BannerKind::Info;
+            return Some(banner(kind, MONITORING_OFF, None, cx).into_any_element());
+        }
+        let message = match self.problem? {
+            Problem::Unavailable => "Hardware tool not found",
+            Problem::NotAdministrator => NEEDS_ADMINISTRATOR,
+            // Before the first reading the cards say this themselves.
+            _ if matches!(self.thermal, Some(Ok(_))) => "Fan data could not be read",
             _ => return None,
         };
-        Some(banner(BannerKind::Error, message, None, cx).into_any_element())
+        let again = || Request::Refresh;
+        let retry = self.retry_button("retry-reading", "Retry", texts::RETRY, again, cx);
+        Some(banner(BannerKind::Error, message, Some(retry), cx).into_any_element())
     }
 
     /// Why a card that needs fan data has none. `None` when it has data.
@@ -152,11 +163,23 @@ impl Page {
             Some(Ok(_)) => return None,
             Some(Err(Problem::NoDevice)) => CardState::Empty(NO_FANS.into()),
             Some(Err(Problem::NotAdministrator)) => CardState::Empty(NEEDS_ADMINISTRATOR.into()),
+            Some(Err(_)) if !self.monitoring => CardState::Empty(MONITORING_OFF.into()),
             Some(Err(_)) => CardState::Error {
                 message: "Fan data could not be read".into(),
                 retry: self.retry_button(retry_id, "Retry", texts::RETRY, || Request::Refresh, cx),
             },
         })
+    }
+
+    /// Content of the last reading, marked with its age if that is old.
+    pub(super) fn aged(&self, content: AnyElement) -> CardState {
+        match &self.age {
+            Some(age) => CardState::Stale {
+                content,
+                age: age.clone().into(),
+            },
+            None => CardState::Ready(content),
+        }
     }
 
     pub(super) fn retry_button(
@@ -272,7 +295,8 @@ impl Page {
                 ),
                 _ => listed_modes(false, None),
             };
-            CardState::Ready(power_mode_picker(&modes, current, &self.reveal).into_any_element())
+            let picker = power_mode_picker(&modes, current, &self.reveal).into_any_element();
+            self.aged(picker)
         });
         card("Power modes (sample list)", state, cx)
     }

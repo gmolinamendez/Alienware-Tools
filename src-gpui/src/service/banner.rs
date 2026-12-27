@@ -41,6 +41,12 @@ fn not_loaded(problem: &LoadError) -> String {
     format!("Settings were not loaded: {reason}. Nothing was changed.")
 }
 
+/// Whether the window is showing the service banner. A page then shows none of
+/// its own, so that there is one at a time.
+pub fn has_banner(cx: &App) -> bool {
+    contents(state(cx).read(cx).config()).is_some()
+}
+
 pub fn banner(cx: &App) -> Option<AnyElement> {
     let service = state(cx);
     let (message, action) = contents(service.read(cx).config())?;

@@ -12,10 +12,25 @@ G-Mode tests linked in step 7.
 
 1. **Owner approval per step.** Every step below requires the owner's explicit approval before it is
    run (`AGENTS.md`). Never automate or chain write steps unattended.
-2. **Owner closes other fan tools first.** Before Step 1, **the owner closes `alienfan-gui.exe`**
-   (and any other fan- or lighting-control program) so two programs do not fight over power modes or
-   fan speeds (`Doc/alienfan-cli.md:40`). Agents and the app never close or stop `alienfan-gui.exe`
-   themselves (`AGENTS.md`).
+2. **Leave the computer in a normal mode, then close other fan tools.** Before Step 1, **the owner
+   does this in `alienfan-gui`, in this order:**
+   1. In **Settings**, untick **Restore power mode**.
+   2. In **Power mode**, choose **Level 160**.
+   3. Close the app with **Exit**.
+
+   The order matters. With "Restore power mode" on, as it is on this PC (`KeepSystemMode` 1), the
+   app returns on exit to the mode it found when it started (`MonHelper.cpp:27,90-91`), whatever was
+   picked since, and that can be `Manual`. It also sets every fan boost to 0. **In `Manual` nothing
+   then controls the fans.** The first command after closing it is therefore `getpower`: if it shows
+   `Manual` or cannot be read, stop and open the old app again at once.
+
+   The owner also closes any other fan- or lighting-control program, so two programs do not fight
+   over power modes or fan speeds (`Doc/alienfan-cli.md:40`). The old app starts at logon by a
+   scheduled task named `alienfan-gui`, so check that it has not come back after a restart. Agents
+   and the app never close or stop `alienfan-gui.exe` themselves (`AGENTS.md`).
+
+   **Afterwards** the owner opens the old app again, and may tick "Restore power mode" and pick
+   their own mode again (normally `Manual` with the fans at their highest).
 3. **Environment.** Connect AC power, place the laptop on a hard flat surface, open an elevated
    Administrator PowerShell (`alienfan-cli.exe` embeds `RequireAdministrator`; non-elevated launches
    fail with Win32 error `740`, `crates/alien-backend/src/cli/mod.rs:22,175-176`), and keep a
@@ -32,23 +47,21 @@ G-Mode tests linked in step 7.
    a write:
    - **Not in G-Mode:** apply the starting normal BIOS power mode recorded in Step 1
      (`alienfan-cli setpower=<starting_index>`) and read `alienfan-cli getpower` back.
-   - **In G-Mode:** `setpower` alone does not turn G-Mode fully off, and `gmode` still prints `Off`
-     afterwards. Use the keyboard G-Mode key, or the guarded `setgmode=0` sequence in
-     [`power-modes.md` §5](./power-modes.md#5-test-plan-for-the-owners-pc-not-run).
+   - **In G-Mode, on this PC:** leave it **only with the keyboard G-Mode key**. `LastPowerStage` is
+     256, so its byte 0 is 0, and `setgmode=0` would apply mode 0, which is `Manual`. The same holds
+     for test `T3` in [`power-modes.md` §5](./power-modes.md#5-test-plan-for-the-owners-pc-not-run).
    - If `getpower` still reports `Manual (0)` or cannot be read, immediately run
      `alienfan-cli setfans=100,100,100,100` (`AGENTS.md`; `crates/alien-backend/src/control/restore.rs:89-92,180-189`)
      and leave the fans at 100 % until a normal mode is restored.
-6. **Calling the tool.** `alienfan-cli.exe` is not in this repository. It comes with the owner's
-   alien-tools installation or unpacked release, normally in the same folder as `alienfan-gui.exe`
-   (while the GUI is still running, an elevated `(Get-Process alienfan-gui).Path` shows that
-   folder). PowerShell does not run a program from the current folder by its bare name, so in each
-   new window set an alias with the full path, and check that the file exists:
+6. **Calling the tool.** `alienfan-cli.exe` is not in this repository. On this PC it is in
+   `%LOCALAPPDATA%\Alien Tools`, with the same SHA-256 as the official release 10.2.1. PowerShell
+   does not run a program from the current folder by its bare name, so in each new window set an
+   alias with the full path, and check that the file exists:
    ```powershell
-   Set-Alias alienfan-cli 'C:\full\path\to\alienfan-cli.exe'
+   Set-Alias alienfan-cli "$env:LOCALAPPDATA\Alien Tools\alienfan-cli.exe"
    Test-Path (Get-Alias alienfan-cli).Definition
    ```
-   Do the same for `alienrgb-cli` if Step 1.4 needs it. Without an alias, use the full path or
-   `.\alienfan-cli.exe` from inside that folder.
+   Do the same for `alienrgb-cli` if Step 1.4 needs it.
 7. **One value per fan.** `setfans` needs one value for each fan the tool reports. **The commands
    here are for this PC, which has four fans** (CPU 1, CPU 2, GPU 3 and GPU 4 in the old app), so
    every `setfans` has four values. With too few values it writes nothing and prints
@@ -62,6 +75,20 @@ G-Mode tests linked in step 7.
 ---
 
 ## Ordered checklist
+
+### Running Phase A with the script
+
+[`scripts/hardware-check.ps1`](../../scripts/hardware-check.ps1) runs the read-only commands of
+Steps 1 to 3 in two to three minutes and writes one text file on the Desktop. Its first two lines
+say how to start it. It refuses to run a tool that is not the release 10.2.1 file, refuses while
+`alienfan-gui` runs, reads `getpower` first, and stops on `Manual`, on `G-Mode`, on an unreadable
+mode or at 85 °C. Before it, do the three steps of precondition 2. After any result, **open the old AlienFan app
+again**.
+
+It differs from the manual steps below: it never runs `alienrgb-cli` (Step 1.4), so lighting is not
+checked, and it measures for a shorter time (Step 2 waits 15 s for the graphics card; Step 3 takes
+6 readings at 5 s and 10 at 2 s, with no 1 s run). Run the manual step if a longer measurement is
+needed.
 
 ### Phase A — Read-only checks (run first)
 
@@ -125,7 +152,7 @@ real numbers, and records the starting normal power mode and `powers[]` index ta
   testing and clean removal is desired afterwards, export/delete that HKCU key.)
 - **When to stop:** Stop the entire plan immediately if Step 1.1 does not print
   `Supported hardware (...) detected`, if `getpower` prints `Power mode error.` or `Manual (0)`
-  (the owner reopens `alienfan-gui`, picks a normal BIOS mode there, closes it again, and Step 1
+  (the owner opens `alienfan-gui` again at once, does the three steps of precondition 2, and Step 1
   starts over), if `gmode` reports `On` (ask the owner to turn
   G-Mode off with the keyboard key first), if any single read exceeds 5 seconds, or if
   `alienfan-cli` or `alienrgb-cli` exits with a non-zero status code (crash).

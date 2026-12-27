@@ -1,5 +1,6 @@
 //! The library state behind the selects and number inputs.
 
+use alien_core::AppSettings;
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::input::{InputEvent, InputState, NumberInputEvent, StepAction};
 use gpui_kit::component::select::{SearchableVec, SelectEvent, SelectState};
@@ -7,7 +8,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{Context, Entity, SharedString, Subscription, Window};
 
 use super::Page;
-use super::draft::{Choice, Draft, Number};
+use super::values::{Choice, Number};
 
 pub type Options = SearchableVec<SharedString>;
 
@@ -20,12 +21,12 @@ pub struct Fields {
 }
 
 impl Fields {
-    pub fn new(draft: &Draft, window: &mut Window, cx: &mut Context<Page>) -> Self {
+    pub fn new(settings: &AppSettings, window: &mut Window, cx: &mut Context<Page>) -> Self {
         let mut subscriptions = Vec::new();
         let selects =
-            Choice::ALL.map(|choice| select(choice, draft, &mut subscriptions, window, cx));
-        let inputs =
-            Number::ALL.map(|number| number_input(number, draft, &mut subscriptions, window, cx));
+            Choice::ALL.map(|choice| select(choice, settings, &mut subscriptions, window, cx));
+        let inputs = Number::ALL
+            .map(|number| number_input(number, settings, &mut subscriptions, window, cx));
         Self {
             selects,
             inputs,
@@ -44,14 +45,14 @@ impl Fields {
 
 fn select(
     choice: Choice,
-    draft: &Draft,
+    settings: &AppSettings,
     subscriptions: &mut Vec<Subscription>,
     window: &mut Window,
     cx: &mut Context<Page>,
 ) -> Entity<SelectState<Options>> {
     let options: Vec<SharedString> = choice.labels().into_iter().map(Into::into).collect();
     let selected = choice
-        .selected(draft)
+        .selected(settings)
         .map(|row| IndexPath::default().row(row));
     let state = cx.new(|cx| SelectState::new(SearchableVec::new(options), selected, window, cx));
     subscriptions.push(cx.subscribe(&state, move |page, state, event, cx| {
@@ -59,8 +60,7 @@ fn select(
             return;
         };
         if let Some(index) = state.read(cx).selected_index(cx) {
-            choice.select(index.row, &mut page.draft);
-            cx.notify();
+            page.change(|settings| choice.select(index.row, settings), cx);
         }
     }));
     state
@@ -68,12 +68,12 @@ fn select(
 
 fn number_input(
     number: Number,
-    draft: &Draft,
+    settings: &AppSettings,
     subscriptions: &mut Vec<Subscription>,
     window: &mut Window,
     cx: &mut Context<Page>,
 ) -> Entity<InputState> {
-    let value = *number.value_mut(&mut draft.clone());
+    let value = number.get(settings);
     let input = cx.new(|cx| InputState::new(window, cx).default_value(value.to_string()));
     // With its default step the input rewrites its text without telling
     // anyone. Without one it reports the key press and we apply it.
@@ -91,7 +91,7 @@ fn number_input(
     subscriptions.push(
         cx.subscribe_in(&input, window, move |page, _, event, window, cx| {
             let NumberInputEvent::Step(action) = event;
-            let current = *number.value_mut(&mut page.draft);
+            let current = number.get(super::settings(cx));
             let next = match action {
                 StepAction::Increment => current.saturating_add(1),
                 StepAction::Decrement => current.saturating_sub(1),
@@ -112,14 +112,42 @@ impl Page {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let stored = number.value_mut(&mut self.draft);
-        *stored = value.unwrap_or(*stored);
-        let text = stored.to_string();
+        if let Some(value) = value {
+            self.change(|settings| number.set(settings, value), cx);
+        }
+        let stored = number.get(super::settings(cx));
+        self.write_input(number, stored, window, cx);
+    }
+
+    /// Shows newly saved values. An input whose value did not change is left
+    /// alone, so that a notification does not wipe half-typed text.
+    pub(super) fn fill_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = super::settings(cx).clone();
+        for number in Number::ALL {
+            let value = number.get(&settings);
+            if value != number.get(&self.filled) {
+                self.write_input(number, value, window, cx);
+            }
+        }
+        for choice in Choice::ALL {
+            let selected = choice.selected(&settings);
+            if selected != choice.selected(&self.filled) {
+                let index = selected.map(|row| IndexPath::default().row(row));
+                self.fields.select(choice).update(cx, |select, cx| {
+                    select.set_selected_index(index, window, cx)
+                });
+            }
+        }
+        self.filled = settings;
+        cx.notify();
+    }
+
+    fn write_input(&self, number: Number, value: u32, window: &mut Window, cx: &mut Context<Self>) {
+        let text = value.to_string();
         self.fields.input(number).update(cx, |input, cx| {
             if input.value().as_ref() != text {
                 input.set_value(text, window, cx);
             }
         });
-        cx.notify();
     }
 }

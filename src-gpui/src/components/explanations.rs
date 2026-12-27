@@ -12,6 +12,18 @@ pub mod overview {
     /// processor or graphics card.
     pub const TEMPERATURE: &str =
         "The temperature of the sensor named here. A rising line means it is heating up.";
+    /// The names the tool gives to sensors it cannot place.
+    const UNPLACED: &str = "ESIF sensor";
+
+    /// The explanation of the tile of the sensor called `name`.
+    pub fn temperature(name: &str) -> &'static str {
+        if name.starts_with(UNPLACED) {
+            "A temperature sensor inside the computer. The PC does not say where."
+        } else {
+            TEMPERATURE
+        }
+    }
+
     pub const FASTEST_FAN: &str =
         "The speed of the fastest fan, in turns per minute. Faster fans are usually louder.";
     pub const TEMPERATURE_HISTORY: &str =
@@ -139,6 +151,13 @@ pub mod profiles {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sensor_the_computer_cannot_place_says_so() {
+        let unplaced = overview::temperature("ESIF sensor 0");
+        assert!(unplaced.ends_with("The PC does not say where."));
+        assert_eq!(overview::temperature("RTX 4090"), overview::TEMPERATURE);
+    }
 
     #[test]
     fn a_mode_nobody_has_rated_says_so() {

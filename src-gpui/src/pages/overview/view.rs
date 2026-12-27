@@ -14,28 +14,27 @@ use crate::components::explain::explain;
 use crate::components::explanations::overview as texts;
 use crate::components::metric_tile::{Metric, metric_tile};
 use crate::components::power_mode::power_mode_picker;
+use crate::service::{self, Request};
 use crate::theme::{self, size::*};
 
 /// Heights of the design at 1280x720 and, when wide, at 1920x1080.
 struct Heights {
     tile: Pixels,
     plot: Pixels,
-    lighting: Pixels,
 }
 
 const NORMAL: Heights = Heights {
-    tile: px(132.),
+    tile: px(104.),
     plot: px(173.),
-    lighting: px(136.),
 };
 const WIDE: Heights = Heights {
     tile: px(176.),
     plot: px(399.),
-    lighting: px(212.),
 };
 
 const NEEDS_ADMINISTRATOR: &str = "Fan data needs administrator";
 const NO_FANS: &str = "No supported fan hardware";
+const MONITORING_OFF: &str = "Monitoring is off. Turn it on in Settings.";
 
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -65,8 +64,8 @@ impl Render for Page {
             .flex_col()
             .gap(gap)
             .child(tiles)
-            .child(self.middle_rows(plot, heights.lighting, gap, window, cx))
-            .child(self.power_modes(cx));
+            .child(self.power_modes(cx))
+            .child(self.middle_rows(plot, gap, window, cx));
         div()
             .size_full()
             .flex()
@@ -87,7 +86,6 @@ impl Page {
     fn middle_rows(
         &self,
         plot: Pixels,
-        lighting: Pixels,
         gap: Pixels,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -98,10 +96,11 @@ impl Page {
             .block("reveal-history", window, cx)
             .child(history);
         let summary = self.lighting_card(cx);
-        let summary = filled(lighting).child(summary);
         let summary = self
             .reveal
             .block("reveal-lighting", window, cx)
+            .grid()
+            .grid_cols(1)
             .child(summary);
         let cooling = self.cooling_card(cx);
         let cooling = self
@@ -125,17 +124,31 @@ impl Page {
     }
 
     pub(super) fn thermal(&self) -> Option<Result<&Thermal, Problem>> {
-        let reading = self.reading.as_ref()?;
-        Some(reading.thermal.as_ref().map_err(|&problem| problem))
+        Some(self.thermal.as_ref()?.as_ref().map_err(|&problem| problem))
     }
 
-    fn problem_banner(&self, cx: &App) -> Option<AnyElement> {
-        let message = match self.thermal()? {
-            Err(Problem::Unavailable) => "Hardware tool not found",
-            Err(Problem::NotAdministrator) => NEEDS_ADMINISTRATOR,
+    /// The page's own banner: why the values shown are old or missing. One
+    /// banner at a time, and the service's wins.
+    fn problem_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if service::has_banner(cx) {
+            return None;
+        }
+        if !self.monitoring {
+            // Nothing is read, so there is nothing to retry.
+            self.thermal.as_ref()?;
+            let kind = BannerKind::Info;
+            return Some(banner(kind, MONITORING_OFF, None, cx).into_any_element());
+        }
+        let message = match self.problem? {
+            Problem::Unavailable => "Hardware tool not found",
+            Problem::NotAdministrator => NEEDS_ADMINISTRATOR,
+            // Before the first reading the cards say this themselves.
+            _ if matches!(self.thermal, Some(Ok(_))) => "Fan data could not be read",
             _ => return None,
         };
-        Some(banner(BannerKind::Error, message, None, cx).into_any_element())
+        let again = || Request::Refresh;
+        let retry = self.retry_button("retry-reading", "Retry", texts::RETRY, again, cx);
+        Some(banner(BannerKind::Error, message, Some(retry), cx).into_any_element())
     }
 
     /// Why a card that needs fan data has none. `None` when it has data.
@@ -145,15 +158,28 @@ impl Page {
         cx: &mut Context<Self>,
     ) -> Option<CardState> {
         Some(match self.thermal() {
+            None if !self.monitoring => CardState::Empty(MONITORING_OFF.into()),
             None => CardState::Loading,
             Some(Ok(_)) => return None,
             Some(Err(Problem::NoDevice)) => CardState::Empty(NO_FANS.into()),
             Some(Err(Problem::NotAdministrator)) => CardState::Empty(NEEDS_ADMINISTRATOR.into()),
+            Some(Err(_)) if !self.monitoring => CardState::Empty(MONITORING_OFF.into()),
             Some(Err(_)) => CardState::Error {
                 message: "Fan data could not be read".into(),
-                retry: self.retry_button(retry_id, "Retry", texts::RETRY, cx),
+                retry: self.retry_button(retry_id, "Retry", texts::RETRY, || Request::Refresh, cx),
             },
         })
+    }
+
+    /// Content of the last reading, marked with its age if that is old.
+    pub(super) fn aged(&self, content: AnyElement) -> CardState {
+        match &self.age {
+            Some(age) => CardState::Stale {
+                content,
+                age: age.clone().into(),
+            },
+            None => CardState::Ready(content),
+        }
     }
 
     pub(super) fn retry_button(
@@ -161,16 +187,17 @@ impl Page {
         id: &'static str,
         label: &'static str,
         explanation: &'static str,
+        request: fn() -> Request,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let button =
-            secondary_button(id, label, cx).on_click(cx.listener(|page, _, _, cx| page.retry(cx)));
+            secondary_button(id, label, cx).on_click(move |_, _, cx| service::send(request(), cx));
         explain((id, 0usize), label, explanation, button).into_any_element()
     }
 
     fn tiles(&self, height: Pixels, gap: Pixels, cx: &App) -> impl IntoElement + use<> {
         let row = div().flex().gap(gap);
-        if self.reading.is_none() {
+        if self.thermal.is_none() && self.monitoring {
             return row.children(["Temperature", "Temperature", "Temperature", "Fans"].map(
                 |title| {
                     filled(height)
@@ -182,15 +209,13 @@ impl Page {
         let metrics = (0..SENSOR_SLOTS)
             .map(|slot| self.temperature_metric(slot, cx))
             .chain([self.fan_metric(cx)]);
-        let explanations = [
-            texts::TEMPERATURE,
-            texts::TEMPERATURE,
-            texts::TEMPERATURE,
-            texts::FASTEST_FAN,
-        ];
-        let tiles = metrics.zip(explanations).enumerate();
-        row.children(tiles.map(|(index, (metric, explanation))| {
+        row.children(metrics.enumerate().map(|(index, metric)| {
             let label = metric.label.clone();
+            let explanation = if index < SENSOR_SLOTS {
+                texts::temperature(&label)
+            } else {
+                texts::FASTEST_FAN
+            };
             let tile = metric_tile(metric, cx);
             let id = ("explain-tile", index);
             filled(height)
@@ -202,9 +227,15 @@ impl Page {
     fn temperature_metric(&self, slot: usize, cx: &App) -> Metric {
         let place = &self.history.slots[slot];
         let series = &place.series;
-        let value = series.samples().last().flatten();
-        let detail = match (value, series.session_max) {
-            (Some(_), Some(max)) => format!("Maximum {max:.0} °C"),
+        // An old reading keeps its last values and says how old they are; the
+        // gap is in the chart.
+        let value = match self.age {
+            Some(_) => series.known().last().copied(),
+            None => series.samples().last().flatten(),
+        };
+        let detail = match (&self.age, value, series.session_max) {
+            (Some(age), Some(_), _) => format!("Last update {age} ago"),
+            (None, Some(_), Some(max)) => format!("Maximum {max:.0} °C"),
             _ => "No reading".to_owned(),
         };
         Metric {
@@ -228,13 +259,17 @@ impl Page {
             series: theme::tokens(cx).series_memory,
             value: fastest.map(|rpm| rpm.get().to_string().into()),
             unit: "RPM".into(),
-            detail: fan_summary(fans).into(),
+            detail: match &self.age {
+                Some(age) => format!("Last update {age} ago").into(),
+                None => fan_summary(fans).into(),
+            },
             history: self.history.fans.known(),
         }
     }
 
     fn history_card(&self, plot: Pixels, cx: &App) -> AnyElement {
         let state = match self.thermal() {
+            None if !self.monitoring => CardState::Empty(MONITORING_OFF.into()),
             None => CardState::Loading,
             _ if self
                 .history
@@ -253,12 +288,13 @@ impl Page {
         let state = self.missing_thermal("retry-modes", cx).unwrap_or_else(|| {
             let (modes, current) = match self.thermal() {
                 Some(Ok(read)) => listed_modes(
-                    read.capabilities.g_mode,
+                    read.capabilities.is_some_and(|known| known.g_mode),
                     read.snapshot.power_mode.as_ref().map(|mode| mode.raw),
                 ),
                 _ => listed_modes(false, None),
             };
-            CardState::Ready(power_mode_picker(&modes, current, &self.reveal).into_any_element())
+            let picker = power_mode_picker(&modes, current, &self.reveal).into_any_element();
+            self.aged(picker)
         });
         card("Power modes (sample list)", state, cx)
     }

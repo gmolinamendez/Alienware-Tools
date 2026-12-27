@@ -20,10 +20,21 @@ use gpui_kit::{AnyElement, Context, Pixels, Task, Window, div};
 use crate::components::banner::{BannerKind, banner};
 use crate::components::button::secondary_button;
 use crate::components::empty::empty_state;
+use crate::components::reveal::Reveal;
 use crate::theme::size::*;
 use controls::Controls;
 use data::{Lights, Status};
 use draft::{PowerDraft, ZoneDraft};
+
+/// One per part of the page that scrolls.
+#[derive(Default)]
+struct Reveals {
+    /// The whole body, in a window narrow enough to stack it.
+    stack: Reveal,
+    rail: Reveal,
+    strip: Reveal,
+    inspector: Reveal,
+}
 
 pub struct Page {
     lights: Lights,
@@ -32,6 +43,7 @@ pub struct Page {
     zone: Option<u32>,
     power: PowerDraft,
     controls: Controls,
+    reveals: Reveals,
     read: Task<()>,
 }
 
@@ -72,6 +84,7 @@ impl Page {
             zone: None,
             power: PowerDraft::default(),
             controls: Controls::new(window, cx),
+            reveals: Reveals::default(),
             read: Task::ready(()),
         };
         page.refresh(window, cx);
@@ -212,9 +225,21 @@ impl Page {
                 .into_any_element(),
             };
         }
-        let rail = self.zone_rail(layout, cx).into_any_element();
+        let rail = self.zone_rail(layout, window, cx).into_any_element();
+        let rail = if layout.stacked {
+            let block = self.reveals.stack.block("reveal-rail", window, cx);
+            block.flex().flex_none().child(rail).into_any_element()
+        } else {
+            rail
+        };
         let grid = self.light_grid(cx).into_any_element();
         let strip = self.strip(layout, window, cx).into_any_element();
+        let strip = if layout.stacked {
+            let block = self.reveals.stack.block("reveal-strip", window, cx);
+            block.flex_none().child(strip).into_any_element()
+        } else {
+            strip
+        };
         let inspector = self.inspector(layout, window, cx).into_any_element();
         let main = div()
             .flex_1()
@@ -228,6 +253,7 @@ impl Page {
         if layout.stacked {
             div()
                 .id("lighting-stack")
+                .track_scroll(&self.reveals.stack.scroll)
                 .size_full()
                 .overflow_y_scroll()
                 .flex()

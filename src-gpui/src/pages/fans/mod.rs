@@ -5,7 +5,6 @@ mod draft;
 mod geometry;
 mod paint;
 mod plot;
-mod reveal;
 mod side;
 mod table;
 #[cfg(test)]
@@ -24,10 +23,10 @@ use gpui_kit::{App, Bounds, Context, FocusHandle, Hsla, Pixels, ScrollHandle, Ta
 
 use crate::backend::backend;
 use crate::components::confirm::{Confirmation, confirm};
+use crate::components::reveal::Reveal;
 use crate::theme;
 use draft::{Draft, Refusal};
 use plot::Drag;
-use reveal::Reveal;
 use table::Column;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(5);

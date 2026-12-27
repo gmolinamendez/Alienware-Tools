@@ -1,5 +1,9 @@
-# 1. In the old AlienFan app pick a normal mode (Level 160), exit it, then open "Terminal (Admin)".
-# 2. Run:  powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\hardware-check.ps1"
+# FIRST, in the old AlienFan app, in this order:
+#   1. Settings: untick "Restore power mode".
+#   2. "Power mode": choose Level 160.
+#   3. Close the app with Exit.
+# THEN right-click Start, open "Terminal (Admin)" and run:
+#   powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\hardware-check.ps1"
 #
 # Read-only checks: steps 1 to 3 of docs/architecture/hardware-test-plan.md. It takes two to three
 # minutes, changes no fan, power or light setting, and writes one text file on the Desktop.
@@ -26,6 +30,7 @@ $PowerModeLine = '^Power mode: .+ \((?<raw>[0-9a-fA-F]+)\)$'
 $TooHot = 85
 $SlowestAllowedMs = 5000
 $Reopen = 'Open the old AlienFan app again now.'
+$Restore = 'In it you can then tick "Restore power mode" and pick your own mode again, if you want to.'
 
 # Not Get-FileHash: it is missing when this shell was started from PowerShell 7.
 function Get-Sha256([string]$path) {
@@ -229,7 +234,7 @@ function Assert-Ready {
         Stop-Check 'this window is not an administrator window. See the two lines at the top of the script.'
     }
     if (Get-Process -Name 'alienfan-gui' -ErrorAction SilentlyContinue) {
-        Stop-Check 'the old AlienFan app is still running. Pick a normal power mode in it, then exit it.'
+        Stop-Check 'the old AlienFan app is still running. In it: untick "Restore power mode" in Settings, choose Level 160, then Exit.'
     }
 }
 
@@ -267,6 +272,7 @@ finally {
 Add-Line ''
 Add-Line $outcome
 Add-Line $Reopen
+Add-Line $Restore
 # Error texts can carry paths, and paths carry the user name.
 $text = $report -join "`r`n"
 foreach ($private in @($env:USERPROFILE, $env:USERNAME, $env:COMPUTERNAME)) {
@@ -279,4 +285,5 @@ Write-Host ''
 Write-Host $outcome
 Write-Host "Results: $file"
 Write-Host $Reopen -ForegroundColor Yellow
+Write-Host $Restore
 if ($failed) { exit 1 }

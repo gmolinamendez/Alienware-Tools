@@ -12,17 +12,25 @@ G-Mode tests linked in step 7.
 
 1. **Owner approval per step.** Every step below requires the owner's explicit approval before it is
    run (`AGENTS.md`). Never automate or chain write steps unattended.
-2. **Pick a normal mode, then close other fan tools.** Before Step 1, **the owner picks a normal
-   power mode in `alienfan-gui`, for example `Level 160`, and only then exits it** (and any other
-   fan- or lighting-control program), so two programs do not fight over power modes or fan speeds
-   (`Doc/alienfan-cli.md:40`). On this PC the old app's saved mode while plugged in is `Manual`,
-   with curves for all four fans. On exit it sets every fan boost to 0 and returns to the mode it
-   found when it started (`MonHelper.cpp`, `Stop` and `SetCurrentMode`), which can also be
-   `Manual`. **Then nothing controls the fans.** The first command after closing it is therefore
-   `getpower`: if it says `Manual` or cannot be read, stop and reopen the old app at once.
-   The old app starts at logon by a scheduled task named `alienfan-gui`, so check that it has not
-   come back after a restart. Agents and the app never close or stop `alienfan-gui.exe` themselves
-   (`AGENTS.md`).
+2. **Leave the computer in a normal mode, then close other fan tools.** Before Step 1, **the owner
+   does this in `alienfan-gui`, in this order:**
+   1. In **Settings**, untick **Restore power mode**.
+   2. In **Power mode**, choose **Level 160**.
+   3. Close the app with **Exit**.
+
+   The order matters. With "Restore power mode" on, as it is on this PC (`KeepSystemMode` 1), the
+   app returns on exit to the mode it found when it started (`MonHelper.cpp:27,90-91`), whatever was
+   picked since, and that can be `Manual`. It also sets every fan boost to 0. **In `Manual` nothing
+   then controls the fans.** The first command after closing it is therefore `getpower`: if it shows
+   `Manual` or cannot be read, stop and open the old app again at once.
+
+   The owner also closes any other fan- or lighting-control program, so two programs do not fight
+   over power modes or fan speeds (`Doc/alienfan-cli.md:40`). The old app starts at logon by a
+   scheduled task named `alienfan-gui`, so check that it has not come back after a restart. Agents
+   and the app never close or stop `alienfan-gui.exe` themselves (`AGENTS.md`).
+
+   **Afterwards** the owner opens the old app again, and may tick "Restore power mode" and pick
+   their own mode again (normally `Manual` with the fans at their highest).
 3. **Environment.** Connect AC power, place the laptop on a hard flat surface, open an elevated
    Administrator PowerShell (`alienfan-cli.exe` embeds `RequireAdministrator`; non-elevated launches
    fail with Win32 error `740`, `crates/alien-backend/src/cli/mod.rs:22,175-176`), and keep a
@@ -74,7 +82,8 @@ G-Mode tests linked in step 7.
 Steps 1 to 3 in two to three minutes and writes one text file on the Desktop. Its first two lines
 say how to start it. It refuses to run a tool that is not the release 10.2.1 file, refuses while
 `alienfan-gui` runs, reads `getpower` first, and stops on `Manual`, on `G-Mode`, on an unreadable
-mode or at 85 °C. After any result, **reopen the old AlienFan app**.
+mode or at 85 °C. Before it, do the three steps of precondition 2. After any result, **open the old AlienFan app
+again**.
 
 It differs from the manual steps below: it never runs `alienrgb-cli` (Step 1.4), so lighting is not
 checked, and it measures for a shorter time (Step 2 waits 15 s for the graphics card; Step 3 takes
@@ -143,7 +152,7 @@ real numbers, and records the starting normal power mode and `powers[]` index ta
   testing and clean removal is desired afterwards, export/delete that HKCU key.)
 - **When to stop:** Stop the entire plan immediately if Step 1.1 does not print
   `Supported hardware (...) detected`, if `getpower` prints `Power mode error.` or `Manual (0)`
-  (the owner reopens `alienfan-gui`, picks a normal BIOS mode there, closes it again, and Step 1
+  (the owner opens `alienfan-gui` again at once, does the three steps of precondition 2, and Step 1
   starts over), if `gmode` reports `On` (ask the owner to turn
   G-Mode off with the keyboard key first), if any single read exceeds 5 seconds, or if
   `alienfan-cli` or `alienrgb-cli` exits with a non-zero status code (crash).

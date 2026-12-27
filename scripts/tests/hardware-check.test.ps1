@@ -39,7 +39,7 @@ function Test-Case([string]$name, [string]$mode, [int]$degrees, [int]$fans, [str
     $written = @($sent -split ' ' | Where-Object { $_ -match '^(set|unlock|toggle|dump)' })
     $private = $report -match [regex]::Escape($env:USERNAME)
     $passed = $exit -eq $expectedExit -and $report -match [regex]::Escape($expected) -and
-        $report -match 'Open the old AlienFan app again now\.' -and $written.Count -eq 0 -and -not $private
+        $report -match 'Open the old AlienFan app again now\.' -and $report -match 'tick "Restore power mode"' -and $written.Count -eq 0 -and -not $private
     if ($passed) { Write-Host "ok   $name" }
     else {
         Write-Host "FAIL $name (exit $exit, $($sent.Count) calls)"

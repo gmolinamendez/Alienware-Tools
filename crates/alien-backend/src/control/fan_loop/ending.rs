@@ -27,6 +27,18 @@ impl Restore {
     }
 }
 
+/// Adds the CPU step to how the fans were left. It runs once, when no more fan
+/// tries follow, so that a slow `powercfg` delays none of them or a warning.
+pub(super) fn finish_disable(control: &CoolingControl, restore: Restore) -> Restore {
+    match restore {
+        Restore::Disabled(result) => Restore::Disabled(control.finish_disable(result)),
+        Restore::DisabledAfterPanic(result) => {
+            Restore::DisabledAfterPanic(control.finish_disable(result))
+        }
+        other => other,
+    }
+}
+
 /// One more try at a session already revoked, by the loop or from outside.
 /// The previous mode is not put back: a mode found by now was chosen later.
 pub(super) fn retry_disable(control: &CoolingControl) -> Restore {

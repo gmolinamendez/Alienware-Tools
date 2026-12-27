@@ -8,7 +8,7 @@ use alien_core::{Capabilities, ThermalSnapshot};
 
 use super::{CliBackend, fan_output, read};
 use crate::BackendError;
-use crate::control::{Action, Command, ThermalWriter, Written};
+use crate::control::{Action, Command, PlanBoost, PlanWrite, ThermalWriter, Written};
 
 /// How long to wait for a killed process to let go before giving up.
 const BUSY_WAIT: Duration = Duration::from_secs(10);
@@ -38,6 +38,14 @@ impl ThermalWriter for CliBackend {
         // A failed read forces a new probe.
         *cached = after.is_ok().then_some(capabilities);
         Ok(Written { sent, after })
+    }
+
+    fn plan_boost(&self, plan: Option<&str>) -> Result<PlanBoost, BackendError> {
+        self.power_cfg.read(plan)
+    }
+
+    fn write_plan(&self, write: &PlanWrite) -> Result<(), BackendError> {
+        self.power_cfg.write(&write.0)
     }
 
     fn settled_snapshot(&self) -> Result<ThermalSnapshot, BackendError> {
@@ -113,7 +121,6 @@ fn argument(action: &Action) -> String {
             let values: Vec<String> = boosts.iter().map(u8::to_string).collect();
             format!("setfans={}", values.join(","))
         }
-        Action::CpuBoost { ac, dc } => format!("setperf={},{}", ac.code(), dc.code()),
         Action::Tcc(celsius) => format!("settcc={celsius}"),
         Action::Xmp(profile) => format!("setxmp={}", profile.get()),
     }

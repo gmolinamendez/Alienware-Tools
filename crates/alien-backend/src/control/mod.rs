@@ -1,6 +1,7 @@
 //! Writes. Nothing here runs unless the user enables them: thermal and power
 //! through [`CoolingControl`], lights through [`LightingControl`].
 
+mod cpu_boost;
 mod fan_loop;
 mod g_mode;
 mod lighting;
@@ -12,10 +13,12 @@ mod tests;
 
 use std::time::Duration;
 
-use alien_core::{CpuBoostMode, ThermalSnapshot, XmpProfile};
+use alien_core::{ThermalSnapshot, XmpProfile};
 
 use crate::{BackendError, ReadBackend};
 
+pub(crate) use cpu_boost::{PlanAction, Supply};
+pub use cpu_boost::{PlanBoost, PlanWrite};
 pub use fan_loop::{
     FanLoop, FanPlan, LoopEvent, LoopExit, LoopReport, LoopSettings, Restore, SensorCurve,
     StartError, StopRequest,
@@ -36,10 +39,6 @@ pub(crate) enum Action {
     GMode(bool),
     /// One value per fan, each a percentage.
     FanBoost(Vec<u8>),
-    CpuBoost {
-        ac: CpuBoostMode,
-        dc: CpuBoostMode,
-    },
     Tcc(u8),
     Xmp(XmpProfile),
 }
@@ -65,6 +64,12 @@ pub trait ThermalWriter: ReadBackend {
     /// Sends one command and reads the state back. Waits for a running read.
     /// An error means nothing was sent.
     fn write(&self, command: &Command) -> Result<Written, BackendError>;
+
+    /// The boost mode stored in `plan`, or in the active plan.
+    fn plan_boost(&self, plan: Option<&str>) -> Result<PlanBoost, BackendError>;
+
+    /// Changes a power plan. An error means the change may not have happened.
+    fn write_plan(&self, write: &PlanWrite) -> Result<(), BackendError>;
 
     /// Like `thermal_snapshot`, but waits for a running read.
     fn settled_snapshot(&self) -> Result<ThermalSnapshot, BackendError>;

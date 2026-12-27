@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use alien_core::{Percent, PowerMode, Readback};
 
-use super::ending::{disable_session, retry_disable};
+use super::ending::{disable_session, finish_disable, retry_disable};
 use super::requests::{Message, next_before};
 use super::runner::Engine;
 use super::{LoopEvent, LoopExit, LoopReport, Restore, StopRequest};
@@ -39,6 +39,7 @@ impl Engine {
         }
         let closing = matches!(exit, LoopExit::Requested(_));
         let restore = self.keep_trying(restore, closing, pause, received, events);
+        let restore = finish_disable(&self.control, restore);
         LoopReport { exit, restore }
     }
 

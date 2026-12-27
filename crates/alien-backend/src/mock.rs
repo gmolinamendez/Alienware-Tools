@@ -305,7 +305,7 @@ mod tests {
             ]
         );
         let names = alien_core::featured_sensors(&snapshot.temperatures)
-            .map(|index| index.map(|index| snapshot.temperatures[index].name.as_str()));
+            .map(|place| place.map(|place| snapshot.temperatures[place.index].name.as_str()));
         assert_eq!(
             names,
             [Some("I9 13900HX"), Some("RTX 4090"), Some("ESIF sensor 0")]

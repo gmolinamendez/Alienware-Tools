@@ -18,7 +18,7 @@ pub struct SensorCurve {
 #[derive(Default)]
 pub struct Draft {
     /// Keyed by fan, then sensor, both by position.
-    curves: BTreeMap<(usize, usize), SensorCurve>,
+    pub(super) curves: BTreeMap<(usize, usize), SensorCurve>,
     pub fan: usize,
     /// The sensor whose curve is being edited.
     pub sensor: Option<usize>,

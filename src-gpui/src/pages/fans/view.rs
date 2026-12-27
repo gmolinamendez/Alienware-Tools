@@ -21,6 +21,9 @@ const NARROW_SIDE_WIDTH: Pixels = px(200.);
 /// Below this window width the side lists narrow.
 const NARROW_WINDOW: Pixels = px(1280.);
 const MESSAGE_HEIGHT: Pixels = px(160.);
+/// The window height that is not the curve column: title, tabs, status bar,
+/// mode bar and padding.
+const OUTSIDE_COLUMN: Pixels = px(188.);
 const CANNOT_APPLY: &str = "Fan curves cannot be applied yet.";
 
 impl Render for Page {
@@ -48,6 +51,8 @@ impl Render for Page {
         let columns = div()
             .flex_1()
             .flex()
+            // The curve column does not stretch with a long sensor list.
+            .items_start()
             .gap(SPACE_3)
             .child(lists)
             .child(self.curve_column(&data, window, cx));
@@ -94,7 +99,13 @@ impl Page {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let column = div().flex_1().min_w_0().flex().flex_col().gap(SPACE_1);
+        let column = div()
+            .flex_1()
+            .min_w_0()
+            .min_h(window.viewport_size().height - OUTSIDE_COLUMN)
+            .flex()
+            .flex_col()
+            .gap(SPACE_1);
         let Some(curve) = self.draft.curve() else {
             return column.child(empty_state(
                 IconName::Fan,

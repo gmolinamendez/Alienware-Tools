@@ -1,0 +1,267 @@
+//! Lighting page, Colour mode. It reads the lights and edits drafts; it has no
+//! way to write them.
+
+mod canvas;
+mod controls;
+mod data;
+mod draft;
+mod editor;
+mod inspector;
+mod sizes;
+
+use std::collections::HashMap;
+
+use gpui_kit::component::button::Button;
+use gpui_kit::component::tab::{Tab, TabBar};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _};
+use gpui_kit::prelude::*;
+use gpui_kit::{AnyElement, Context, Pixels, Task, Window, div};
+
+use crate::components::banner::{BannerKind, banner};
+use crate::components::button::secondary_button;
+use crate::components::empty::empty_state;
+use crate::theme::size::*;
+use controls::Controls;
+use data::{Lights, Status};
+use draft::{PowerDraft, ZoneDraft};
+
+pub struct Page {
+    lights: Lights,
+    /// Drafts by zone id. A zone gets one when it is first edited.
+    drafts: HashMap<u32, ZoneDraft>,
+    zone: Option<u32>,
+    power: PowerDraft,
+    controls: Controls,
+    read: Task<()>,
+}
+
+/// The widths and spacing for the current window.
+#[derive(Clone, Copy)]
+struct Layout {
+    stacked: bool,
+    gap: Pixels,
+    rail: Pixels,
+    inspector: Pixels,
+    strip: Pixels,
+}
+
+impl Layout {
+    fn for_width(width: Pixels) -> Self {
+        let wide = width >= WIDE_WINDOW;
+        let stacked = width < sizes::STACKED_BELOW;
+        let pick = |normal, large| if wide { large } else { normal };
+        Self {
+            stacked,
+            gap: pick(SPACE_3, SPACE_4),
+            rail: if stacked {
+                sizes::RAIL_NARROW
+            } else {
+                pick(sizes::RAIL, sizes::RAIL_WIDE)
+            },
+            inspector: pick(sizes::INSPECTOR, sizes::INSPECTOR_WIDE),
+            strip: pick(sizes::STRIP, sizes::STRIP_WIDE),
+        }
+    }
+}
+
+impl Page {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut page = Self {
+            lights: Lights::default(),
+            drafts: HashMap::new(),
+            zone: None,
+            power: PowerDraft::default(),
+            controls: Controls::new(window, cx),
+            read: Task::ready(()),
+        };
+        page.refresh(window, cx);
+        page
+    }
+
+    /// Reads the lights off the UI thread. A newer read replaces an older one.
+    fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let backend = crate::backend::backend(cx);
+        self.lights.status = Status::Loading;
+        let read = cx.background_spawn(async move { backend.lighting_inventory() });
+        self.read = cx.spawn_in(window, async move |page, cx| {
+            let result = read.await;
+            // Fails only if the page is gone.
+            let _ = page.update_in(cx, |page, window, cx| {
+                page.lights.accept(result);
+                page.keep_zone_valid();
+                page.sync_controls(window, cx);
+                cx.notify();
+            });
+        });
+        cx.notify();
+    }
+
+    fn keep_zone_valid(&mut self) {
+        let zones = self.lights.inventory.iter().flat_map(|i| &i.zones);
+        let ids: Vec<u32> = zones.map(|zone| zone.id).collect();
+        if !self.zone.is_some_and(|zone| ids.contains(&zone)) {
+            self.zone = ids.first().copied();
+        }
+    }
+
+    fn zone_draft(&self) -> Option<ZoneDraft> {
+        let zone = self.zone?;
+        Some(self.drafts.get(&zone).cloned().unwrap_or_default())
+    }
+
+    fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let modes = TabBar::new("lighting-modes")
+            .segmented()
+            .selected_index(0)
+            .child(Tab::new().label("Colour"))
+            .children(
+                ["Events", "Ambient", "Haptics", "Grid"]
+                    .map(|mode| Tab::new().label(mode).disabled(true)),
+            );
+        let loading = self.lights.status == Status::Loading;
+        div()
+            .h(sizes::HEADER_HEIGHT)
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(SPACE_2)
+            .child(modes)
+            .child(
+                div()
+                    .flex_1()
+                    .text_size(TYPE_LABEL)
+                    .text_color(cx.theme().muted_foreground)
+                    .child("Only Colour mode and no Devices view are available yet."),
+            )
+            .child(
+                Button::new("lighting-devices")
+                    .label("Devices")
+                    .large()
+                    .h(CONTROL_HEIGHT)
+                    .disabled(true),
+            )
+            .child(
+                secondary_button("lighting-refresh", "Refresh", cx)
+                    .loading(loading)
+                    .on_click(cx.listener(|page, _, window, cx| page.refresh(window, cx))),
+            )
+    }
+
+    fn banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let message = match &self.lights.status {
+            Status::Unavailable => "Hardware service not running".into(),
+            Status::Failed(message) => message.clone(),
+            _ => return None,
+        };
+        let retry = secondary_button("lighting-retry", "Retry", cx)
+            .on_click(cx.listener(|page, _, window, cx| page.refresh(window, cx)))
+            .into_any_element();
+        Some(banner(BannerKind::Error, message, Some(retry), cx).into_any_element())
+    }
+
+    /// The states that take the whole page.
+    fn full_page(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let icon = gpui_kit::assets::IconName::Lightbulb;
+        match self.lights.status {
+            Status::NoDevice => Some(
+                div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .child(div().w_full().h(sizes::MESSAGE_HEIGHT).child(empty_state(
+                        icon,
+                        "No lights found",
+                        "Connect a supported light device, then detect again.",
+                        cx,
+                    )))
+                    .child(
+                        secondary_button("lighting-detect", "Detect", cx)
+                            .on_click(cx.listener(|page, _, window, cx| page.refresh(window, cx))),
+                    )
+                    .into_any_element(),
+            ),
+            Status::Unsafe => Some(
+                empty_state(
+                    icon,
+                    "Lighting is unavailable",
+                    "It cannot be read on this computer without risking a change to the lights.",
+                    cx,
+                )
+                .into_any_element(),
+            ),
+            _ => None,
+        }
+    }
+
+    fn body(&mut self, layout: Layout, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(state) = self.full_page(cx) {
+            return state;
+        }
+        if self.lights.inventory.is_none() {
+            return match self.lights.status {
+                Status::Loading => canvas::loading(layout).into_any_element(),
+                // The banner above says why and offers a retry.
+                _ => empty_state(
+                    gpui_kit::assets::IconName::Lightbulb,
+                    "No light data",
+                    "Nothing has been read yet.",
+                    cx,
+                )
+                .into_any_element(),
+            };
+        }
+        let rail = self.zone_rail(layout, cx).into_any_element();
+        let grid = self.light_grid(cx).into_any_element();
+        let strip = self.strip(layout, window, cx).into_any_element();
+        let inspector = self.inspector(layout, window, cx).into_any_element();
+        let main = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(layout.gap)
+            .child(grid)
+            .child(strip);
+        let columns = div().flex().gap(layout.gap).child(rail).child(main);
+        if layout.stacked {
+            div()
+                .flex()
+                .flex_col()
+                .gap(layout.gap)
+                .child(columns)
+                .child(inspector)
+                .into_any_element()
+        } else {
+            columns.h_full().child(inspector).into_any_element()
+        }
+    }
+}
+
+impl Render for Page {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let layout = Layout::for_width(window.viewport_size().width);
+        let padding = if layout.gap == SPACE_4 {
+            SPACE_5
+        } else {
+            SPACE_4
+        };
+        let banner = self.banner(cx);
+        let body = self.body(layout, window, cx);
+        div().size_full().flex().flex_col().children(banner).child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .p(padding)
+                .flex()
+                .flex_col()
+                .gap(layout.gap)
+                .child(self.header(cx))
+                .child(div().flex_1().min_h_0().child(body)),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests;

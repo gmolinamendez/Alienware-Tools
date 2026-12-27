@@ -577,13 +577,13 @@ user enables control. This is a deliberate change of behaviour.
 lighting" (`write_fg`). Clicking it opens a popover with one Enable or Disable button per domain.
 While a domain is enabled, its tab shows a slim `write_bg` banner with "Disable".
 
-**Enable dialog.** Turning cooling control on writes nothing by itself, and the dialog says so. It
-also says that TCC and XMP each ask first, that a normal power mode is needed before manual fan
-control, and what happens on Disable or exit ("The app leaves manual fan mode and resets fan boost,
-and says so if it cannot. The previous power mode is restored if that setting is on. CPU boost mode
-goes back to what it was, unless something else changed it."), with buttons "Cancel" and "Enable
-cooling control". Saved preference never enables a domain. Listing the active profile's settings,
-and applying them on enable, is not built.
+**Enable dialog.** Three short lines: nothing changes until you apply something; turning control off
+or closing the app gives the fans back to the computer and says so if it cannot; choose a normal
+power mode before manual fans or curves. Buttons "Cancel" and "Enable cooling control". Saved
+preference never enables a domain. The promises behind the second line: the app leaves manual fan
+mode and resets fan boost, the previous power mode is restored if that setting is on, and the CPU
+boost mode goes back to what it was, unless something else changed it. Listing the active profile's
+settings, and applying them on enable, is not built.
 
 **Two-step editing.** Edits to curves, TCC, XMP, power mode and CPU boost are drafts. **Apply**
 opens a confirmation listing each change as old → new. Lighting edits preview on screen; with

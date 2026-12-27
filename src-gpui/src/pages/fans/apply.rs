@@ -3,8 +3,6 @@
 
 use std::rc::Rc;
 
-use alien_core::{CurveData, CurvePoint, FanCurve, SavedCurve, TemperatureReading};
-
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _};
 use gpui_kit::prelude::*;
@@ -17,7 +15,7 @@ use crate::control_ui::written;
 use crate::service::{self, Phase, Request, Setting, WriteOutcome};
 use crate::theme::size::*;
 
-const NO_RETURN_MODE: &str = "Choose a normal power mode first.";
+pub(super) const NO_RETURN_MODE: &str = "Choose a normal power mode first.";
 
 /// What the page needs to know about cooling control.
 #[derive(Clone, Copy, Debug)]
@@ -130,48 +128,7 @@ pub(super) fn write_line(setting: Setting, cx: &App) -> Option<AnyElement> {
     Some(line.into_any_element())
 }
 
-/// Every fan at 100 % whatever the temperature. The loop still needs a
-/// sensor to follow, so the first one is named.
-fn flat_out(fans: usize, sensors: &[TemperatureReading]) -> Option<Vec<SavedCurve>> {
-    let full = |temperature| CurvePoint::new(temperature, 100);
-    let curve = FanCurve::from_points(&[full(0), full(100)]).ok()?;
-    let sensor_name = sensors.first()?.name.clone();
-    let curve_of = |fan| SavedCurve {
-        fan,
-        sensor: 0,
-        sensor_name: sensor_name.clone(),
-        curve: CurveData::Usable(curve.clone()),
-    };
-    (fans > 0).then(|| (0..fans).map(curve_of).collect())
-}
-
 impl Page {
-    /// The one-press choice for all fans at full, through the normal fan loop
-    /// and its safety rules.
-    pub(super) fn maximum_fans(
-        &self,
-        data: &Data,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let cooling = cooling(cx);
-        let (id, label) = ("maximum-fans", "Maximum fans");
-        if cooling.on && !cooling.has_return_mode {
-            return locked_control(id, label, NO_RETURN_MODE, window, cx).into_any_element();
-        }
-        let curves = flat_out(data.snapshot.fans.len(), &data.snapshot.temperatures);
-        let change = curves.map(|curves| Change {
-            action: "Run all fans at maximum",
-            lines: vec![
-                "Every fan runs at 100 % until you apply something else or turn control off."
-                    .into(),
-                "This is not G-Mode and does not change the power limits.".into(),
-            ],
-            request: Rc::new(move || Request::ApplyCurves(curves.clone())),
-        });
-        apply_button(id, label, change, window, cx)
-    }
-
     /// Sends every curve in use. The loop needs a mode to go back to first.
     pub(super) fn apply_curves(
         &self,
@@ -261,26 +218,6 @@ mod tests {
         cx.run_until_parked();
     }
 
-    #[test]
-    fn maximum_fans_is_full_at_every_temperature() {
-        let sensors = [TemperatureReading {
-            name: "CPU".into(),
-            temperature: None,
-        }];
-
-        let curves = flat_out(4, &sensors).unwrap_or_default();
-
-        assert_eq!(
-            curves.iter().map(|curve| curve.fan).collect::<Vec<_>>(),
-            [0, 1, 2, 3]
-        );
-        assert!(curves.iter().all(|curve| matches!(
-            &curve.curve,
-            CurveData::Usable(curve) if [0, 50, 100].map(|at| curve.boost_at(at)) == [100; 3]
-        )));
-        assert_eq!(flat_out(4, &[]), None);
-    }
-
     #[gpui_kit::test]
     fn cancel_sends_nothing(cx: &mut TestAppContext) {
         assert_eq!(mode_after("enter", cx), None);
@@ -289,5 +226,18 @@ mod tests {
     #[gpui_kit::test]
     fn the_action_button_sends_the_change(cx: &mut TestAppContext) {
         assert_eq!(mode_after("tab enter", cx), Some(true));
+    }
+
+    #[gpui_kit::test]
+    fn a_confirmed_mode_is_remembered_by_its_power_state(cx: &mut TestAppContext) {
+        mode_after("tab enter", cx);
+
+        let known = cx.update(|cx| {
+            let service = service::state(cx);
+            let control = service.read(cx).control();
+            [control.mode_code(1), control.mode_code(2)]
+        });
+
+        assert_eq!(known, [None, Some(161)]);
     }
 }

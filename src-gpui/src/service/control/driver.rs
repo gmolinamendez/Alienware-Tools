@@ -160,6 +160,9 @@ impl Service {
         if let Some(disabled) = report.disabled {
             control.disabled(disabled);
         }
+        if let Some((index, code)) = report.learned {
+            control.mode_codes.insert(index, code);
+        }
         if let Some(mode) = report.normal_mode {
             control.return_mode = Some(mode);
             control.stuck = None;

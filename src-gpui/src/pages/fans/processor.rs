@@ -5,11 +5,12 @@ use alien_core::{CpuBoost, CpuBoostMode};
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::{ActiveTheme as _, IndexPath};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Context, Entity, Pixels, SharedString, Subscription, Window, div, px};
+use gpui_kit::{Context, Entity, Pixels, SharedString, Subscription, Window, div, px};
 
 use std::rc::Rc;
 
 use super::apply::{Change, pending_apply_button, write_line};
+use super::menu_item::ModeItem;
 use super::{Data, Page};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
@@ -19,52 +20,15 @@ use crate::theme::size::*;
 const COLUMN_WIDTH: Pixels = px(244.);
 const WIDE_COLUMN_WIDTH: Pixels = px(312.);
 /// Wider than the column, so that an explanation fits in two lines.
-const MENU_WIDTH: Pixels = px(320.);
-const MENU_HEIGHT: Pixels = px(360.);
-const MENU_ROW_HEIGHT: Pixels = px(62.);
+pub(super) const MENU_WIDTH: Pixels = px(320.);
+pub(super) const MENU_HEIGHT: Pixels = px(360.);
 const OFF_WARNING: &str = "Off while plugged in makes the PC much slower under load.";
 
 pub(super) type Options<I> = SearchableVec<I>;
 
-/// A boost mode in the menu, with what it does under its name.
-#[derive(Clone)]
-pub(super) struct ModeItem {
-    name: SharedString,
-    sentence: SharedString,
-}
-
-impl SelectItem for ModeItem {
-    type Value = SharedString;
-
-    fn title(&self) -> SharedString {
-        self.name.clone()
-    }
-
-    fn value(&self) -> &SharedString {
-        &self.name
-    }
-
-    fn render(&self, _: &mut Window, cx: &mut App) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
-        let sentence = div().text_size(TYPE_LABEL).text_color(muted).line_clamp(2);
-        // The menu row cuts text to one line unless told otherwise, and every
-        // row has to be the same height.
-        div()
-            .flex()
-            .flex_col()
-            .h(MENU_ROW_HEIGHT)
-            .whitespace_normal()
-            .child(self.name.clone())
-            .child(sentence.child(self.sentence.clone()))
-    }
-}
-
 fn mode_items() -> Vec<ModeItem> {
     MODES
-        .map(|(name, sentence)| ModeItem {
-            name: name.into(),
-            sentence: sentence.into(),
-        })
+        .map(|(name, sentence)| ModeItem::new(name, sentence))
         .into()
 }
 

@@ -42,6 +42,8 @@ pub(super) struct Report {
     pub(super) events: Option<Receiver<LoopEvent>>,
     /// The normal power mode this operation confirmed.
     pub(super) normal_mode: Option<u8>,
+    /// A power state and the normal mode code it was just seen to lead to.
+    pub(super) learned: Option<(usize, u8)>,
     pub(super) enabled: bool,
     pub(super) curves_running: bool,
 }
@@ -133,6 +135,9 @@ impl Session {
             Some(fans) => self.leave_curves(fans, index, report),
             None => self.set_power_mode(index, report),
         };
+        if matches!(outcome, WriteOutcome::Confirmed) {
+            report.learned = report.normal_mode.map(|code| (index, code));
+        }
         report.write = Some(LastWrite {
             setting: Setting::PowerMode,
             outcome,

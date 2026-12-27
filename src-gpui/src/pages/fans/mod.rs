@@ -5,6 +5,9 @@ mod all_fans;
 mod apply;
 mod draft;
 mod geometry;
+mod maximum;
+mod menu_item;
+mod modes;
 mod overclocking;
 mod paint;
 mod plot;
@@ -37,9 +40,11 @@ use crate::components::reveal::Reveal;
 use crate::service::{self, Request};
 use crate::theme;
 use draft::{Draft, Refusal};
+use menu_item::ModeItem;
+use modes::ModeMenu;
 use overclocking::Overclocking;
 use plot::Drag;
-use processor::{Menu, ModeItem};
+use processor::Menu;
 use table::Column;
 
 /// How often the page checks whether the age of its reading has to change.
@@ -68,6 +73,7 @@ pub struct Page {
     draft: Draft,
     /// Power state picked in the mode bar. Nothing is applied.
     chosen_state: Option<usize>,
+    mode_menu: Option<ModeMenu>,
     columns: Vec<Column>,
     /// Why the last edit did nothing.
     notice: Option<Refusal>,
@@ -112,6 +118,7 @@ impl Page {
             _age_check: age_check,
             draft: Draft::default(),
             chosen_state: None,
+            mode_menu: None,
             columns: Vec::new(),
             notice: None,
             plot_focus: cx.focus_handle().tab_stop(true),

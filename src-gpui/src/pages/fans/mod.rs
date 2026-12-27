@@ -3,6 +3,8 @@
 
 mod all_fans;
 mod apply;
+#[cfg(test)]
+mod control_tests;
 mod draft;
 mod geometry;
 mod maximum;
@@ -76,6 +78,7 @@ pub struct Page {
     /// Power state picked in the mode bar. Nothing is applied.
     chosen_state: Option<usize>,
     mode_menu: Option<ModeMenu>,
+    curves_ran: bool,
     columns: Vec<Column>,
     /// Why the last edit did nothing.
     notice: Option<Refusal>,
@@ -121,6 +124,7 @@ impl Page {
             draft: Draft::default(),
             chosen_state: None,
             mode_menu: None,
+            curves_ran: false,
             columns: Vec::new(),
             notice: None,
             plot_focus: cx.focus_handle().tab_stop(true),
@@ -159,6 +163,12 @@ impl Page {
         self.failure = telemetry.error().cloned();
         self.monitoring = service.config().config().settings.monitoring.enabled;
         self.age = age::of_old_reading(service);
+        // A mode picked before the curves started is not a wish to stop them.
+        let running = service.control().curves_running();
+        if running && !std::mem::replace(&mut self.curves_ran, running) {
+            self.chosen_state = None;
+        }
+        self.curves_ran = running;
         let busy = service.control().in_flight();
         // Something was just applied or put back.
         if std::mem::replace(&mut self.control_busy, busy) && !busy {

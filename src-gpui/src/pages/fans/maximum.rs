@@ -18,7 +18,7 @@ const NO_READING: &str = "No temperature sensor has a reading.";
 /// Every fan at 100 % whatever the temperature. The loop still needs a
 /// sensor to follow, and gives up on one it cannot read, so this takes the
 /// first that has a reading.
-fn flat_out(fans: usize, sensors: &[TemperatureReading]) -> Option<Vec<SavedCurve>> {
+pub(super) fn flat_out(fans: usize, sensors: &[TemperatureReading]) -> Option<Vec<SavedCurve>> {
     let full = |temperature| CurvePoint::new(temperature, 100);
     let curve = FanCurve::from_points(&[full(0), full(100)]).ok()?;
     let (sensor, reading) = sensors
@@ -86,20 +86,11 @@ impl Page {
 
 #[cfg(test)]
 mod tests {
+    use super::super::control_tests::until;
     use super::*;
     use crate::service;
     use alien_core::Celsius;
     use gpui_kit::TestAppContext;
-
-    /// Lets the loop, on its own thread, take a few steps.
-    fn settle(cx: &mut TestAppContext) {
-        for _ in 0..10 {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            cx.executor()
-                .advance_clock(std::time::Duration::from_millis(200));
-            cx.run_until_parked();
-        }
-    }
 
     #[gpui_kit::test]
     fn the_state_says_when_every_fan_runs_at_full(cx: &mut TestAppContext) {
@@ -126,7 +117,10 @@ mod tests {
                 }
                 service::send(Request::ApplyCurves(curves), cx);
             });
-            settle(cx);
+            // The loop takes new curves at its next step.
+            until(cx, |control| {
+                control.curves_running() && control.fans_at_full() == (boost == 100)
+            });
             cx.update(|cx| {
                 let service = service::state(cx);
                 let control = service.read(cx).control();

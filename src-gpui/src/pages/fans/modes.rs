@@ -63,6 +63,29 @@ fn now(control: &Control, code: Option<u8>) -> String {
     }
 }
 
+/// What the confirmation says, or `None` when the mode is the present one
+/// and there is nothing to apply.
+fn change_lines(
+    entry: Entry,
+    present: Option<u8>,
+    current: &str,
+    curves_running: bool,
+) -> Option<Vec<String>> {
+    if entry.code.is_some() && entry.code == present {
+        return None;
+    }
+    let mut lines = vec![format!("Power mode: {current} → {}", describe(entry).0)];
+    if curves_running {
+        lines.push(if entry.index == 0 {
+            "The app stops looking after the fans: the curves stop and control turns off."
+                .to_owned()
+        } else {
+            "The fan curves stop.".to_owned()
+        });
+    }
+    Some(lines)
+}
+
 /// The name and the sentence under it.
 fn describe(entry: Entry) -> (String, String) {
     match entry.code {
@@ -97,7 +120,7 @@ impl ModeMenu {
     }
 
     /// The power state the menu shows.
-    fn picked(&self, cx: &Context<Page>) -> Option<usize> {
+    pub(super) fn picked(&self, cx: &Context<Page>) -> Option<usize> {
         let row = self.state.read(cx).selected_index(cx)?.row;
         self.entries.get(row).map(|entry| entry.index)
     }
@@ -149,7 +172,11 @@ impl Page {
             Some(menu) => menu,
             None => ModeMenu::new(window, cx),
         };
-        menu.follow(entries, self.chosen_state, code, window, cx);
+        // Curves hold the computer in manual mode, which must not be offered
+        // as if it were the choice in force.
+        let running = cooling(cx).curves_running;
+        let present = code.filter(|_| !running);
+        menu.follow(entries, self.chosen_state, present, window, cx);
         let picked = menu.picked(cx);
         let select = Select::new(&menu.state)
             .accessibility_label("Power mode")
@@ -157,7 +184,7 @@ impl Page {
             .menu_width(MENU_WIDTH)
             .menu_max_h(MENU_HEIGHT);
         self.mode_menu = Some(menu);
-        let apply = self.apply_mode(picked, &current, window, cx);
+        let apply = self.apply_mode(picked, present, &current, window, cx);
         let muted = cx.theme().muted_foreground;
         let g_mode = snapshot.g_mode.map(|on| if on { "On" } else { "Off" });
         div()
@@ -180,6 +207,7 @@ impl Page {
     fn apply_mode(
         &self,
         picked: Option<usize>,
+        present: Option<u8>,
         current: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -191,19 +219,12 @@ impl Page {
             return locked_control("apply-mode", "Apply", why, window, cx).into_any_element();
         }
         let menu = self.mode_menu.as_ref();
-        let name = picked.and_then(|index| {
-            let entry = menu?.entries.iter().find(|entry| entry.index == index)?;
-            Some(describe(*entry).0)
-        });
-        let stops = cooling
-            .curves_running
-            .then(|| "The fan curves stop.".into());
-        let change = picked.zip(name).map(|(index, name)| Change {
+        let entry = picked.and_then(|index| menu?.entries.iter().find(|e| e.index == index));
+        let lines =
+            entry.and_then(|&entry| change_lines(entry, present, current, cooling.curves_running));
+        let change = picked.zip(lines).map(|(index, lines)| Change {
             action: "Apply power mode",
-            lines: [format!("Power mode: {current} → {name}").into()]
-                .into_iter()
-                .chain(stops)
-                .collect(),
+            lines: lines.into_iter().map(Into::into).collect(),
             request: Rc::new(move || Request::ApplyPowerMode { index }),
         });
         apply_button("apply-mode", "Apply", change, window, cx)
@@ -213,6 +234,32 @@ impl Page {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_present_mode_is_not_applied_again_and_leaving_the_curves_is_said() {
+        let manual = Entry {
+            index: 0,
+            code: Some(PowerMode::MANUAL_RAW),
+        };
+        let quiet = Entry {
+            index: 2,
+            code: Some(163),
+        };
+
+        assert_eq!(change_lines(quiet, Some(163), "Quiet", false), None);
+        let lines = change_lines(manual, None, "Maximum fans", true).unwrap_or_default();
+        assert_eq!(
+            lines,
+            [
+                "Power mode: Maximum fans → Manual",
+                "The app stops looking after the fans: the curves stop and control turns off."
+            ]
+        );
+        assert_eq!(
+            change_lines(quiet, None, "Your fan curves", true).map(|lines| lines.len()),
+            Some(2)
+        );
+    }
 
     #[test]
     fn manual_is_last_and_an_unused_mode_has_no_guessed_name() {

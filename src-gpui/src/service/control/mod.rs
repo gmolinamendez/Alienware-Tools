@@ -3,6 +3,7 @@
 //! [`Service::control`](super::Service::control).
 
 mod driver;
+pub(super) mod messages;
 mod outcome;
 mod plan;
 mod session;
@@ -82,6 +83,43 @@ impl Control {
     /// How the latest disable went, for the banner of design 6.3.
     pub fn disable_result(&self) -> Option<&Result<DisableReport, DisableError>> {
         self.disable_result.as_ref()
+    }
+
+    /// Whether manual fan mode may still be on although control is not.
+    pub(super) fn may_be_manual(&self) -> bool {
+        matches!(self.phase, Phase::StuckInManual { .. })
+            || matches!(
+                self.disable_result,
+                Some(Err(DisableError::ManualModeNotOurs { .. }))
+            )
+    }
+
+    pub(super) fn dismiss(&mut self) {
+        self.disable_result = None;
+        self.curves_stopped = None;
+    }
+
+    #[cfg(test)]
+    pub(super) fn after_disable(error: DisableError) -> Self {
+        let phase = match error {
+            DisableError::StillInManualMode { fans_at_full } => Phase::StuckInManual {
+                fans_at_full: Some(fans_at_full),
+            },
+            _ => Phase::Off,
+        };
+        Self {
+            phase,
+            disable_result: Some(Err(error)),
+            ..Self::default()
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn enabled_for_test() -> Self {
+        Self {
+            phase: Phase::On,
+            ..Self::default()
+        }
     }
 
     pub fn last_write(&self) -> Option<&LastWrite> {

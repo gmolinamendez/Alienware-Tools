@@ -256,3 +256,24 @@ fn curves_before_sleep_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     assert_eq!(read(cx, Control::phase), Phase::Off);
     Ok(())
 }
+
+#[gpui_kit::test]
+fn the_window_closes_only_after_control_is_off(cx: &mut TestAppContext) {
+    passes(closing_case(cx));
+}
+
+fn closing_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = running(cx)?;
+    let window = cx.add_window(|_, _| gpui_kit::Empty);
+
+    let may_close = window.update(cx, |_, window, cx| {
+        state(cx).update(cx, |service, cx| service.should_close(window, cx))
+    })?;
+
+    assert!(!may_close);
+    cx.run_until_parked();
+    assert_eq!(read(cx, Control::phase), Phase::Off);
+    assert_ne!(mode(&backend)?, Some(PowerMode::MANUAL_RAW));
+    assert!(window.update(cx, |_, _, _| ()).is_err());
+    Ok(())
+}

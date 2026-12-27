@@ -10,6 +10,7 @@
 //! ```
 
 mod banner;
+mod closing;
 mod config;
 mod control;
 pub mod instance;
@@ -62,6 +63,8 @@ pub enum Request {
     EnableControl,
     /// Also the retry after a disable that failed, and how curves are stopped.
     DisableControl,
+    /// Close the message about how control ended.
+    DismissControlMessage,
     /// `index` counts the power states the machine reports.
     ApplyPowerMode {
         index: usize,
@@ -91,6 +94,7 @@ pub struct Service {
     lighting: Lighting,
     control: Control,
     driver: control::Driver,
+    closing: closing::Closing,
     config: ConfigState,
     window_visible: bool,
     reading: bool,
@@ -138,9 +142,14 @@ pub fn send(request: Request, cx: &mut App) {
     state(cx).update(cx, |service, cx| service.handle(request, cx));
 }
 
-/// Readings pause while the window cannot be seen.
+/// Readings pause while the window cannot be seen, and it does not close
+/// while this app controls the fans or has unsaved edits.
 pub fn watch_window(window: &mut Window, cx: &mut App) {
     let service = state(cx);
+    let closing = service.clone();
+    window.on_window_should_close(cx, move |window, cx| {
+        closing.update(cx, |service, cx| service.should_close(window, cx))
+    });
     window
         .observe_window_visibility(move |visibility, _, cx| {
             let visible = visibility.is_visible();
@@ -164,6 +173,7 @@ impl Service {
             lighting: Lighting::default(),
             control: Control::default(),
             driver: control::Driver::new(writer),
+            closing: closing::Closing::default(),
             window_visible: true,
             reading: false,
             polling: Task::ready(()),
@@ -202,6 +212,10 @@ impl Service {
             Request::KeepOldAndStartNew => self.keep_old_and_start_new(cx),
             Request::EnableControl => self.enable_control(cx),
             Request::DisableControl => self.push(Operation::Disable, cx),
+            Request::DismissControlMessage => {
+                self.control.dismiss();
+                cx.notify();
+            }
             Request::ApplyPowerMode { index } => self.push(Operation::PowerMode(index), cx),
             Request::ApplyCurves(curves) => self.apply_curves(&curves, cx),
             // Not carried out yet.

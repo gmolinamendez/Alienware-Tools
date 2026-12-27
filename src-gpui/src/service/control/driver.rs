@@ -145,6 +145,7 @@ impl Service {
                     service.control.settle();
                 }
                 service.run_next(cx);
+                service.continue_closing(cx);
                 cx.notify();
             });
         })

@@ -187,3 +187,47 @@ fn running_curves_add_no_more_than_a_sample_per_interval() {
     assert!(due(5, true));
     assert!(due(1, false));
 }
+
+/// More steps than there are controls, so that every one is visited.
+const STEPS: usize = 90;
+
+#[gpui_kit::test]
+fn tab_keeps_the_focused_control_in_view_with_four_fans(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::FourFans, cx);
+    // The page's share of a 640 px window, under the bars and one banner.
+    cx.simulate_resize(size(px(1024.), px(480.)));
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    // A key press makes the focus changes keyboard ones.
+    cx.simulate_keystrokes("a");
+
+    let mut outside = Vec::new();
+    for backwards in [false, true] {
+        for step in 0..STEPS {
+            page.update(cx, |page, _| page.reveal.focused_block.set(None));
+            cx.update(|window, cx| {
+                if backwards {
+                    window.focus_prev(cx);
+                } else {
+                    window.focus_next(cx);
+                }
+            });
+            cx.run_until_parked();
+            // Draw again, at the position the page scrolled to.
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+
+            let (block, view) = page.update(cx, |page, _| {
+                let reveal = &page.reveal;
+                (reveal.focused_block.get(), reveal.scroll.bounds())
+            });
+            let shown = block.is_some_and(|block| {
+                block.top() >= view.top() - px(1.) && block.bottom() <= view.bottom() + px(1.)
+            });
+            if !shown {
+                outside.push((backwards, step, block, view));
+            }
+        }
+    }
+    assert!(outside.is_empty(), "{} stops: {outside:#?}", outside.len());
+}

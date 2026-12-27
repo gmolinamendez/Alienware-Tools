@@ -13,6 +13,8 @@ mod paint;
 mod plot;
 mod processor;
 mod side;
+#[cfg(test)]
+mod tab_tests;
 mod table;
 #[cfg(test)]
 mod tests;

@@ -324,6 +324,14 @@ power-mode and G-Mode test plan in
 
 ---
 
+## Open question for lighting writes
+
+Does a colour sent by the app show on this PC while Dell's LightFX library is loaded? The source says
+the commit packet may be skipped (`backend-contract.md`, section 3.3). Answer it only with a lighting
+write the owner approves; the app reports "Sent, not confirmed" either way.
+
+---
+
 ## Recording results
 
 After the owner runs any subset of Steps 1–7, record the measured numbers (command latencies,

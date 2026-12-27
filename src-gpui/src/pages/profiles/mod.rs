@@ -18,7 +18,7 @@ mod words;
 use alien_core::{AppConfig, Profile, ProfileError, Profiles};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Context, Div, ElementId, Entity, SharedString, Subscription, Task, Window};
+use gpui_kit::{App, Context, Div, ElementId, Entity, SharedString, Subscription, Window};
 
 use crate::components::reveal::Reveal;
 use crate::service::{self, Request};
@@ -45,7 +45,6 @@ pub struct Page {
     reveal: Reveal,
     /// Why the last edit did nothing.
     notice: Option<SharedString>,
-    _probe: Task<()>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -62,16 +61,6 @@ impl Page {
                 page.follow(window, cx);
             }),
         ];
-        let backend = crate::backend::backend(cx);
-        let probe = cx.background_spawn(async move { hardware::probe(backend.as_ref()) });
-        let probe = cx.spawn(async move |page, cx| {
-            let hardware = probe.await;
-            // Fails only if the page is gone.
-            let _ = page.update(cx, |page, cx| {
-                page.hardware = hardware;
-                cx.notify();
-            });
-        });
         let mut page = Self {
             source: Source::Loading,
             selected: String::new(),
@@ -80,7 +69,6 @@ impl Page {
             menus: Menus::new(window, cx),
             reveal: Reveal::default(),
             notice: None,
-            _probe: probe,
             _subscriptions: subscriptions,
         };
         page.follow(window, cx);
@@ -91,6 +79,7 @@ impl Page {
     /// for as long as it exists.
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let service = service::state(cx);
+        self.hardware = Hardware::from_service(service.read(cx));
         let state = service.read(cx).config();
         if state.loading() {
             self.source = Source::Loading;

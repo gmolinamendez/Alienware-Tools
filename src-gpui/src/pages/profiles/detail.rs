@@ -1,6 +1,5 @@
 //! The selected profile: the layout of its cards, its name and reset.
 
-use alien_core::Profile;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::Input;
 use gpui_kit::component::select::Select;
@@ -8,7 +7,6 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Context, Div, Pixels, SharedString, Window, div, px};
 
 use super::Page;
-use super::actions::Group;
 use super::menus::Menu;
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
@@ -58,7 +56,8 @@ impl Page {
         self.menus.sync(&profile, window, cx);
         let notice = self.notice.clone();
         let warning = cx.theme().warning;
-        let lights = (!profile.lights.settings().is_empty()).then(|| self.lighting(&profile, cx));
+        let lights =
+            (!profile.lights.settings().is_empty()).then(|| self.lighting(&profile, window, cx));
         column()
             .gap(SPACE_3)
             .max_w(DETAIL_WIDTH)
@@ -67,7 +66,6 @@ impl Page {
             .child(self.power(&profile, window, cx))
             .children(self.fans(&profile, cx))
             .children(lights)
-            .child(self.operations(&profile, window, cx))
             .into_any_element()
     }
 
@@ -90,35 +88,14 @@ impl Page {
     }
 
     fn naming(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let rename = secondary_button("profile-rename", "Rename", cx)
-            .on_click(cx.listener(|page, _, window, cx| page.rename(window, cx)));
+        let rename = secondary_button("profile-rename", "Rename", cx).on_click(cx.listener(
+            |page, _, window, cx| {
+                page.rename(window, cx);
+            },
+        ));
         let name = Input::new(&self.name).aria_label("Profile name");
         let name = self.revealed("reveal-name", name, window, cx).flex_1();
         let rename = self.revealed("reveal-rename", rename, window, cx);
         section("Name", row().child(name).child(rename), cx)
-    }
-
-    /// Only offers to reset what the page shows.
-    fn operations(
-        &self,
-        profile: &Profile,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let has_lights = !profile.lights.settings().is_empty();
-        let buttons: Vec<_> = Group::ALL
-            .into_iter()
-            .enumerate()
-            .filter(|(_, (group, _))| *group != Group::Lights || has_lights)
-            .map(|(position, (group, label))| {
-                let button = secondary_button(("reset", position), label, cx).on_click(
-                    cx.listener(move |page, _, window, cx| {
-                        page.ask_to_reset(group, label, window, cx);
-                    }),
-                );
-                self.revealed(("reveal-reset", position), button, window, cx)
-            })
-            .collect();
-        section("Reset", row().children(buttons), cx)
     }
 }

@@ -59,40 +59,31 @@ impl Render for Page {
             .flex()
             .flex_col()
             .child(content);
-        // The save bar stays in view while the page scrolls under it.
+        // The save bar stays in view below the page. At the bottom, it does not
+        // move what is under the pointer when it appears.
         div()
             .flex()
             .flex_col()
             .size_full()
-            .children(save)
             .child(scrolled)
+            .children(save)
     }
 }
 
 impl Page {
-    /// There only while something is not saved.
+    /// There only while something is not saved. Why a save failed is said by
+    /// the service's banner.
     fn save_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
         let service = service::state(cx);
         let state = service.read(cx).config();
         if !state.unsaved() {
             return None;
         }
-        let failed = state.save_problem().is_some();
-        let message = if failed {
-            "Saving failed. Your changes are still here."
-        } else {
-            "You have changes that are not saved."
-        };
-        let save = secondary_button("profiles-save", "Save", cx)
-            .primary()
-            .on_click(cx.listener(|page, _, _, cx| page.save(cx)));
-        let theme = cx.theme();
-        let colour = if failed {
-            theme.warning
-        } else {
-            theme.foreground
-        };
-        let border = theme.border;
+        let save = state.has_store().then(|| {
+            secondary_button("profiles-save", "Save", cx)
+                .primary()
+                .on_click(cx.listener(|page, _, window, cx| page.save(window, cx)))
+        });
         Some(
             div()
                 .flex()
@@ -102,10 +93,10 @@ impl Page {
                 .gap(SPACE_3)
                 .px(SPACE_4)
                 .py(SPACE_2)
-                .border_b_1()
-                .border_color(border)
-                .child(div().text_color(colour).child(message))
-                .child(save),
+                .border_t_1()
+                .border_color(cx.theme().border)
+                .child("You have changes that are not saved.")
+                .children(save),
         )
     }
 
@@ -185,7 +176,7 @@ impl Page {
                 body.child(note("Add a copy to make a second profile."))
             })
             .when(kept, |body| {
-                body.child(note("The main profile cannot be removed."))
+                body.child(note("This profile cannot be removed."))
             });
         card("Profiles", CardState::Ready(body.into_any_element()), cx).into_any_element()
     }

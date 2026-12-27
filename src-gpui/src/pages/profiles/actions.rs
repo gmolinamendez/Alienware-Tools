@@ -1,32 +1,11 @@
 //! What the buttons do.
 
-use alien_core::{Profile, ProfileLights};
+use alien_core::ProfileLights;
 use gpui_kit::{App, Context, SharedString, Window};
 
 use super::{Page, edit};
 use crate::components::confirm::{Confirmation, confirm};
 use crate::service::{self, Request};
-
-/// The values of one part of the page, to put back to what a new profile holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Group {
-    Power,
-    Lights,
-}
-
-impl Group {
-    pub const ALL: [(Self, &'static str); 2] = [
-        (Self::Power, "Reset power and fans"),
-        (Self::Lights, "Reset light colours"),
-    ];
-
-    pub fn reset(self, profile: &mut Profile) {
-        match self {
-            Self::Power => profile.fans = None,
-            Self::Lights => profile.lights = ProfileLights::default(),
-        }
-    }
-}
 
 impl Page {
     pub(super) fn add_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -45,23 +24,29 @@ impl Page {
         }
     }
 
-    pub(super) fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Gives the profile the typed name. False if the name was refused.
+    pub(super) fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let typed = self.name.read(cx).value().trim().to_string();
         let Some(profiles) = self.profiles() else {
-            return;
+            return false;
         };
         if typed == self.selected {
-            return;
+            return true;
         }
         let changed = edit::rename(profiles, &self.selected, &typed);
-        if self.accept(changed, cx) {
+        let accepted = self.accept(changed, cx);
+        if accepted {
             self.selected = typed;
             self.show_selected(window, cx);
         }
+        accepted
     }
 
-    pub(super) fn save(&mut self, cx: &mut Context<Self>) {
-        service::send(Request::SaveConfig, cx);
+    /// A name still in the field is part of what the user wants saved.
+    pub(super) fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.rename(window, cx) {
+            service::send(Request::SaveConfig, cx);
+        }
     }
 
     pub(super) fn ask_to_remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -81,20 +66,19 @@ impl Page {
         });
     }
 
-    pub(super) fn ask_to_reset(
-        &mut self,
-        group: Group,
-        label: &'static str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let change = format!(
-            "{label} of \"{}\" to a new profile's values.",
-            self.selected
+    pub(super) fn ask_to_reset_lights(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let change = format!("The light colours of \"{}\" are removed.", self.selected);
+        let title = "Reset light colours";
+        self.ask(
+            title,
+            "Reset",
+            vec![change.into()],
+            window,
+            cx,
+            |page, _, cx| {
+                page.change(|profile| profile.lights = ProfileLights::default(), cx);
+            },
         );
-        self.ask(label, "Reset", vec![change.into()], window, cx, {
-            move |page, _, cx| page.change(|profile| group.reset(profile), cx)
-        });
     }
 
     pub(super) fn ask(

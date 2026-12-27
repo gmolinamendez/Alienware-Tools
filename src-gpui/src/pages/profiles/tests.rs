@@ -1,14 +1,13 @@
 use std::sync::Arc;
 
 use alien_backend::{MockBackend, MockScenario};
-use alien_core::{Profile, ProfileLights};
+use alien_core::{AppConfig, Profile, ProfileLights};
 use alien_store::Store;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{Entity, TestAppContext, VisualTestContext, px, size};
 
-use super::actions::Group;
-use super::hardware::probe;
+use super::hardware::Hardware;
 use super::menus::Menu;
 use super::{Page, Source};
 use crate::service::{self, Request};
@@ -79,11 +78,66 @@ fn a_change_reaches_the_service_and_save_writes_it(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(unsaved(cx));
 
-    page.update(cx, |page, cx| page.save(cx));
+    // A name still in the field is saved too, and a taken one stops the save.
+    let save_as = |name: &'static str, cx: &mut VisualTestContext| {
+        page.update_in(cx, |page, window, cx| {
+            page.name
+                .update(cx, |input, cx| input.set_value(name, window, cx));
+            page.save(window, cx);
+        });
+        cx.run_until_parked();
+    };
+    save_as("Default", cx);
+    assert!(unsaved(cx));
+    save_as("Quiet nights", cx);
     cx.run_until_parked();
     assert!(!unsaved(cx));
     let written = Store::new(folder.clone()).load().ok().flatten();
-    assert_eq!(written.map(|config| config.profiles.list().len()), Some(2));
+    let names = written.map(|config| {
+        let list = config.profiles.list();
+        list.iter().map(|profile| profile.name.clone()).collect()
+    });
+    let expected: Vec<String> = vec!["Default".into(), "Quiet nights".into()];
+    assert_eq!(names, Some(expected));
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[cfg(windows)]
+#[gpui_kit::test]
+fn a_failed_save_keeps_the_changes(cx: &mut TestAppContext) {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    let folder = std::env::temp_dir().join(format!("alien-held-{}", std::process::id()));
+    assert!(std::fs::create_dir_all(&folder).is_ok());
+    let store = Store::new(folder.clone());
+    assert!(store.save(&AppConfig::default()).is_ok());
+    cx.executor().allow_parking();
+    cx.update(|cx| start(Some(Store::new(folder.clone())), cx));
+    cx.run_until_parked();
+    let (page, cx) = cx.add_window_view(Page::new);
+    cx.run_until_parked();
+    // Others may read the file, but not replace it.
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0x1)
+        .open(folder.join("settings.json"));
+    assert!(held.is_ok());
+
+    page.update_in(cx, |page, window, cx| {
+        page.add_profile(window, cx);
+        page.save(window, cx);
+    });
+    cx.run_until_parked();
+
+    cx.update(|_, cx| {
+        let service = service::state(cx);
+        let config = service.read(cx).config();
+        assert!(config.unsaved() && config.save_problem().is_some());
+    });
+    page.update(cx, |page, _| {
+        assert_eq!(page.profiles().map(|p| p.list().len()), Some(2));
+    });
+    drop(held);
     let _ = std::fs::remove_dir_all(folder);
 }
 
@@ -105,27 +159,21 @@ fn a_file_that_cannot_be_used_shows_no_profiles(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(folder);
 }
 
-#[test]
-fn missing_hardware_only_disables_its_own_options() {
-    let no_fans = probe(&MockBackend::new(MockScenario::NoFanDevice));
-    assert!(no_fans.fans.is_some() && no_fans.lights.is_none());
-    let no_lights = probe(Arc::new(MockBackend::new(MockScenario::NoLightDevice)).as_ref());
-    assert!(no_lights.fans.is_none() && no_lights.lights.is_some());
-}
+#[gpui_kit::test]
+fn missing_hardware_only_gives_a_reason_for_its_own_side(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        let backend = Arc::new(MockBackend::new(MockScenario::NoFanDevice));
+        crate::backend::init_with(backend, cx);
+        service::init(None, cx);
+    });
+    cx.run_until_parked();
 
-#[test]
-fn resetting_a_group_leaves_the_others() {
-    let config = super::sample::config();
-    let Some(mut gaming) = config.profiles.list().get(1).cloned() else {
-        panic!("the sample lost its second profile");
-    };
-    Group::Power.reset(&mut gaming);
-    assert!(gaming.fans.is_none());
-    assert!(!gaming.lights.settings().is_empty());
-    Group::Lights.reset(&mut gaming);
-    assert!(gaming.lights.settings().is_empty());
-    // What the page does not show is kept.
-    assert!(gaming.priority && gaming.triggers.ac_power && !gaming.software_effects);
+    cx.update(|cx| {
+        let hardware = Hardware::from_service(service::state(cx).read(cx));
+        assert!(hardware.fans.is_some() && hardware.lights.is_none());
+        assert!(hardware.fan_names.is_empty());
+    });
 }
 
 #[gpui_kit::test]
@@ -233,8 +281,6 @@ fn tab_keeps_the_focused_control_in_view_with_long_lists(cx: &mut TestAppContext
     // A key press makes the focus changes keyboard ones.
     cx.simulate_keystrokes("a");
 
-    // The Save button is above the scrolling part, so it is in no block.
-    let mut in_no_block = 0;
     for backwards in [false, true] {
         // More steps than there are controls, so that every one is visited.
         for step in 0..90 {
@@ -256,8 +302,7 @@ fn tab_keeps_the_focused_control_in_view_with_long_lists(cx: &mut TestAppContext
                 (reveal.focused_block.get(), reveal.scroll.bounds())
             });
             let Some(block) = block else {
-                in_no_block += 1;
-                continue;
+                panic!("step {step}, backwards {backwards}: focus is in no block");
             };
             assert!(
                 block.top() >= view.top() - px(1.) && block.bottom() <= view.bottom() + px(1.),
@@ -265,8 +310,6 @@ fn tab_keeps_the_focused_control_in_view_with_long_lists(cx: &mut TestAppContext
             );
         }
     }
-    // One stop in ten or more controls, over 180 steps.
-    assert!(in_no_block <= 18, "{in_no_block} stops were in no block");
 }
 
 /// 30 lights: a list far taller than the window.

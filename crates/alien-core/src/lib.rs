@@ -4,6 +4,8 @@ mod control;
 mod error;
 mod fan_curve;
 mod lighting;
+mod profile;
+mod settings;
 mod telemetry;
 mod units;
 
@@ -15,6 +17,16 @@ pub use fan_curve::{
 pub use lighting::{
     DeviceId, Effect, EffectAction, EffectChain, EffectLength, EffectSpeed, LightAddress,
     LightWrite, LightingError, PowerButtonConfirmation, Rgb,
+};
+pub use profile::{
+    AppConfig, ApplicationPath, Applications, CurveData, FanSettings, LightSetting,
+    MAX_APPLICATIONS, MAX_PATH_CHARACTERS, PowerModes, Profile, ProfileError, ProfileLights,
+    Profiles, SavedCurve, TriggerError, Triggers,
+};
+pub use settings::{
+    AppSettings, ApplicationSettings, BatterySettings, CoolingSettings, LightingSettings,
+    MonitoringSettings, PollingInterval, RefreshRate, SettingError, ShortcutSettings,
+    SystemSettings,
 };
 pub use telemetry::{
     Capabilities, DetectedDevice, DetectedLight, DetectedZone, FanReading, FanRole,

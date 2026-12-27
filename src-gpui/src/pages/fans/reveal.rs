@@ -43,6 +43,10 @@ impl Reveal {
             return;
         }
         self.shown.replace(Some(focused));
+        // A pressed control is already under the pointer and must not move.
+        if !window.last_input_was_keyboard() {
+            return;
+        }
         let view = self.scroll.bounds();
         let below = (bounds.bottom() - view.bottom()).max(px(0.));
         let above = (view.top() - bounds.top()).max(px(0.));
@@ -50,7 +54,7 @@ impl Reveal {
             let offset = self.scroll.offset();
             self.scroll
                 .set_offset(point(offset.x, offset.y - below + above));
-            window.refresh();
+            window.request_animation_frame();
         }
     }
 }

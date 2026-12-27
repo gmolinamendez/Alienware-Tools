@@ -112,10 +112,13 @@ impl Page {
                     Field::Boost => CurvePoint::new(current.temperature, number),
                 };
                 if target == current {
-                    Ok(())
-                } else {
-                    self.draft.move_to(index, target)
+                    // Not an edit, so a drag that just started goes on.
+                    self.notice = None;
+                    self.sync_table(window, cx);
+                    cx.notify();
+                    return;
                 }
+                self.draft.move_to(index, target)
             }
             Err(_) => Err("Enter a whole number from 0 to 100."),
         };

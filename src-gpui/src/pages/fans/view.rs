@@ -69,15 +69,22 @@ impl Render for Page {
                 self.reveal.block("mode-bar", window, cx).child(bar)
             })
             .child(columns);
-        div()
+        let scrolled = div()
             .id("fans-page")
             .track_scroll(&self.reveal.scroll)
             .overflow_y_scroll()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(content);
+        // The banner stays in view while the page scrolls under it.
+        div()
             .flex()
             .flex_col()
             .size_full()
             .children(self.stale_banner(cx))
-            .child(content)
+            .child(scrolled)
             .into_any_element()
     }
 }

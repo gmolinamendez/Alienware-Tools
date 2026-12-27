@@ -2,6 +2,7 @@
 
 mod config;
 mod control;
+mod faults;
 mod old_apps;
 mod problems;
 

@@ -2,6 +2,7 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -62,6 +63,9 @@ pub enum LoopEvent {
         /// Whether the boost written in this step was confirmed. `None` if
         /// nothing was written.
         wrote: Option<bool>,
+        /// How many times the curves had been [replaced](FanLoop::replace)
+        /// when this step ran.
+        plan: u32,
     },
     /// Leaving manual mode has not worked, and the fans may be low. The loop
     /// keeps trying until it works or it is told to stop.
@@ -111,6 +115,9 @@ pub enum StartError {
 pub struct FanLoop {
     messages: Sender<Message>,
     thread: Option<JoinHandle<LoopReport>>,
+    /// Raised before [`LoopEvent::Ended`] is sent.
+    ended: Arc<AtomicBool>,
+    plans_sent: u32,
     fan_count: usize,
     sensor_count: usize,
 }
@@ -151,17 +158,21 @@ impl FanLoop {
         let entered = entered.unwrap_or(Err(StartError::Panicked));
         let started = entered.and_then(|()| {
             let (messages, received) = mpsc::channel();
+            let ended = Arc::new(AtomicBool::new(false));
+            let raise = Arc::clone(&ended);
             let thread = thread::Builder::new()
                 .name("fan-loop".to_owned())
                 .spawn(move || {
                     let mut engine = engine;
                     engine.last_reading = Instant::now();
-                    engine.run(settings.interval, &received, &events)
+                    engine.run(settings.interval, &received, &events, &raise)
                 })
                 .map_err(StartError::Thread)?;
             Ok(Self {
                 messages,
                 thread: Some(thread),
+                ended,
+                plans_sent: 0,
                 fan_count,
                 sensor_count,
             })
@@ -170,44 +181,48 @@ impl FanLoop {
     }
 
     pub fn is_running(&self) -> bool {
-        self.thread
-            .as_ref()
-            .is_some_and(|thread| !thread.is_finished())
+        let finished = self.thread.as_ref().is_none_or(JoinHandle::is_finished);
+        !finished && !self.ended.load(Ordering::SeqCst)
     }
 
     /// Follows other curves from the next step on, without leaving manual
     /// mode. What the fans are held at carries over, so they do not dip.
-    pub fn replace(&self, plan: FanPlan) -> Result<(), StartError> {
+    pub fn replace(&mut self, plan: FanPlan) -> Result<u32, StartError> {
         if !plan.fits(self.fan_count, self.sensor_count) {
             return Err(StartError::PlanDoesNotFit);
         }
         let sent = self.messages.send(Message::Plan(plan));
-        sent.map_err(|_| StartError::Ended)
+        sent.map_err(|_| StartError::Ended)?;
+        self.plans_sent = self.plans_sent.saturating_add(1);
+        Ok(self.plans_sent)
     }
 
-    /// Leaves manual mode for the power state at `index` and keeps control
-    /// on. If that mode cannot be confirmed, control is disabled as by
-    /// [`stop`](Self::stop). Blocks.
-    pub fn leave_for_power_mode(mut self, index: usize) -> LoopReport {
-        self.end(Message::PowerMode(index)).unwrap_or(PANICKED)
+    /// Asks the loop to leave manual mode for the power state at `index` and
+    /// to keep control on. It does not wait: [`LoopEvent::Ended`] reports
+    /// [`Restore::StillOn`] once that is done. If the mode cannot be
+    /// confirmed, control is disabled as by [`stop`](Self::stop), which can
+    /// still be called meanwhile. A loop that is already leaving ignores this.
+    pub fn leave_for_power_mode(&self, index: usize) -> Result<(), StartError> {
+        let sent = self.messages.send(Message::PowerMode(index));
+        sent.map_err(|_| StartError::Ended)
     }
 
     /// Stops the loop and waits until manual mode is left. If the loop had
     /// already ended, reports why.
     pub fn stop(mut self, request: StopRequest) -> LoopReport {
-        self.end(request.into()).unwrap_or(PANICKED)
+        self.end(request).unwrap_or(PANICKED)
     }
 
-    fn end(&mut self, message: Message) -> Option<LoopReport> {
+    fn end(&mut self, request: StopRequest) -> Option<LoopReport> {
         // Fails only if the loop has already ended.
-        let _ = self.messages.send(message);
+        let _ = self.messages.send(request.into());
         self.thread.take()?.join().ok()
     }
 }
 
 impl Drop for FanLoop {
     fn drop(&mut self) {
-        self.end(StopRequest::User.into());
+        self.end(StopRequest::User);
     }
 }
 
@@ -263,10 +278,12 @@ impl Engine {
         interval: Duration,
         received: &Receiver<Message>,
         events: &Sender<LoopEvent>,
+        ended: &AtomicBool,
     ) -> LoopReport {
         let exit = catch_unwind(AssertUnwindSafe(|| self.follow(interval, received, events)))
             .unwrap_or(LoopExit::Panicked);
         let report = self.finish(exit, interval, received, events);
+        ended.store(true, Ordering::SeqCst);
         // Fails only if nobody is listening.
         let _ = events.send(LoopEvent::Ended(report.clone()));
         report
@@ -292,7 +309,10 @@ impl Engine {
                 match message {
                     Message::Stop(request) => return LoopExit::Requested(request),
                     Message::PowerMode(index) => return LoopExit::PowerMode(index),
-                    Message::Plan(plan) => self.plan = plan,
+                    Message::Plan(plan) => {
+                        self.plan = plan;
+                        self.state.plan_taken();
+                    }
                 }
             }
         }
@@ -325,6 +345,12 @@ impl Engine {
                 }
             },
         };
-        (exit, Some(LoopEvent::Tick { reading, wrote }))
+        let plan = self.state.plans_taken();
+        let tick = LoopEvent::Tick {
+            reading,
+            wrote,
+            plan,
+        };
+        (exit, Some(tick))
     }
 }

@@ -1,10 +1,13 @@
 //! Edits that live only on screen. Nothing here writes: the types are the ones
 //! a later write will take, so the values the user sees are the values sent.
 
+use alien_backend::{effect_refusal, power_button_refusal};
 use alien_core::{
     DetectedDevice, Effect, EffectAction, EffectChain, EffectLength, EffectSpeed, LightAddress,
     LightWrite, LightingInventory, Rgb,
 };
+
+use super::advice::{NO_POWER_COLOURS, advice};
 
 pub const EFFECTS: [(Effect, &str); 6] = [
     (Effect::Color, "Colour"),
@@ -13,15 +16,6 @@ pub const EFFECTS: [(Effect, &str); 6] = [
     (Effect::Breath, "Breath"),
     (Effect::Spectrum, "Spectrum"),
     (Effect::Rainbow, "Rainbow"),
-];
-
-pub const GAUGES: [&str; 6] = [
-    "Off",
-    "Horizontal",
-    "Vertical",
-    "Diagonal (left)",
-    "Diagonal (right)",
-    "Radial",
 ];
 
 pub const fn new_action() -> EffectAction {
@@ -44,7 +38,8 @@ pub fn effect_name(effect: Effect) -> &'static str {
         .map_or("Colour", |(_, name)| name)
 }
 
-/// A hardware effect chain being edited. It always holds 1 to 9 actions.
+/// A hardware effect chain being edited. It always holds 1 to 9 actions, and
+/// they share one speed and one length, because the tool sends one of each.
 #[derive(Clone, Debug)]
 pub struct ChainDraft {
     actions: Vec<EffectAction>,
@@ -80,18 +75,37 @@ impl ChainDraft {
         self.selected = index.min(self.actions.len().saturating_sub(1));
     }
 
-    /// What a screen reader says for the button of one action.
-    pub fn action_label(&self, index: usize) -> String {
-        let effect = self
-            .actions
-            .get(index)
-            .map_or_else(|| new_action().effect, |action| action.effect);
-        format!(
-            "Action {} of {}, {}",
-            index + 1,
-            self.len(),
-            effect_name(effect)
-        )
+    /// The entries of the menu that chooses the step to edit.
+    pub fn menu_entries(&self) -> Vec<String> {
+        let count = self.len();
+        self.actions
+            .iter()
+            .enumerate()
+            .map(|(index, action)| {
+                let name = effect_name(action.effect);
+                format!("Step {} of {count}: {name}", index + 1)
+            })
+            .collect()
+    }
+
+    /// Whether speed and length mean anything here. A plain colour has neither;
+    /// a value that is set anyway stays visible, so that it can be changed.
+    pub fn is_timed(&self) -> bool {
+        self.actions.iter().any(|action| {
+            action.effect != Effect::Color || action.speed.0 != 0 || action.length.0 != 0
+        })
+    }
+
+    pub fn set_speed(&mut self, speed: EffectSpeed) {
+        for action in &mut self.actions {
+            action.speed = speed;
+        }
+    }
+
+    pub fn set_length(&mut self, length: EffectLength) {
+        for action in &mut self.actions {
+            action.length = length;
+        }
     }
 
     pub fn can_add(&self) -> bool {
@@ -125,15 +139,6 @@ impl ChainDraft {
     }
 }
 
-/// What one zone shows while it is edited.
-#[derive(Clone, Debug, Default)]
-pub struct ZoneDraft {
-    pub chain: ChainDraft,
-    pub gauge: usize,
-    pub reverse: bool,
-    pub gradient: bool,
-}
-
 /// The power button holds exactly two actions: on AC and on battery.
 #[derive(Clone, Copy, Debug)]
 pub struct PowerDraft {
@@ -151,16 +156,46 @@ impl Default for PowerDraft {
 }
 
 impl PowerDraft {
-    /// One line per value that a confirmation has to name.
-    pub fn changes(&self) -> [String; 2] {
-        [("On AC", self.ac), ("On battery", self.battery)].map(|(source, action)| {
-            let Rgb { red, green, blue } = action.colour;
-            format!(
-                "{source}: unknown → {} #{red:02X}{green:02X}{blue:02X}",
-                effect_name(action.effect)
-            )
-        })
+    pub fn chain(&self) -> Option<EffectChain> {
+        EffectChain::new(vec![self.ac, self.battery]).ok()
     }
+}
+
+/// Why the zone's chain cannot be applied, naming the first connected device
+/// that would refuse it. The device does not say which lights a zone holds, so
+/// every connected device is asked.
+pub fn zone_refusal(inventory: &LightingInventory, chain: &ChainDraft) -> Option<String> {
+    let chain = EffectChain::new(chain.actions.clone()).ok()?;
+    let present = inventory.devices.iter().filter(|d| d.is_present());
+    first_refusal(present, |version| {
+        effect_refusal(&chain, version).map(|refusal| advice(refusal, &chain))
+    })
+}
+
+/// The devices whose power button would be written.
+pub fn power_button_devices(inventory: &LightingInventory) -> Vec<&DetectedDevice> {
+    let buttons = power_buttons(inventory);
+    inventory
+        .devices
+        .iter()
+        .filter(|device| buttons.iter().any(|light| light.device == device.id()))
+        .collect()
+}
+
+pub fn power_refusal(devices: &[&DetectedDevice]) -> Option<String> {
+    first_refusal(devices.iter().copied(), |version| {
+        power_button_refusal(version).map(|_| NO_POWER_COLOURS.to_owned())
+    })
+}
+
+fn first_refusal<'a>(
+    mut devices: impl Iterator<Item = &'a DetectedDevice>,
+    advice: impl Fn(Option<u8>) -> Option<String>,
+) -> Option<String> {
+    devices.find_map(|device| {
+        let advice = advice(device.api_version)?;
+        Some(format!("{}: {advice}", device.name))
+    })
 }
 
 /// The connected power-button lights, as the write guard sees them.
@@ -191,78 +226,4 @@ fn addresses(device: &DetectedDevice) -> impl Iterator<Item = LightAddress> {
 }
 
 #[cfg(test)]
-mod tests {
-    use alien_core::DetectedLight;
-
-    use super::*;
-
-    fn device(api_version: Option<u8>) -> DetectedDevice {
-        let light = |id, power_button| DetectedLight {
-            id,
-            name: String::new(),
-            power_button,
-            indicator: false,
-        };
-        DetectedDevice {
-            index: 0,
-            name: String::new(),
-            vendor_id: 0x187c,
-            product_id: 0x0550,
-            api_version,
-            lights: vec![light(0, false), light(1, true)],
-        }
-    }
-
-    #[test]
-    fn chain_stays_between_1_and_9_actions() {
-        let mut chain = ChainDraft::default();
-        chain.remove();
-        assert_eq!(chain.len(), 1);
-        for _ in 0..20 {
-            chain.add();
-        }
-        assert_eq!((chain.len(), chain.selected_index()), (9, 8));
-        chain.remove();
-        assert_eq!((chain.len(), chain.selected_index()), (8, 7));
-    }
-
-    #[test]
-    fn action_buttons_say_their_position_and_effect() {
-        let mut chain = ChainDraft::default();
-        chain.add();
-        chain.edit(|action| action.effect = Effect::Pulse);
-        assert_eq!(chain.action_label(0), "Action 1 of 2, Colour");
-        assert_eq!(chain.action_label(1), "Action 2 of 2, Pulse");
-    }
-
-    #[test]
-    fn power_draft_names_both_exact_values() {
-        let mut power = PowerDraft::default();
-        power.battery.effect = Effect::Pulse;
-        power.battery.colour = Rgb {
-            red: 1,
-            green: 2,
-            blue: 171,
-        };
-
-        assert_eq!(
-            power.changes(),
-            [
-                "On AC: unknown → Colour #FFFFFF",
-                "On battery: unknown → Pulse #0102AB"
-            ]
-        );
-    }
-
-    #[test]
-    fn only_connected_power_button_lights_are_offered() {
-        let inventory = |api_version| LightingInventory {
-            devices: vec![device(api_version)],
-            zones: Vec::new(),
-        };
-
-        let offered = power_buttons(&inventory(Some(4)));
-        assert_eq!(offered.iter().map(|a| a.light).collect::<Vec<_>>(), [1]);
-        assert!(power_buttons(&inventory(None)).is_empty());
-    }
-}
+mod tests;

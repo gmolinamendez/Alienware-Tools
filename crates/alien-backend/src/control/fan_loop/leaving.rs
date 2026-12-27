@@ -62,8 +62,8 @@ impl Engine {
                 *left -= 1;
                 thread::sleep(pause.min(CLOSING_PAUSE));
             } else if asked_to_end(received, pause) {
-                tries_left = Some(CLOSING_TRIES);
-                continue;
+                // Tried again at once: the computer may be about to sleep.
+                tries_left = Some(CLOSING_TRIES - 1);
             }
             restore = retry_disable(&self.control);
         }
@@ -82,7 +82,12 @@ impl Engine {
         let fans = 0..self.plan.fans().len();
         let none: Vec<Percent> = fans.filter_map(|_| Percent::new(0).ok()).collect();
         let reset = normal.then(|| self.control.set_fan_boost(&self.permit, &none));
+        // Another program can switch to manual mode at any moment, so the mode
+        // is read again with the fans at 0.
         matches!(reset, Some(Ok(Readback::Confirmed(_))))
+            && self.control.settled_power_mode().is_some_and(|mode| {
+                mode.raw != PowerMode::MANUAL_RAW && mode.raw != PowerMode::G_MODE_RAW
+            })
     }
 
     fn leave_manual_mode(&self, exit: LoopExit) -> Restore {

@@ -8,8 +8,12 @@ use super::*;
 fn try_effects(api: &str, actions: &[EffectAction]) -> Result<bool, Box<dyn std::error::Error>> {
     let (control, script) = control(status("not found", api));
     let (permit, chosen) = control.enable()?;
+    // What a page is told beforehand is what a write does.
+    let version = api.trim_start_matches("APIv").parse()?;
+    let refusal = effect_refusal(&chain(actions)?, Some(version));
     let result = control.apply(&permit, &chosen, ordinary(&chosen, actions)?);
     assert_eq!(result.is_ok(), script.writes().len() == 1, "{result:?}");
+    assert_eq!(refusal.is_none(), result.is_ok(), "{api} {actions:?}");
     Ok(result.is_ok())
 }
 
@@ -172,7 +176,9 @@ fn the_power_button_takes_plain_colours_on_old_protocols_only() -> TestResult {
         assert!(script.writes().is_empty());
     }
 
-    for api in ["APIv2", "APIv5"] {
+    assert_eq!(power_button_refusal(Some(4)), None);
+    for (api, version) in [("APIv2", 2), ("APIv5", 5)] {
+        assert!(power_button_refusal(Some(version)).is_some());
         let (control, script) = control(status("not found", api));
         let (permit, chosen) = control.enable()?;
         let write = power(&chosen, &[BUTTON], &colours())?;

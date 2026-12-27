@@ -46,7 +46,7 @@ fn control_is_refused_while_the_old_app_runs(cx: &mut TestAppContext) {
 
     assert_eq!(read(cx, Control::phase), Phase::Off);
     let problem = read(cx, |control| control.start_problem().map(str::to_owned));
-    assert!(problem.is_some_and(|problem| problem.contains("old AlienFan app")));
+    assert!(problem.is_some_and(|problem| problem.contains("Alienware Fan Control")));
 
     run_now(&programs, &["other.exe"]);
     ask(Request::EnableControl, cx);
@@ -65,7 +65,7 @@ fn old_app_before_curves_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     ask(Request::EnableControl, cx);
     ask(Request::ApplyPowerMode { index: 1 }, cx);
 
-    run_now(&programs, &["alien-mon.exe"]);
+    run_now(&programs, &["alienrgb-gui.exe"]);
     ask(Request::ApplyCurves(curves(&backend, &[0, 1])?), cx);
 
     assert_ne!(mode(&backend)?, Some(PowerMode::MANUAL_RAW));
@@ -105,5 +105,108 @@ fn old_app_takes_over_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
         let message = messages::contents(control);
         message.is_some_and(|(text, _)| text.ends_with("may be the reason."))
     })?;
+    Ok(())
+}
+
+fn refused(cx: &mut TestAppContext) -> bool {
+    read(cx, |control| {
+        matches!(
+            control.last_write(),
+            Some(LastWrite {
+                outcome: WriteOutcome::NotStarted(_),
+                ..
+            })
+        )
+    })
+}
+
+#[gpui_kit::test]
+fn no_power_mode_is_written_beside_the_old_app(cx: &mut TestAppContext) {
+    passes(power_mode_beside_case(cx));
+}
+
+fn power_mode_beside_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let programs = Arc::default();
+    let backend = start_beside(&programs, cx);
+    run_now(&programs, &["other.exe"]);
+    ask(Request::EnableControl, cx);
+    let before = mode(&backend)?;
+
+    run_now(&programs, &["alienrgb-gui.exe"]);
+    for index in [1, 0] {
+        ask(Request::ApplyPowerMode { index }, cx);
+
+        assert!(refused(cx), "{index}");
+        assert_eq!(mode(&backend)?, before, "{index}");
+    }
+    Ok(())
+}
+
+/// Control on and curves followed, then the old app starts.
+fn old_app_beside_curves(
+    programs: &Arc<Mutex<Vec<String>>>,
+    cx: &mut TestAppContext,
+) -> Result<Mock, BoxError> {
+    let backend = start_beside(programs, cx);
+    run_now(programs, &["other.exe"]);
+    ask(Request::EnableControl, cx);
+    ask(Request::ApplyPowerMode { index: 1 }, cx);
+    ask(Request::ApplyCurves(curves(&backend, &[0, 1])?), cx);
+    until(cx, |control| {
+        control.last_write().is_some_and(curves_confirmed)
+    })?;
+    run_now(programs, &["alienfan-gui.exe"]);
+    Ok(backend)
+}
+
+#[gpui_kit::test]
+fn nothing_new_is_written_while_curves_run_beside_the_old_app(cx: &mut TestAppContext) {
+    passes(new_writes_beside_curves_case(cx));
+}
+
+fn new_writes_beside_curves_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let programs = Arc::default();
+    let backend = old_app_beside_curves(&programs, cx)?;
+
+    ask(Request::ApplyCurves(curves(&backend, &[0, 1])?), cx);
+    assert!(refused(cx));
+    ask(Request::ApplyPowerMode { index: 0 }, cx);
+
+    assert!(refused(cx));
+    assert!(read(cx, Control::curves_running));
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_normal_mode_leaves_the_curves_beside_the_old_app(cx: &mut TestAppContext) {
+    passes(way_back_from_curves_case(cx));
+}
+
+fn way_back_from_curves_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let programs = Arc::default();
+    let backend = old_app_beside_curves(&programs, cx)?;
+
+    ask(Request::ApplyPowerMode { index: 1 }, cx);
+    until(cx, |control| !control.curves_running())?;
+
+    assert!(!refused(cx));
+    assert_eq!(read(cx, Control::phase), Phase::On);
+    assert_ne!(mode(&backend)?, Some(PowerMode::MANUAL_RAW));
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn turning_control_off_is_never_refused(cx: &mut TestAppContext) {
+    passes(disable_beside_case(cx));
+}
+
+fn disable_beside_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let programs = Arc::default();
+    let backend = old_app_beside_curves(&programs, cx)?;
+
+    ask(Request::DisableControl, cx);
+    until(cx, |control| control.phase() == Phase::Off)?;
+
+    assert_ne!(mode(&backend)?, Some(PowerMode::MANUAL_RAW));
     Ok(())
 }

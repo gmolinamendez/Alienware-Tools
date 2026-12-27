@@ -41,6 +41,7 @@ pub(crate) enum Decision {
 
 #[derive(Debug, Default)]
 pub(crate) struct LoopState {
+    plans_taken: u32,
     /// The longest time allowed without a good reading.
     max_reading_gap: Duration,
     since_good_reading: Duration,
@@ -59,8 +60,18 @@ pub(crate) struct LoopState {
 }
 
 impl LoopState {
+    /// Counts the curves taken over while running.
+    pub(crate) fn plan_taken(&mut self) {
+        self.plans_taken = self.plans_taken.saturating_add(1);
+    }
+
+    pub(crate) fn plans_taken(&self) -> u32 {
+        self.plans_taken
+    }
+
     pub(crate) fn new(max_reading_gap: Duration) -> Self {
         Self {
+            plans_taken: 0,
             max_reading_gap,
             ..Self::default()
         }

@@ -35,8 +35,10 @@ pub(in crate::service) struct Driver {
     events: Option<Receiver<LoopEvent>>,
     /// The result of an end that took longer than the UI thread waited.
     late: Option<Receiver<Report>>,
-    /// The first step of the loop has yet to say how the curves' write went.
-    curves_pending: bool,
+    /// Which curves' first step has yet to say how their write went.
+    curves_pending: Option<u32>,
+    /// The loop has yet to leave for a power mode.
+    mode_pending: bool,
     pump: Option<Task<()>>,
 }
 
@@ -139,6 +141,8 @@ impl Service {
             let _ = service.update(cx, |service, cx| {
                 service.driver.running = false;
                 service.control.in_flight = false;
+                // First, so that it cannot overwrite what came after it.
+                service.take_late(cx);
                 // Overtaken by a sleep, whose own report stands.
                 if asked == service.driver.sleeps.load(Ordering::SeqCst) {
                     service.take_in(report, cx);
@@ -156,6 +160,7 @@ impl Service {
 
     fn take_in(&mut self, report: Report, cx: &mut Context<Self>) {
         let control = &mut self.control;
+        control.expect_mode(&report);
         control.enabled = report.enabled;
         control.curves_running = report.curves_running;
         if report.start_problem.is_some() {
@@ -170,20 +175,27 @@ impl Service {
         }
         control.old_app_running |= report.old_app_running;
         // A new loop, or new curves for the running one.
-        let pending = report.curves_running && report.write.is_none();
-        self.driver.curves_pending |= pending;
+        if report.plan.is_some() {
+            self.driver.curves_pending = report.plan;
+        }
+        if report.leaving {
+            self.driver.mode_pending = true;
+            control.last_write = None;
+        }
         if let Some(write) = report.write {
+            self.driver.mode_pending = false;
             control.last_write = Some(write);
         }
         if let Some(events) = report.events {
             self.driver.events = Some(events);
-            self.driver.curves_pending = true;
             self.watch_loop(cx);
         }
         if !report.curves_running {
             self.driver.events = None;
-            self.driver.curves_pending = false;
+            self.driver.curves_pending = None;
+            self.driver.mode_pending = false;
         }
+        self.give_up_on_the_mode();
         self.control.settle();
     }
 
@@ -211,27 +223,32 @@ impl Service {
         for event in events {
             self.take_event(event, cx);
         }
-        let late = self
-            .driver
-            .late
-            .as_ref()
-            .and_then(|late| late.try_recv().ok());
-        if let Some(report) = late {
-            self.driver.late = None;
-            self.take_in(report, cx);
-            cx.notify();
-        }
+        self.take_late(cx);
         if changed {
             cx.notify();
         }
         self.driver.events.is_some() || self.driver.late.is_some()
     }
 
+    fn take_late(&mut self, cx: &mut Context<Self>) {
+        let late = self.driver.late.as_ref();
+        if let Some(report) = late.and_then(|late| late.try_recv().ok()) {
+            self.driver.late = None;
+            self.take_in(report, cx);
+            cx.notify();
+        }
+    }
+
     fn take_event(&mut self, event: LoopEvent, cx: &mut Context<Self>) {
         match event {
-            LoopEvent::Tick { reading, wrote } => {
-                if self.driver.curves_pending && reading.is_some() {
-                    self.driver.curves_pending = false;
+            LoopEvent::Tick {
+                reading,
+                wrote,
+                plan,
+            } => {
+                let asked = self.driver.curves_pending;
+                if asked.is_some_and(|asked| plan >= asked) && reading.is_some() {
+                    self.driver.curves_pending = None;
                     let outcome = match wrote {
                         Some(false) => WriteOutcome::Unconfirmed,
                         _ => WriteOutcome::Confirmed,
@@ -246,6 +263,7 @@ impl Service {
                 } else {
                     self.control.stuck = Some(None);
                 }
+                self.give_up_on_the_mode();
                 self.control.settle();
             }
             LoopEvent::Ended(report) => self.loop_ended(report, cx),
@@ -256,16 +274,26 @@ impl Service {
         self.control.curves_running = false;
         self.control.old_app_running = false;
         self.driver.events = None;
-        self.driver.curves_pending = false;
+        self.driver.curves_pending = None;
         if let Restore::Disabled(result) | Restore::DisabledAfterPanic(result) = report.restore {
             self.control.enabled = false;
             self.control.disabled(result);
-            if !matches!(report.exit, LoopExit::Requested(_)) {
+            if !matches!(report.exit, LoopExit::Requested(_) | LoopExit::PowerMode(_)) {
                 self.control.curves_stopped = Some(report.exit);
             }
-            self.push(Operation::Reap, cx);
         }
+        self.push(Operation::Reap, cx);
         self.control.settle();
+    }
+
+    /// A change of power mode that left the machine stuck is not confirmed.
+    fn give_up_on_the_mode(&mut self) {
+        if self.control.stuck.is_some() && std::mem::take(&mut self.driver.mode_pending) {
+            self.control.last_write = Some(LastWrite {
+                setting: Setting::PowerMode,
+                outcome: WriteOutcome::Unconfirmed,
+            });
+        }
     }
 
     /// Ends control now, for sleep and quit. This is the one place where the
@@ -288,7 +316,10 @@ impl Service {
             .restore_previous_power_mode;
         let (done, received) = mpsc::channel();
         thread::spawn(move || {
-            let report = locked(&session).run(Operation::EndForSleep, asked, restore);
+            // Sent before the lock is freed, so that whatever runs next finds
+            // it here.
+            let mut session = locked(&session);
+            let report = session.run(Operation::EndForSleep, asked, restore);
             // Fails only if the app is gone.
             let _ = done.send(report);
         });
@@ -353,5 +384,64 @@ impl super::Control {
             None if self.enabled => super::Phase::On,
             None => super::Phase::Off,
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::TestAppContext;
+
+    use super::*;
+    use crate::service::state;
+
+    /// The loop may still report a step of the curves it had before.
+    #[gpui_kit::test]
+    fn a_step_of_the_old_curves_does_not_confirm_the_new(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            crate::backend::init(cx);
+            crate::service::init(None, cx);
+        });
+        let reading = alien_backend::MockBackend::default();
+        let reading = alien_backend::ReadBackend::thermal_snapshot(&reading).ok();
+        let tick = |plan| LoopEvent::Tick {
+            reading: reading.clone(),
+            wrote: Some(true),
+            plan,
+        };
+
+        let (old, new) = cx.update(|cx| {
+            state(cx).update(cx, |service, cx| {
+                service.driver.curves_pending = Some(1);
+                service.take_event(tick(0), cx);
+                let old = service.control.last_write.is_some();
+                service.take_event(tick(1), cx);
+                (old, service.control.last_write.is_some())
+            })
+        });
+
+        assert_eq!((old, new), (false, true));
+    }
+
+    /// Before the loop is reaped, nothing may be asked of the ended session.
+    #[gpui_kit::test]
+    fn a_loop_that_ends_turns_control_off_at_once(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            crate::backend::init(cx);
+            crate::service::init(None, cx);
+        });
+        let ended = LoopEvent::Ended(LoopReport {
+            exit: LoopExit::ModeChanged,
+            restore: Restore::Disabled(Ok(Default::default())),
+        });
+
+        let enabled = cx.update(|cx| {
+            state(cx).update(cx, |service, cx| {
+                service.control.enabled = true;
+                service.take_event(ended, cx);
+                service.control.enabled
+            })
+        });
+
+        assert!(!enabled);
     }
 }

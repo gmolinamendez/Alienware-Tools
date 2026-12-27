@@ -170,9 +170,9 @@ fn mode_replaces_curves_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     assert!(read(cx, Control::curves_running));
 
     ask(Request::ApplyPowerMode { index: 2 }, cx);
+    until(cx, |control| !control.curves_running())?;
 
     assert_eq!(read(cx, Control::phase), Phase::On);
-    assert!(!read(cx, Control::curves_running));
     assert_eq!(read(cx, Control::return_mode), mode(&backend)?);
     assert_ne!(mode(&backend)?, Some(PowerMode::MANUAL_RAW));
     Ok(())

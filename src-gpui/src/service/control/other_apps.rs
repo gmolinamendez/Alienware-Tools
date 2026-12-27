@@ -1,11 +1,11 @@
 //! The old apps set fans too, so control does not start while one runs.
 
-/// Compared by file name, without case. The vendor's command line tool, which
-/// this app runs itself, is not one of them.
-const OLD_FAN_APPS: [&str; 2] = ["alienfan-gui.exe", "alien-mon.exe"];
+/// Compared by file name, without case. `alien-mon` only reads, and the
+/// vendor's command line tools, which this app runs itself, are not listed.
+const OLD_FAN_APPS: [&str; 2] = ["alienfan-gui.exe", "alienrgb-gui.exe"];
 
-const CLOSE_FIRST: &str =
-    "Close the old AlienFan app first. Two programs would fight over the fans.";
+const CLOSE_FIRST: &str = "Close Alienware Fan Control and AlienRGB Control first. Two programs \
+                           would fight over the fans.";
 const NOT_CHECKED: &str = "The running programs could not be checked, so nothing was started.";
 
 pub(super) fn old_fan_app_runs(running: &[String]) -> bool {
@@ -34,7 +34,7 @@ mod tests {
 
     #[test]
     fn an_old_fan_app_is_refused_whatever_its_case() {
-        for name in ["alienfan-gui.exe", "AlienFan-GUI.EXE", "alien-mon.exe"] {
+        for name in ["alienfan-gui.exe", "AlienFan-GUI.EXE", "alienrgb-gui.exe"] {
             assert_eq!(
                 refusal(&running(&["a.exe", name])),
                 Some(CLOSE_FIRST),
@@ -45,7 +45,7 @@ mod tests {
 
     #[test]
     fn other_programs_are_not_refused() {
-        let others = ["alienfan-cli.exe", "alienrgb-gui.exe", "my-alien-mon.exe"];
+        let others = ["alienfan-cli.exe", "alien-mon.exe", "my-alienrgb-gui.exe"];
 
         assert_eq!(refusal(&running(&others)), None);
     }

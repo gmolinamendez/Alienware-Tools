@@ -1,5 +1,6 @@
 //! Fans page: modes, fans, sensors and the draft fan curves. Read-only.
 
+mod all_fans;
 mod draft;
 mod geometry;
 mod paint;

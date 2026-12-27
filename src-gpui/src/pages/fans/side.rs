@@ -11,6 +11,7 @@ use super::{Data, Page, series_color};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
 use crate::components::locked::locked_control;
+use crate::components::power_mode::{PowerModeOption, Ratings};
 use crate::theme::size::*;
 
 impl Page {
@@ -24,15 +25,25 @@ impl Page {
         let current = snapshot
             .power_mode
             .as_ref()
-            .map_or_else(|| "--".to_string(), |mode| mode.name.clone());
+            .map(|mode| PowerModeOption::from_raw(mode.raw));
+        // A named level keeps the reported one visible beside it.
+        let level = current
+            .as_ref()
+            .filter(|mode| matches!(mode.ratings, Ratings::Estimated(_)))
+            .map(|mode| mode.original_level.clone());
+        let current = current.map_or_else(|| "--".into(), |mode| mode.plain_name);
+        let muted = cx.theme().muted_foreground;
         let g_mode = match snapshot.g_mode {
             Some(true) => "On",
             Some(false) => "Off",
             None => "--",
         };
         let states = (0..data.capabilities.power_state_count).map(|index| {
+            // The backend only counts the states, so their IDs are not read.
             let label = if index == 0 {
-                "Power state 0 (usually manual)".to_string()
+                PowerModeOption::from_raw(PowerMode::MANUAL_RAW)
+                    .plain_name
+                    .to_string()
             } else {
                 format!("Power state {index}")
             };
@@ -49,6 +60,7 @@ impl Page {
             .items_center()
             .gap(SPACE_2)
             .child(format!("Mode: {current}"))
+            .children(level.map(|level| div().text_size(TYPE_LABEL).text_color(muted).child(level)))
             .when(data.capabilities.g_mode, |bar| {
                 bar.child(format!("G-Mode: {g_mode}"))
             })

@@ -9,6 +9,7 @@ use alien_core::{CurveData, FanCurve, PowerMode, SavedCurve};
 use super::config::passes;
 // Named so that they win over the ones `super::*` may bring.
 use super::*;
+use crate::service::timing::{QUIT_WAIT, SLEEP_WAIT};
 use crate::service::{Control, CurveRefusal, LastWrite, Phase, Setting, WriteOutcome};
 
 const DEADLINE: Duration = Duration::from_secs(20);
@@ -195,10 +196,39 @@ fn sleep_ends_control_before_the_handler_returns(cx: &mut TestAppContext) {
 fn sleep_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     let backend = running(cx)?;
 
-    cx.update(|cx| state(cx).update(cx, |service, cx| service.end_now(cx)));
+    cx.update(|cx| state(cx).update(cx, |service, cx| service.end_now(SLEEP_WAIT, cx)));
 
     assert_ne!(mode(&backend)?, Some(PowerMode::MANUAL_RAW));
     assert_eq!(read(cx, Control::phase), Phase::Off);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn quitting_waits_for_the_fans_longer_than_sleep_does(cx: &mut TestAppContext) {
+    passes(slow_end_case(cx));
+}
+
+fn slow_end_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = running(cx)?;
+    let slow = SLEEP_WAIT + Duration::from_millis(500);
+
+    cx.update(|cx| {
+        state(cx).update(cx, |service, cx| {
+            service.keep_session_busy(slow);
+            service.end_now(SLEEP_WAIT, cx);
+        });
+    });
+    assert_eq!(mode(&backend)?, Some(PowerMode::MANUAL_RAW));
+    until(cx, |control| control.phase() == Phase::Off)?;
+
+    let backend = running(cx)?;
+    cx.update(|cx| {
+        state(cx).update(cx, |service, cx| {
+            service.keep_session_busy(slow);
+            service.end_now(QUIT_WAIT, cx);
+        });
+    });
+    assert_ne!(mode(&backend)?, Some(PowerMode::MANUAL_RAW));
     Ok(())
 }
 
@@ -209,7 +239,7 @@ fn nothing_asked_before_a_sleep_starts_after_it(cx: &mut TestAppContext) {
 
     cx.update(|cx| {
         send(Request::EnableControl, cx);
-        state(cx).update(cx, |service, cx| service.end_now(cx));
+        state(cx).update(cx, |service, cx| service.end_now(SLEEP_WAIT, cx));
     });
     cx.run_until_parked();
 
@@ -248,7 +278,7 @@ fn curves_before_sleep_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
 
     cx.update(|cx| {
         send(Request::ApplyCurves(wanted), cx);
-        state(cx).update(cx, |service, cx| service.end_now(cx));
+        state(cx).update(cx, |service, cx| service.end_now(SLEEP_WAIT, cx));
     });
     cx.run_until_parked();
 

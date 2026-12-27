@@ -24,7 +24,7 @@ pub use profile::{
     MAX_APPLICATIONS, MAX_PATH_CHARACTERS, PowerModes, Profile, ProfileError, ProfileLights,
     Profiles, SavedCurve, TriggerError, Triggers,
 };
-pub use sensors::featured_sensors;
+pub use sensors::{FeaturedSensor, SensorKind, featured_sensors};
 pub use settings::{
     AppSettings, ApplicationSettings, BatterySettings, CoolingSettings, LightingSettings,
     MonitoringSettings, PollingInterval, RefreshRate, SettingError, ShortcutSettings,

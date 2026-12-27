@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use alien_backend::{BackendError, ReadBackend};
-use alien_core::{Capabilities, CurvePoint, TemperatureReading, ThermalSnapshot};
+use alien_core::{Capabilities, CurvePoint, ThermalSnapshot};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Bounds, Context, FocusHandle, Hsla, Pixels, ScrollHandle, Task, Window};
 
@@ -112,7 +112,7 @@ impl Page {
         for (maximum, sensor) in self.maxima.iter_mut().zip(&snapshot.temperatures) {
             *maximum = (*maximum)
                 .into_iter()
-                .chain(reading(sensor))
+                .chain(sensor.degrees())
                 .reduce(f32::max);
         }
     }
@@ -156,7 +156,7 @@ impl Page {
 
     fn temperature(&self, sensor: usize) -> Option<u8> {
         let sensor = self.data.as_ref()?.snapshot.temperatures.get(sensor)?;
-        Some(reading(sensor)?.round().clamp(0., 100.) as u8)
+        Some(sensor.degrees()?.round().clamp(0., 100.) as u8)
     }
 
     fn after_edit(
@@ -192,11 +192,6 @@ impl Page {
         };
         confirm(confirmation, discard, window, cx);
     }
-}
-
-fn reading(sensor: &TemperatureReading) -> Option<f32> {
-    let degrees = sensor.temperature?.get();
-    (degrees > 0.).then_some(degrees)
 }
 
 fn series_color(sensor: usize, cx: &App) -> Hsla {

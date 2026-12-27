@@ -54,6 +54,8 @@ pub fn init_with(reader: Arc<dyn ReadBackend>, cx: &mut App) {
     });
 }
 
+/// For the mock and tests: the old apps are not looked for. The real computer
+/// must go through [`init_hardware`].
 pub fn init_with_writer<B: ThermalWriter + 'static>(backend: Arc<B>, cx: &mut App) {
     cx.set_global(Backend {
         reader: backend.clone(),
@@ -96,4 +98,28 @@ pub fn backend(cx: &App) -> Arc<dyn ReadBackend> {
 /// For the service alone: every write goes through its control session.
 pub(crate) fn writer(cx: &App) -> Option<Arc<dyn ThermalWriter>> {
     cx.global::<Backend>().writer.clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Otherwise the old apps are not noticed on real hardware. No tool runs:
+    /// nothing reads until the service is started.
+    #[gpui_kit::test]
+    fn real_hardware_looks_at_this_computer(cx: &mut gpui_kit::TestAppContext) {
+        let tools = Tools {
+            fan: "C:\\none\\alienfan-cli.exe".into(),
+            lights: "C:\\none\\alienrgb-cli.exe".into(),
+        };
+        let this = std::env::current_exe().ok();
+        let this = this.as_deref().and_then(std::path::Path::file_name);
+
+        let listed = cx.update(|cx| {
+            init_hardware(tools, cx);
+            processes(cx)()
+        });
+
+        assert!(listed.iter().any(|name| Some(name.as_ref()) == this));
+    }
 }

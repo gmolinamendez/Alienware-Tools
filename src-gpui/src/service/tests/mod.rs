@@ -2,6 +2,7 @@
 
 mod config;
 mod control;
+mod old_apps;
 mod problems;
 
 use std::path::PathBuf;

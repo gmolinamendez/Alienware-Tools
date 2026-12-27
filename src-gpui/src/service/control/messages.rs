@@ -34,7 +34,8 @@ pub(in crate::service) fn contents(control: &Control) -> Option<(String, Option<
     problem.or_else(|| {
         let stopped = control.curves_stopped()?;
         let mut text = stopped_text(stopped).to_owned();
-        if stopped == LoopExit::ModeChanged && control.old_app_running {
+        let by_another = matches!(stopped, LoopExit::ModeChanged | LoopExit::WriteFailed);
+        if by_another && control.old_app_running {
             text.push_str(OLD_APP_MAY_BE_WHY);
         }
         Some((text, Some(Action::Dismiss)))
@@ -115,19 +116,26 @@ mod tests {
     }
 
     #[test]
-    fn a_changed_mode_names_the_old_app_only_if_it_runs() {
-        let shown = |old_app_running| {
+    fn only_what_another_program_can_cause_names_a_running_old_app() {
+        let shown = |exit, old_app_running| {
             let control = Control {
-                curves_stopped: Some(LoopExit::ModeChanged),
+                curves_stopped: Some(exit),
                 old_app_running,
                 ..Control::default()
             };
             contents(&control).map(|shown| shown.0)
         };
-        let without = stopped_text(LoopExit::ModeChanged);
-
-        assert_eq!(shown(false).as_deref(), Some(without));
-        assert_eq!(shown(true), Some(format!("{without}{OLD_APP_MAY_BE_WHY}")));
+        for exit in [LoopExit::ModeChanged, LoopExit::WriteFailed] {
+            let without = stopped_text(exit);
+            assert_eq!(shown(exit, false).as_deref(), Some(without));
+            let with = format!("{without}{OLD_APP_MAY_BE_WHY}");
+            assert_eq!(shown(exit, true), Some(with));
+        }
+        let unrelated = stopped_text(LoopExit::ReadFailed);
+        assert_eq!(
+            shown(LoopExit::ReadFailed, true).as_deref(),
+            Some(unrelated)
+        );
     }
 
     #[test]

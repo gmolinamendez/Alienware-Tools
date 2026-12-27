@@ -6,7 +6,7 @@ const OLD_FAN_APPS: [&str; 2] = ["alienfan-gui.exe", "alien-mon.exe"];
 
 const CLOSE_FIRST: &str =
     "Close the old AlienFan app first. Two programs would fight over the fans.";
-const NOT_CHECKED: &str = "The running programs could not be checked, so control stays off.";
+const NOT_CHECKED: &str = "The running programs could not be checked, so nothing was started.";
 
 pub(super) fn old_fan_app_runs(running: &[String]) -> bool {
     running.iter().any(|name| {

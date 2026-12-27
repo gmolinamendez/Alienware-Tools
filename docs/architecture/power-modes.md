@@ -14,7 +14,8 @@ C++ source disagree, the source wins (see `AGENTS.md`).
 | **Kernel** | Linux `drivers/platform/x86/dell/alienware-wmi-wmax.c` (`AWCC_PROFILE_*` constants, `awcc_profile_to_pprof`, `awcc_dmi_table`). It talks to the same AWCC WMI interface as this tool, and the Linux driver authors name the profiles. | High for names and IDs |
 | **Upstream doc** | `Doc/alienfan-gui.md` and `Doc/alienfan-cli.md` in this repository. | High for what the tool does, not a measurement |
 | **Upstream code** | `alienfan-tools/alienfan-SDK_v2/alienfan-SDK.cpp`, `alienfan-tools/alienfan-mon/MonHelper.cpp`, `alienfan-tools/alienfan-shared/ConfigFan.cpp`. | High |
-| **Backend** | `crates/alien-backend/src/control/g_mode.rs`, `crates/alien-core` (`PowerMode`). | High for what this app does |
+| **Backend** | `crates/alien-backend/src/control/g_mode.rs`, `crates/alien-backend/src/control/restore.rs`, `crates/alien-core` (`PowerMode`). | High for what this app does |
+| **Owner report** | Modes listed by `alienfan-gui` on the owner's PC: `Manual`, `Level 160` to `Level 164`, and `G-Mode`, with `Level 161` active when reported. | High for which mode IDs exist on this PC; does not prove friendly names |
 | **Dell AWCC summary** | General descriptions of Alienware Command Center thermal modes. Found through a web summary, not checked against a primary Dell page. | Low. Used only as a hint for ratings |
 
 Every rating below is tagged:
@@ -46,8 +47,12 @@ come from the kernel driver.
 | `0xAB` | G-Mode | Special. Not listed in every model's ID list; the kernel handles it through a per-model flag |
 | `0x96`-`0x99` | Legacy Quiet, Balanced, Balanced Performance, Performance | Older models only |
 
-Which of these exist on the owner's Alienware m16 R1 is **unknown until the probe in test T1 runs**.
-The kernel marks the m16 R1 as a model with G-Mode support (`g_series_quirks`, `gmode = true`).
+On this PC, the mode list is **reported by the owner** (from `alienfan-gui`, which lists
+`acpi->powers` followed by `G-Mode` at `alienfan-curve/FanCurve.cpp:351-358`): `Manual` (`0x00`),
+`Level 160` (`0xA0`), `Level 161` (`0xA1`, active when reported), `Level 162` (`0xA2`),
+`Level 163` (`0xA3`), `Level 164` (`0xA4`), and `G-Mode` (`0xAB`). While those raw IDs match the
+table above, **the friendly names from the Linux kernel driver (`Balanced`, `Balanced Performance`,
+`Cool`, `Quiet`, `Performance`) are not proven on this PC**.
 
 > The sample output in `backend-contract.md` section 7.1 (`Power mode: Level 160 (a0)`, 4 power
 > states) is **reconstructed from format strings**, not captured. Do not treat it as the owner's list.
@@ -55,7 +60,8 @@ The kernel marks the m16 R1 as a model with G-Mode support (`g_series_quirks`, `
 ## 3. Ratings
 
 Scale: 1 to 5. Noise: 5 is loudest. Performance: 5 is fastest. Heat: 5 is hottest.
-All ratings are relative to the other modes on the same PC.
+The app uses this same scale (5 = loudest, fastest, hottest). All ratings are relative to the other
+modes on the same PC.
 
 | Mode | Noise | Performance | Heat | Basis |
 |---|---|---|---|---|
@@ -68,8 +74,9 @@ All ratings are relative to the other modes on the same PC.
 | G-Mode (`0xAB`) | 5 (documented) | 5 (documented) | 4 (estimated) | `Doc/alienfan-gui.md:10`: "accelerate performance ... but set fans to maximal RPMs". Heat is lower than the performance gain suggests because the fans run at maximum |
 | Manual (`0x00`) | depends on curve | depends on BIOS limits | depends on curve | Fans follow the user curve. Performance limits come from the BIOS |
 
-Only G-Mode has any documented rating. The rest is an ordering guess from names. Do not show these
-numbers in the app as facts. Test T2 replaces them with measured values.
+Only G-Mode has any documented rating. The rest is an ordering guess from names; show them in the
+app only when marked "Estimated", never as measured facts. Test T2 replaces them with measured
+values.
 
 ## 4. The "Max" plan
 
@@ -119,28 +126,32 @@ codes prove nothing (`AGENTS.md`). Test T4 checks it with a RPM readback.
    and report it.
 3. **Do not build option C** and do not set `ForceControl` from the app until T4 shows the BIOS
    obeys fan writes outside Manual. If T4 passes, record the result here first and decide again.
-4. Label power-mode ratings in the UI as "typical", and replace them with measured values only after
-   T2.
+4. Label unmeasured power-mode ratings in the UI as "Estimated" (the exact word the app shows), and
+   replace them with measured values only after T2.
 
 ## 5. Test plan for the owner's PC (not run)
 
 Do not run any of this without the owner's approval for each test. `AGENTS.md` forbids running the
 vendor tools or `CliBackend` on real hardware without it, and some commands that look read-only
-write. Leave other fan or light tools running; do not stop them.
+write. Before starting, **the owner closes `alienfan-gui.exe`** (and any other fan-control program)
+first, because two programs would fight over the fans and power modes (`Doc/alienfan-cli.md:40`).
+We never close or stop `alienfan-gui.exe` ourselves (`AGENTS.md`).
 
-Setup: AC power, laptop on a hard flat surface, room quiet, a phone sound meter 30 cm from the
-keyboard, a temperature and clock logger already trusted by the owner. Record the starting mode with
-`alienfan-cli getpower gmode` so it can be restored.
+Setup: AC power, laptop on a hard flat surface, room quiet, `alienfan-gui.exe` closed by the owner,
+a phone sound meter 30 cm from the keyboard, and a temperature and clock logger already trusted by
+the owner. Record the starting mode in T1 with `alienfan-cli getpower gmode` (expected normal mode,
+such as the owner-reported `Level 161 (a1)`) and its verified index so it can be restored.
 
-Abort at once, and restore the starting mode, if any CPU or GPU temperature stays above 95 °C for
-10 seconds, a fan reads 0 RPM under load, or a command prints an error.
+Abort at once, and restore the starting mode (or set every fan to `100` if a normal mode cannot be
+confirmed), if any CPU or GPU temperature stays above 95 °C for 10 seconds, a fan reads 0 RPM under
+load, or a command prints an error.
 
 | Test | Steps | Writes? | Output |
 |---|---|---|---|
-| T1. Probe | Run `alienfan-cli` with no action to print the detected power states and features. Run `getpower`, `gmode`, `rpm`, `maxrpm`, `temp` | Read-only in intent. Owner confirms first | The real mode ID list and which friendly names apply. Confirms G-Mode support |
-| T2. Mode sweep | For each mode from T1: apply with `setpower=<index>`; idle 3 min; then a fixed 5 min CPU plus GPU load; log RPM, temps, clocks, package power, and noise in dB | Yes (power mode) | Replaces every "estimated" rating with "measured". Finish by restoring the starting mode |
-| T3. G-Mode | `setgmode=1`; read `getpower`, `gmode`, `rpm`, `maxrpm`; run the T2 load for 5 min; `setgmode=0`; read back `getpower` | Yes (G-Mode) | Whether G-Mode RPM equals `maxrpm`. Whether turning it off returns to the starting mode |
-| T4. Extra fan outside Manual | Only after T3. In Balanced mode, run `setfans=100,100` for at most 60 s with no load. Compare `rpm` before and after. Then `setfans=0,0` and read back | Yes (fan boost) | Yes or no: does the BIOS obey fan writes outside Manual. Skip `ForceControl` entirely; this test calls the CLI directly |
+| T1. Probe | Owner approves first. Run `alienfan-cli` with no action to print detected counts and feature flags, `alienfan-cli getpower gmode rpm maxrpm temp` for the baseline snapshot, and a read-only `ROOT\WMI:AWCCWmiMethodFunction.Thermal_Information` (`sub = 3`, matching `Probe()` at `alienfan-SDK_v2/alienfan-SDK.cpp:178-195` and `alienfan-SDK_v2/alienfan-controls.h:25`) query to record the exact `powers[]` index-to-raw-ID table without writing | Read-only in intent (creates `HKCU\SOFTWARE\Alienfan` if absent). Owner approves first | Confirms the exact mode IDs and their `powers[]` indexes on this PC (owner-reported: `0xA0` Level 160, `0xA1` Level 161, `0xA2` Level 162, `0xA3` Level 163, `0xA4` Level 164, plus `0x00` Manual and `G-Mode`) and records the starting normal mode |
+| T2. Mode sweep | Test **only** the exact normal BIOS mode IDs confirmed in T1 (on this PC: `0xA0` / `Level 160`, `0xA1` / `Level 161`, `0xA2` / `Level 162`, `0xA3` / `Level 163`, `0xA4` / `Level 164`). **`Manual` (`0x00`) is excluded** (`G-Mode` is tested in T3). **Never step through indexes** (`0, 1, 2, ...`). **The owner approves each test** before it runs. For each approved mode ID: apply its verified T1 index with `setpower=<verified_index>` and immediately confirm the expected raw hex ID with `getpower`; idle 3 min; run a fixed 5 min CPU plus GPU load; log RPM, temps, clocks, package power, and noise in dB | Yes (power mode) | Replaces every "Estimated" rating for `0xA0`–`0xA4` with "measured" and checks whether behaviour matches the Linux kernel names. Finish by restoring and reading back the starting normal mode |
+| T3. G-Mode | Owner approves first. Leaving G-Mode via `setgmode=0` applies `acpi.powers[fan_conf.prof.powerStage]` (`HKCU\SOFTWARE\Alienfan` `LastPowerStage` byte 0; `alienfan-cli.cpp:280-282`), which defaults to index `0` and **can land in `Manual` mode** (or read out of bounds if byte 0 `>= powers.size()`). **If there is no known normal starting mode** (with a verified index from T1 and `LastPowerStage` byte 0 `< powers.size()`), **do not turn G-Mode off by command; use the keyboard G-Mode key**. Otherwise: `setgmode=1`; read `getpower gmode rpm maxrpm`; run the T2 load for 5 min; run `setgmode=0`, **immediately apply the known starting normal mode (`setpower=<starting_index>`) right after `setgmode=0`, and read `getpower` and `gmode` back** (if it is `Manual (0)` or unreadable, run `setfans=100,100` and stop) | Yes (G-Mode and power mode) | Whether G-Mode RPM equals `maxrpm`, and confirmed return to the known normal mode without remaining in `Manual` |
+| T4. Extra fan outside Manual | Only after T3; owner approves first. Confirm a normal mode with `getpower` (for example `Level 160 (a0)`, not `Manual`), run `setfans=100,100` for at most 60 s with no load, and compare `rpm` before and after. **Before `setfans=0,0`, read `getpower` back and confirm that the power mode is not `Manual (0)`. If it is `Manual` or cannot be read, set the fans to `100` (`setfans=100,100`) and stop.** Only if `getpower` confirms a non-Manual mode, run `setfans=0,0` and read `getpower` and `getfans` back (if `Manual` or unreadable afterwards, set `setfans=100,100` and stop, matching `crates/alien-backend/src/control/restore.rs:101-111`) | Yes (fan boost) | Yes or no: does the BIOS obey fan writes outside Manual. Skip `ForceControl` entirely; this test calls the CLI directly |
 
 Pass criteria: every test ends with the starting mode restored and read back; T2 and T3 numbers
 logged; T4 result recorded as "obeyed", "ignored" or "unclear", never guessed.

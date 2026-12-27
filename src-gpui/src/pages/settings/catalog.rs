@@ -95,7 +95,7 @@ const APPLICATION: &[Row] = &[
 const MONITORING: &[Row] = &[
     switch(
         "Enable fan control and monitoring",
-        "Needs administrator rights. It never turns control on by itself.",
+        "It never turns control on by itself.",
         Need::Administrator,
         Toggle::Monitoring,
     ),
@@ -232,7 +232,7 @@ const SHORTCUTS: &[Row] = &[
 
 const SYSTEM: &[Row] = &[switch(
     "Disable AWCC service while running",
-    "Needs administrator rights.",
+    "",
     Need::Administrator,
     Toggle::DisableAwcc,
 )];

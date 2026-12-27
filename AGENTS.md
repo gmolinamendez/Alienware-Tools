@@ -42,6 +42,7 @@ settings on a real computer.
 | `src-gpui` | The app (`alien-gpui`): window, theme, `components/`, one file or folder per page in `pages/` |
 | `docs/architecture/backend-contract.md` | What the C++ tools do, with source references |
 | `docs/architecture/ui-design-system.md` | Look, layouts, user-facing text and safety behaviour of the app |
+| `docs/architecture/power-modes.md` | BIOS power modes, G-Mode, the "Max" plan, and the power-mode test plan |
 | `.github/workflows/ci.yml` | Checks for pull requests to `dev` |
 | `alienfan-tools`, `alienrgb-cli`, `alienrgb-gui`, `AlienRGB-SDK`, `alien-LFX`, `alien-mon`, `Common`, `LightFX`, `RegHelperLib` | Original C++ code. **Read only**: CI fails if a pull request changes it |
 
@@ -72,6 +73,7 @@ A build folder can reach about 13 GB per worktree. Remove worktrees after their 
 - All hardware writes go through `CoolingControl` and the other guarded types. Do not add a second
   way to write, and do not start a vendor process anywhere else.
 - Colours, sizes and text styles come from `theme.rs`. No literal values in pages or components.
+  A size used by one page only may be a named constant in that page.
 - Show a missing value as "--", never as 0. Write "°C" and "old → new" in the interface.
 - Keep files under about 300 lines and functions under about 40. Match the code around you.
 - Ask before adding a dependency. State its license and why it is needed.

@@ -11,6 +11,7 @@ use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, TryLockError};
+use std::time::Duration;
 
 use alien_core::{Capabilities, LightingInventory, ThermalSnapshot};
 use registry::{registry_lists_light_device, stored_power_stage};
@@ -46,18 +47,22 @@ pub struct CliBackend {
     pub(crate) fans: Mutex<Option<Capabilities>>,
     lighting: Mutex<()>,
     registry_lists_light_device: fn() -> bool,
+    /// How long one run of a tool may take.
+    process_timeout: Duration,
     pub(crate) stored_power_stage: fn() -> u8,
 }
 
 impl CliBackend {
     pub fn new(fan_cli: PathBuf, rgb_cli: PathBuf, limits: ProcessLimits) -> Self {
-        Self::with_runners(
+        let mut backend = Self::with_runners(
             fan_cli,
             rgb_cli,
             runner(limits),
             runner(limits),
             registry_lists_light_device,
-        )
+        );
+        backend.process_timeout = limits.timeout;
+        backend
     }
 
     pub(crate) fn with_runners(
@@ -75,6 +80,7 @@ impl CliBackend {
             fans: Mutex::new(None),
             lighting: Mutex::new(()),
             registry_lists_light_device,
+            process_timeout: Duration::ZERO,
             stored_power_stage,
         }
     }

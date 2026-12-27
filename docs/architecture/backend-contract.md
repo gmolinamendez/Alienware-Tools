@@ -142,6 +142,41 @@ Every entry in `commands[]` (`alienrgb-cli/Consts.h:60-76`, 15 commands total; e
 | `loop` | `0` | **CONTROL / CONTINUOUS WRITE** | None. | Repeats prior commands endlessly until killed (`CTRL+C`). | **Off-by-one bug (`cc = 1;`):** `for`-loop `cc++` advances to `cc = 2`, **skipping `argv[1]` on every repeat**! `alienrgb-cli loop` (`argc == 2`) exits immediately; `alienrgb-cli <cmd1> loop` (`argc == 3`) spins at **100% CPU** on `loop` without re-running `<cmd1>`! Only `argv[2..loop_pos-1]` repeat when `argc >= 4`. | **Non-terminating process / continuous USB HID writes or CPU spin.** **Risk: High** — forbid in subprocess adapter. | `alienrgb-cli/Consts.h:74`; `alienrgb-cli/alienrgb-cli.cpp:135,384-386` |
 | `reset` *(undocumented in `Doc/alienrgb-cli.md`)* | `0` | **WRITE** | None. | `Reset successful.\n` or `Reset failed!\n` per present `API_V4` device (silent on non-v4 or high-level). | Only targets `i.present && i.dev->version == API_V4`. | **AlienFX APIv4 MCU reset.** Sends raw HID output report `{0x00, 0x03, 0xff}` (`resetCommand = {0x2, 0x3, 0xff}`). **Risk: Medium.** | `alienrgb-cli/Consts.h:75`; `alienrgb-cli/alienrgb-cli.cpp:387-396` |
 
+
+### 3.4 What the app's lighting writes send
+
+Code: `crates/alien-backend/src/control/lighting/` (rules) and `crates/alien-backend/src/cli/lighting_write.rs` (arguments). Only three invocations exist:
+
+| Invocation | Stored in the device? |
+|---|---|
+| `lowlevel status` | No write. |
+| `lowlevel settempo=<length*50>,<speed> setaction=<dev>,<light>,<name>,r,g,b[,...] ...` | No save command: `SetAction` sends none (`AlienRGB-SDK/AlienRGB_SDK/AlienRGB_SDK.cpp:521-611`), and the command table has no route to `SaveLightsState` (`:613`). Whether APIv5 to APIv8 firmware keeps an effect by itself is not visible in the source. |
+| `lowlevel setpower=<dev>,<light>,r,g,b,r2,g2,b2` | **Yes**, on APIv2 to APIv4 (`SetPowerAction`, `AlienRGB_SDK.cpp:648-730`). Two colours only: the tool builds its own effects, speed and length (`alienrgb-cli/alienrgb-cli.cpp:231-240`). |
+
+Not used: `setall`, `setone`, `setzone`, `setzoneaction`, `setdim`, `setglobal`, `reset`, `probe`, `highlevel`, `loop`.
+
+**Timing.** `settempo`'s first value goes into a byte and is divided by 50 (`alienrgb-cli/alienrgb-cli.cpp:21,241-250`), so it gives a length of 0 to 5. The second value is the speed. Both apply to every action of the command (`:94`). The app refuses a chain with a longer length or with mixed timing.
+
+**Per protocol.** A chain that the SDK would cut or ignore is refused (`AlienRGB_SDK.cpp:521-611`, `AddV8DataBlock` `:364`, `SetMaskAndColor` `:24`):
+
+| API | Accepted |
+|---|---|
+| 2, 3 | 1 or 2 actions of one effect. No static colour: none is sent. |
+| 4 | One colour, or a chain that does not start with a colour. |
+| 5 | One static colour. |
+| 6 | One colour or pulse, or up to 2 morph actions. Length 0. |
+| 7 | One effect per chain (one action if it is a colour). Speed and length 0. |
+| 8 | 1 or 2 actions of one effect. |
+| Other | Refused. |
+
+A single action that is not a colour gets a black second action from the tool (`alienrgb-cli/alienrgb-cli.cpp:100-101`).
+
+**Before every write** a fresh status must list the same devices the user chose from, all of them connected, and each written light on exactly one device. The device number comes from that status, because `setaction` and `setpower` index `fxdevs` with it.
+
+**Result.** Only "Sent, not confirmed" or an error. When the banner says `Dell API ready`, the result adds that Dell's lighting software is loaded and the change may not show (see section 3.3). A saved profile with values outside these rules is shown and refused, not repaired.
+
+**Time limit.** The runner kills a tool that exceeds its `ProcessLimits`. A power-button write can block for more than 10 s on APIv4, so the app must allow it enough time; killing it interrupts a write to device storage.
+
 ---
 
 ## 4. Read-Only Telemetry Catalog & Units
@@ -458,7 +493,7 @@ pub trait ThermalWriteBackend: TelemetryBackend {
 /// 3. RGB lighting mutations (standard user `asInvoker`; separated into volatile vs persistent MCU writes).
 pub trait RgbWriteBackend: TelemetryBackend {
     /// Refuses low-level writes while ANY registry device is absent: `Update()` walks every device and crashes on a null one.
-    /// When `tempo` is non-default, prepends `settempo=<tempo>,<length>` in the SAME `alienrgb-cli` invocation.
+    /// When `tempo` is non-default, prepends `settempo=<length*50>,<speed>` in the SAME `alienrgb-cli` invocation.
     fn apply_rgb_batch(
         &self,
         commands: &[RgbCommand],

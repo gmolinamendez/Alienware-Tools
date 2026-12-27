@@ -1,6 +1,7 @@
 //! Access through `alienfan-cli` and `alienrgb-cli`.
 
 mod fan_output;
+mod lighting_write;
 mod registry;
 mod rgb_output;
 #[cfg(test)]

@@ -1,45 +1,11 @@
 //! What the buttons do.
 
-use alien_core::{Applications, Profile};
+use alien_core::ProfileLights;
 use gpui_kit::{App, Context, SharedString, Window};
 
 use super::{Page, edit};
 use crate::components::confirm::{Confirmation, confirm};
-
-/// The values of one part of the page, to put back to what a new profile holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Group {
-    Power,
-    Lights,
-    Screen,
-    Automatic,
-}
-
-impl Group {
-    pub const ALL: [(Self, &'static str); 4] = [
-        (Self::Power, "Reset power and fans"),
-        (Self::Lights, "Reset lights"),
-        (Self::Screen, "Reset screen"),
-        (Self::Automatic, "Reset automatic switching"),
-    ];
-
-    pub fn reset(self, profile: &mut Profile) {
-        let fresh = Profile::new(profile.name.clone());
-        match self {
-            Self::Power => profile.fans = fresh.fans,
-            Self::Lights => {
-                profile.lights = fresh.lights;
-                profile.dim_lights = fresh.dim_lights;
-                profile.software_effects = fresh.software_effects;
-            }
-            Self::Screen => profile.refresh_rate = fresh.refresh_rate,
-            Self::Automatic => {
-                profile.triggers = fresh.triggers;
-                profile.priority = fresh.priority;
-            }
-        }
-    }
-}
+use crate::service::{self, Request};
 
 impl Page {
     pub(super) fn add_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -58,63 +24,28 @@ impl Page {
         }
     }
 
-    pub(super) fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Gives the profile the typed name. False if the name was refused.
+    pub(super) fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let typed = self.name.read(cx).value().trim().to_string();
         let Some(profiles) = self.profiles() else {
-            return;
+            return false;
         };
         if typed == self.selected {
-            return;
+            return true;
         }
         let changed = edit::rename(profiles, &self.selected, &typed);
-        if self.accept(changed, cx) {
+        let accepted = self.accept(changed, cx);
+        if accepted {
             self.selected = typed;
             self.show_selected(window, cx);
         }
+        accepted
     }
 
-    pub(super) fn make_default(&mut self, cx: &mut Context<Self>) {
-        if let Some(profiles) = self.profiles() {
-            let changed = edit::set_default(profiles, &self.selected);
-            self.accept(changed, cx);
-        }
-    }
-
-    pub(super) fn add_application(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let typed = self.application.read(cx).value().trim().to_string();
-        let Some(profile) = self.profile() else {
-            return;
-        };
-        if typed.is_empty() {
-            return;
-        }
-        let mut paths: Vec<String> = profile.triggers.applications.clone().into();
-        paths.push(typed);
-        match Applications::try_from(paths) {
-            Ok(applications) => {
-                self.path_error = None;
-                self.change(|profile| profile.triggers.applications = applications, cx);
-                self.application
-                    .update(cx, |input, cx| input.set_value("", window, cx));
-            }
-            Err(error) => {
-                self.path_error = Some(error.to_string().into());
-                cx.notify();
-            }
-        }
-    }
-
-    pub(super) fn remove_application(&mut self, position: usize, cx: &mut Context<Self>) {
-        let Some(profile) = self.profile() else {
-            return;
-        };
-        let mut paths: Vec<String> = profile.triggers.applications.clone().into();
-        if position < paths.len() {
-            paths.remove(position);
-        }
-        // Removing from a valid list leaves a valid list.
-        if let Ok(applications) = Applications::try_from(paths) {
-            self.change(|profile| profile.triggers.applications = applications, cx);
+    /// A name still in the field is part of what the user wants saved.
+    pub(super) fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.rename(window, cx) {
+            service::send(Request::SaveConfig, cx);
         }
     }
 
@@ -135,20 +66,19 @@ impl Page {
         });
     }
 
-    pub(super) fn ask_to_reset(
-        &mut self,
-        group: Group,
-        label: &'static str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let change = format!(
-            "{label} of \"{}\" to a new profile's values.",
-            self.selected
+    pub(super) fn ask_to_reset_lights(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let change = format!("The light colours of \"{}\" are removed.", self.selected);
+        let title = "Reset light colours";
+        self.ask(
+            title,
+            "Reset",
+            vec![change.into()],
+            window,
+            cx,
+            |page, _, cx| {
+                page.change(|profile| profile.lights = ProfileLights::default(), cx);
+            },
         );
-        self.ask(label, "Reset", vec![change.into()], window, cx, {
-            move |page, _, cx| page.change(|profile| group.reset(profile), cx)
-        });
     }
 
     pub(super) fn ask(

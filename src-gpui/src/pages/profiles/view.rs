@@ -4,12 +4,13 @@ use alien_core::Profiles;
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Selectable as _};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Context, Pixels, Window, div, px};
+use gpui_kit::{AnyElement, Context, Div, Pixels, SharedString, Window, div, px};
 
 use super::detail::DETAIL_WIDTH;
 use super::{Page, Source, edit};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
+use crate::service;
 use crate::theme::size::*;
 
 const RAIL: Pixels = px(280.);
@@ -37,6 +38,7 @@ impl Render for Page {
                 self.ready(&profiles, rail, stacked, window, cx)
             }
         };
+        let save = self.save_bar(cx);
         let content = div()
             .flex_shrink_0()
             .p(SPACE_4)
@@ -44,22 +46,68 @@ impl Render for Page {
             .flex_col()
             .gap(SPACE_3)
             .child(
-                "A profile is a saved set of power, fan, light and screen settings that you can \
-                 switch to in one step.",
+                "A profile keeps power, fan and light settings together. Using one from this \
+                 app is not possible yet.",
             )
             .child(body);
-        div()
+        let scrolled = div()
             .id("profiles-page")
             .track_scroll(&self.reveal.scroll)
             .overflow_y_scroll()
-            .size_full()
+            .flex_1()
+            .min_h_0()
             .flex()
             .flex_col()
-            .child(content)
+            .child(content);
+        // The save bar stays in view below the page. At the bottom, it does not
+        // move what is under the pointer when it appears.
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .child(scrolled)
+            .children(save)
     }
 }
 
 impl Page {
+    /// Why the last edit or Save was refused, since the details that also say
+    /// it can be scrolled out of view.
+    pub(super) fn save_bar_text(&self) -> SharedString {
+        let unsaved = || "You have changes that are not saved.".into();
+        self.notice.clone().unwrap_or_else(unsaved)
+    }
+
+    /// There only while something is not saved and can be: with an unusable
+    /// file the service saves nothing. Why a save failed is said by the
+    /// service's banner.
+    pub(super) fn save_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let service = service::state(cx);
+        let state = service.read(cx).config();
+        if !state.unsaved() || state.load_problem().is_some() {
+            return None;
+        }
+        let save = state.has_store().then(|| {
+            secondary_button("profiles-save", "Save", cx)
+                .primary()
+                .on_click(cx.listener(|page, _, window, cx| page.save(window, cx)))
+        });
+        Some(
+            div()
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .justify_between()
+                .gap(SPACE_3)
+                .px(SPACE_4)
+                .py(SPACE_2)
+                .border_t_1()
+                .border_color(cx.theme().border)
+                .child(self.save_bar_text())
+                .children(save),
+        )
+    }
+
     fn ready(
         &mut self,
         profiles: &Profiles,
@@ -100,24 +148,7 @@ impl Page {
             .map(|(position, profile)| {
                 let name = profile.name.clone();
                 let selected = name == self.selected;
-                let mark = (name == profiles.default_name()).then(|| {
-                    let theme = cx.theme();
-                    let colour = if selected {
-                        theme.primary_foreground
-                    } else {
-                        theme.muted_foreground
-                    };
-                    div()
-                        .px(SPACE_1)
-                        .rounded(theme.radius)
-                        .border_1()
-                        .border_color(colour)
-                        .text_color(colour)
-                        .text_size(TYPE_LABEL)
-                        .child("Default")
-                });
                 let button = secondary_button(("profile", position), name.clone(), cx)
-                    .children(mark)
                     .when(selected, |button| button.primary())
                     .selected(selected)
                     .on_click(cx.listener(move |page, _, window, cx| {
@@ -126,13 +157,14 @@ impl Page {
                 self.revealed(("reveal-profile", position), button, window, cx)
             })
             .collect();
-        let add = secondary_button("profile-add", "Add copy", cx)
+        let add = secondary_button("profile-add", "New profile", cx)
             .on_click(cx.listener(|page, _, window, cx| page.add_profile(window, cx)));
         let remove = secondary_button("profile-remove", "Remove", cx)
             .disabled(!edit::can_remove(profiles, &self.selected))
             .on_click(cx.listener(|page, _, window, cx| page.ask_to_remove(window, cx)));
         let add = self.revealed("reveal-profile-add", add, window, cx);
         let remove = self.revealed("reveal-profile-remove", remove, window, cx);
+        let kept = profiles.list().len() > 1 && profiles.default_name() == self.selected;
         let muted = cx.theme().muted_foreground;
         let note = |text: &'static str| div().text_size(TYPE_LABEL).text_color(muted).child(text);
         let body = div()
@@ -149,11 +181,11 @@ impl Page {
             )
             .child(div().flex().gap(SPACE_2).child(add).child(remove))
             .when(profiles.list().len() == 1, |body| {
-                body.child(note("Add a copy to make a second profile."))
+                body.child(note("A new profile starts as a copy of this one."))
             })
-            .child(note(
-                "Sample profiles. Changes are not saved yet and are lost when the app closes.",
-            ));
+            .when(kept, |body| {
+                body.child(note("This profile cannot be removed."))
+            });
         card("Profiles", CardState::Ready(body.into_any_element()), cx).into_any_element()
     }
 }

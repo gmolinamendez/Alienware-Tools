@@ -18,6 +18,10 @@ use crate::theme::size::*;
 
 const COLUMN_WIDTH: Pixels = px(244.);
 const WIDE_COLUMN_WIDTH: Pixels = px(312.);
+/// Wider than the column, so that an explanation fits in two lines.
+const MENU_WIDTH: Pixels = px(320.);
+const MENU_HEIGHT: Pixels = px(360.);
+const MENU_ROW_HEIGHT: Pixels = px(62.);
 const OFF_WARNING: &str = "Off while plugged in makes the PC much slower under load.";
 
 pub(super) type Options<I> = SearchableVec<I>;
@@ -42,10 +46,14 @@ impl SelectItem for ModeItem {
 
     fn render(&self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
-        let sentence = div().text_size(TYPE_LABEL).text_color(muted);
+        let sentence = div().text_size(TYPE_LABEL).text_color(muted).line_clamp(2);
+        // The menu row cuts text to one line unless told otherwise, and every
+        // row has to be the same height.
         div()
             .flex()
             .flex_col()
+            .h(MENU_ROW_HEIGHT)
+            .whitespace_normal()
             .child(self.name.clone())
             .child(sentence.child(self.sentence.clone()))
     }
@@ -221,7 +229,12 @@ impl Page {
                     .flex_col()
                     .gap(SPACE_1)
                     .child(SUPPLIES[row])
-                    .child(Select::new(&menus[row].state).accessibility_label(SUPPLIES[row]))
+                    .child(
+                        Select::new(&menus[row].state)
+                            .accessibility_label(SUPPLIES[row])
+                            .menu_width(MENU_WIDTH)
+                            .menu_max_h(MENU_HEIGHT),
+                    )
                     .children(sentence.map(|mode| note(mode.1.to_owned())))
                     .children(off)
                     .child(note(format!("Now: {}", mode_name(current[row]))))

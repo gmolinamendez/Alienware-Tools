@@ -9,6 +9,7 @@ mod plan;
 mod session;
 
 use alien_backend::{DisableError, DisableReport, LoopExit};
+use alien_core::PowerMode;
 
 pub(super) use driver::Driver;
 pub use outcome::{CurveRefusal, LastWrite, Setting, WriteOutcome};
@@ -46,6 +47,10 @@ pub struct Control {
     enabled: bool,
     /// Manual mode could not be left. Holds whether the fans are at full.
     stuck: Option<Option<bool>>,
+    /// The app last left the machine in a normal power mode, control on.
+    expects_normal: bool,
+    /// Manual mode was read although the app did not set it.
+    manual_not_ours: bool,
 }
 
 impl Control {
@@ -95,8 +100,36 @@ impl Control {
     }
 
     pub(super) fn dismiss(&mut self) {
+        if std::mem::take(&mut self.manual_not_ours) {
+            self.expects_normal = false;
+        }
         self.disable_result = None;
         self.curves_stopped = None;
+    }
+
+    /// What the app itself just did decides which mode to expect.
+    fn expect_mode(&mut self, report: &session::Report) {
+        let wrote_mode = report.leaving
+            || report.plan.is_some()
+            || report.disabled.is_some()
+            || matches!(&report.write, Some(write) if write.setting == Setting::PowerMode);
+        if wrote_mode {
+            self.expects_normal = false;
+            self.manual_not_ours = false;
+        }
+        if report.normal_mode.is_some() {
+            self.expects_normal = true;
+        }
+    }
+
+    /// A reading taken while no loop runs can show that another program set
+    /// manual mode. Nothing watches the fans then.
+    pub(super) fn notice_mode(&mut self, mode: u8) {
+        self.manual_not_ours = self.enabled
+            && self.expects_normal
+            && !self.curves_running
+            && !self.in_flight
+            && mode == PowerMode::MANUAL_RAW;
     }
 
     #[cfg(test)]

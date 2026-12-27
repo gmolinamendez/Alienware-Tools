@@ -15,6 +15,9 @@ const NOT_OURS: &str = "Manual fan mode is on, but was not set since the app ope
 const UNREADABLE: &str = "The power mode could not be read, so the app cannot tell whether manual \
                           fan mode is on. Nothing was changed.";
 
+const MANUAL_SINCE: &str = "Manual fan mode is on, but the app did not set it, and nothing is \
+                            watching the fans. Another program may be controlling them.";
+
 /// `None` when control has nothing that outranks other messages.
 pub(in crate::service) fn contents(control: &Control) -> Option<(String, Option<Action>)> {
     if let Phase::StuckInManual { fans_at_full } = control.phase() {
@@ -29,7 +32,10 @@ pub(in crate::service) fn contents(control: &Control) -> Option<(String, Option<
         Some(Err(error)) => Some(after_disable(error)),
         _ => None,
     };
-    problem.or_else(|| {
+    let by_another = control
+        .manual_not_ours
+        .then(|| (MANUAL_SINCE.to_owned(), Some(Action::Dismiss)));
+    problem.or(by_another).or_else(|| {
         let stopped = control.curves_stopped()?;
         Some((stopped_text(stopped).to_owned(), Some(Action::Dismiss)))
     })

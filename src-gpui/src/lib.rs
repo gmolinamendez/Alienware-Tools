@@ -5,5 +5,6 @@ pub mod app;
 pub mod backend;
 pub mod components;
 pub mod pages;
+pub mod service;
 pub mod theme;
 pub mod window;

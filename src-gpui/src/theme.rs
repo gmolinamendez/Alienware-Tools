@@ -32,6 +32,15 @@ pub mod size {
     pub const TYPE_LABEL: Pixels = px(12.);
     pub const TYPE_TITLE: Pixels = px(18.);
     pub const TYPE_DISPLAY: Pixels = px(30.);
+    pub const TYPE_DISPLAY_LINE: Pixels = px(36.);
+    pub const FOCUS_RING: Pixels = px(2.);
+    pub const DIALOG_WIDTH: Pixels = px(480.);
+    pub const ICON_LARGE: Pixels = px(32.);
+    pub const METER_HEIGHT: Pixels = px(6.);
+    pub const SPARKLINE_STROKE: Pixels = px(1.5);
+    pub const APPLIED_TICK_WIDTH: Pixels = px(2.);
+    pub const NUMBER_INPUT_WIDTH: Pixels = px(72.);
+    pub const SKELETON_SHORT: Pixels = px(160.);
 }
 
 /// Colours the library theme has no field for.

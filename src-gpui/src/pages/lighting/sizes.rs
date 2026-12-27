@@ -15,6 +15,8 @@ pub const STRIP_WIDE: Pixels = px(288.);
 pub const LIGHT_CELL: Pixels = px(96.);
 pub const CELL_GAP: Pixels = px(2.);
 pub const SELECT_WIDTH: Pixels = px(160.);
+/// Fits "Action 9 of 9: Spectrum".
+pub const ACTION_MENU_WIDTH: Pixels = px(240.);
 pub const SELECTED_BAR: Pixels = px(2.);
 /// Room for the no-device message above its button.
 pub const MESSAGE_HEIGHT: Pixels = px(160.);

@@ -1,4 +1,6 @@
-use gpui_kit::{Entity, TestAppContext, VisualTestContext};
+use alien_core::{Effect, EffectSpeed};
+use gpui_kit::component::select::SelectState;
+use gpui_kit::{App, Entity, SharedString, TestAppContext, VisualTestContext};
 
 use super::*;
 
@@ -7,6 +9,7 @@ fn page(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
         gpui_kit::init(cx);
         crate::theme::init(cx);
         crate::backend::init(cx);
+        crate::service::init(None, cx);
     });
     let (page, cx) = cx.add_window_view(Page::new);
     cx.run_until_parked();
@@ -51,22 +54,27 @@ fn a_translucent_pick_is_made_opaque_in_the_picker(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn edits_stay_with_their_action(cx: &mut TestAppContext) {
+fn each_action_keeps_its_effect_and_the_menu_follows(cx: &mut TestAppContext) {
     let (page, cx) = page(cx);
 
     page.update_in(cx, |page, window, cx| {
-        page.edit_zone(cx, |draft| draft.chain.edit(|action| action.speed.0 = 7));
         page.edit_zone(cx, |draft| {
             draft.chain.add();
-            draft.chain.edit(|action| action.speed.0 = 9);
+            draft.chain.edit(|action| action.effect = Effect::Pulse);
+            draft.chain.set_speed(EffectSpeed(9));
+            draft.chain.select(0);
         });
-        page.edit_zone(cx, |draft| draft.chain.select(0));
         page.sync_controls(window, cx);
     });
     cx.run_until_parked();
 
     page.update(cx, |page, cx| {
-        assert_eq!(page.controls.speed.read(cx).value(), 7);
-        assert_eq!(page.zone_draft().map(|draft| draft.chain.len()), Some(2));
+        assert_eq!(selected_row(&page.controls.action, cx), Some(0));
+        assert_eq!(selected_row(&page.controls.effect, cx), Some(0));
+        assert_eq!(page.controls.speed.read(cx).value(), 9);
     });
+}
+
+fn selected_row(state: &Entity<SelectState<Vec<SharedString>>>, cx: &App) -> Option<usize> {
+    state.read(cx).selected_index(cx).map(|index| index.row)
 }

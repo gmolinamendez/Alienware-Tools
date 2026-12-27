@@ -13,7 +13,13 @@ use crate::components::slider_field::{DraftChanged, SliderField};
 
 type Choice = Entity<SelectState<Vec<SharedString>>>;
 
+/// The tool keeps the length in one byte as `length * 50`, so a longer one
+/// would be refused.
+const MAX_LENGTH: i32 = 5;
+
 pub struct Controls {
+    /// Which action of the chain is being edited.
+    pub action: Choice,
     pub effect: Choice,
     pub gauge: Choice,
     pub colour: Entity<ColorPickerState>,
@@ -29,6 +35,7 @@ impl Controls {
         let mut choice = |names: Vec<SharedString>, cx: &mut Context<Page>| {
             cx.new(|cx| SelectState::new(names, Some(IndexPath::default()), window, cx))
         };
+        let action = choice(Vec::new(), cx);
         let effect = choice(EFFECTS.iter().map(|(_, name)| (*name).into()).collect(), cx);
         let gauge = choice(GAUGES.iter().map(|&name| name.into()).collect(), cx);
         let white = to_hsla(new_action().colour);
@@ -36,18 +43,34 @@ impl Controls {
             cx.new(|cx| ColorPickerState::new(window, cx).default_value(white))
         };
         let (colour, power_ac, power_battery) = (picker(cx), picker(cx), picker(cx));
-        let mut slider = |label: &'static str, cx: &mut Context<Page>| {
-            cx.new(|cx| SliderField::new(label, "", (0, 255), 0, window, cx))
+        let mut slider = |label: &'static str, max: i32, cx: &mut Context<Page>| {
+            cx.new(|cx| SliderField::new(label, "", (0, max), 0, window, cx))
         };
-        let (speed, length) = (slider("Speed", cx), slider("Length", cx));
+        let speed = slider("Speed", u8::MAX.into(), cx);
+        let length = slider("Length", MAX_LENGTH, cx);
 
         let subscriptions = vec![
-            cx.subscribe_in(&effect, window, |page, state, _: &SelectEvent<_>, _, cx| {
-                let index = state.read(cx).selected_index(cx).map(|index| index.row);
-                if let Some(&(effect, _)) = index.and_then(|index| EFFECTS.get(index)) {
-                    page.edit_action(cx, |action| action.effect = effect);
-                }
-            }),
+            cx.subscribe_in(
+                &action,
+                window,
+                |page, state, _: &SelectEvent<_>, window, cx| {
+                    if let Some(index) = state.read(cx).selected_index(cx) {
+                        page.change_chain(window, cx, |chain| chain.select(index.row));
+                    }
+                },
+            ),
+            cx.subscribe_in(
+                &effect,
+                window,
+                |page, state, _: &SelectEvent<_>, window, cx| {
+                    let index = state.read(cx).selected_index(cx).map(|index| index.row);
+                    if let Some(&(effect, _)) = index.and_then(|index| EFFECTS.get(index)) {
+                        page.edit_action(cx, |action| action.effect = effect);
+                        // The action menu names the effect of each action.
+                        page.sync_controls(window, cx);
+                    }
+                },
+            ),
             cx.subscribe_in(&gauge, window, |page, state, _: &SelectEvent<_>, _, cx| {
                 if let Some(index) = state.read(cx).selected_index(cx) {
                     page.edit_zone(cx, |draft| draft.gauge = index.row);
@@ -72,14 +95,15 @@ impl Controls {
             }),
             cx.subscribe_in(&speed, window, |page, field, _: &DraftChanged, _, cx| {
                 let speed = EffectSpeed(byte(field.read(cx).value()));
-                page.edit_action(cx, |action| action.speed = speed);
+                page.edit_zone(cx, |draft| draft.chain.set_speed(speed));
             }),
             cx.subscribe_in(&length, window, |page, field, _: &DraftChanged, _, cx| {
                 let length = EffectLength(byte(field.read(cx).value()));
-                page.edit_action(cx, |action| action.length = length);
+                page.edit_zone(cx, |draft| draft.chain.set_length(length));
             }),
         ];
         Self {
+            action,
             effect,
             gauge,
             colour,
@@ -116,7 +140,17 @@ impl Page {
             .iter()
             .position(|(effect, _)| *effect == action.effect);
         let controls = &self.controls;
+        let entries: Vec<SharedString> = draft
+            .chain
+            .menu_entries()
+            .into_iter()
+            .map(SharedString::from)
+            .collect();
+        controls.action.update(cx, |state, cx| {
+            state.set_items(entries, window, cx);
+        });
         for (state, row) in [
+            (&controls.action, draft.chain.selected_index()),
             (&controls.effect, effect.unwrap_or(0)),
             (&controls.gauge, draft.gauge),
         ] {

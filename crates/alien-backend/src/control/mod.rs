@@ -23,7 +23,8 @@ pub use fan_loop::{
 pub(crate) use lighting::Steps;
 pub use lighting::{
     LightCommand, LightWriteError, LightingControl, LightingDisabled, LightingPermit,
-    LightingState, LightingWriter, LightsSent, power_button_warning,
+    LightingState, LightingWriter, LightsSent, effect_refusal, power_button_refusal,
+    power_button_warning,
 };
 pub use permit::{CoolingPermit, OverclockingConfirmer, TccConfirmation, XmpConfirmation};
 pub use restore::{DisableError, DisableReport, ModeSource};

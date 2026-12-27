@@ -152,6 +152,10 @@ fn a_chain_the_device_would_cut_is_refused() -> TestResult {
     ];
     for (api, actions, sent) in cases {
         assert_eq!(try_effects(api, actions)?, sent, "{api} {actions:?}");
+        // What a page is told beforehand is what a write does.
+        let version = api.trim_start_matches("APIv").parse()?;
+        let refusal = effect_refusal(&chain(actions)?, Some(version));
+        assert_eq!(refusal.is_none(), sent, "{api} {actions:?}");
     }
     Ok(())
 }

@@ -3,19 +3,18 @@
 use gpui_kit::component::button::Button;
 use gpui_kit::component::color_picker::ColorPicker;
 use gpui_kit::component::select::Select;
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, Window, div};
 
 use super::canvas::{heading, note};
-use super::draft::ChainDraft;
+use super::draft::{ChainDraft, zone_refusal};
 use super::{Layout, Page, sizes};
 use crate::components::button::secondary_button;
 use crate::components::locked::locked_control;
 use crate::theme::size::*;
 
-pub(super) const NO_WRITES: &str = "Read-only. Lighting writes are not available yet.";
+pub(super) const NO_WRITES: &str = "Changing the lights is not available yet.";
 
 impl Page {
     pub(super) fn strip(
@@ -27,12 +26,17 @@ impl Page {
         let apply =
             locked_control("apply-zone", "Apply to zone", NO_WRITES, window, cx).into_any_element();
         let draft = self.zone_draft();
+        let refusal = draft.as_ref().and_then(|draft| {
+            let inventory = self.lights.inventory.as_ref()?;
+            zone_refusal(inventory, &draft.chain)
+        });
         let body = draft.map(|draft| {
             self.chain_editor(&draft.chain, window, cx)
                 .into_any_element()
         });
         let reveal = &self.reveals.strip;
         let header = reveal.block("reveal-effect", window, cx);
+        let refusal = refusal.map(|reason| note(reason, cx));
         let theme = cx.theme();
         div()
             .id("editor-strip")
@@ -52,8 +56,9 @@ impl Page {
                 header
                     .flex()
                     .items_center()
-                    .justify_between()
-                    .child(heading("Hardware effect"))
+                    .gap(SPACE_3)
+                    .child(heading("Effect"))
+                    .child(div().flex_1().min_w_0().children(refusal))
                     .child(apply),
             )
             .map(|strip| match body {
@@ -68,22 +73,12 @@ impl Page {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let chips: Vec<_> = (0..chain.len())
-            .map(|index| {
-                secondary_button(("action", index), (index + 1).to_string(), cx)
-                    .accessibility_label(chain.action_label(index))
-                    .selected(index == chain.selected_index())
-                    .on_click(cx.listener(move |page, _, window, cx| {
-                        page.change_chain(window, cx, |chain| chain.select(index));
-                    }))
-            })
-            .collect();
-        let add: Button = secondary_button("action-add", "Add", cx)
+        let add: Button = secondary_button("action-add", "Add action", cx)
             .disabled(!chain.can_add())
             .on_click(cx.listener(|page, _, window, cx| {
                 page.change_chain(window, cx, ChainDraft::add);
             }));
-        let remove: Button = secondary_button("action-remove", "Remove", cx)
+        let remove: Button = secondary_button("action-remove", "Remove action", cx)
             .disabled(!chain.can_remove())
             .on_click(cx.listener(|page, _, window, cx| {
                 page.change_chain(window, cx, ChainDraft::remove);
@@ -100,9 +95,15 @@ impl Page {
             .child(
                 actions
                     .flex()
-                    .flex_wrap()
-                    .gap(SPACE_1)
-                    .children(chips)
+                    .items_center()
+                    .gap(SPACE_2)
+                    .child(
+                        div().w(sizes::ACTION_MENU_WIDTH).child(
+                            Select::new(&controls.action)
+                                .large()
+                                .accessibility_label("Action to edit"),
+                        ),
+                    )
                     .child(add)
                     .child(remove),
             )
@@ -118,23 +119,20 @@ impl Page {
                                 .accessibility_label("Effect"),
                         ),
                     )
-                    .child(ColorPicker::new(&controls.colour).label("Colour"))
-                    .child(
-                        Switch::new("follow-accent")
-                            .label("Follow Windows accent (not available yet)")
-                            .disabled(true),
-                    ),
+                    .child(ColorPicker::new(&controls.colour).label("Colour")),
             )
-            .child(
-                timing
-                    .flex()
-                    .gap(SPACE_4)
-                    .child(div().flex_1().min_w_0().child(controls.speed.clone()))
-                    .child(div().flex_1().min_w_0().child(controls.length.clone())),
-            )
+            .when(chain.is_timed(), |editor| {
+                editor.child(
+                    timing
+                        .flex()
+                        .gap(SPACE_4)
+                        .child(div().flex_1().min_w_0().child(controls.speed.clone()))
+                        .child(div().flex_1().min_w_0().child(controls.length.clone())),
+                )
+            })
     }
 
-    fn change_chain(
+    pub(super) fn change_chain(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,

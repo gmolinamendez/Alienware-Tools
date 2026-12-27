@@ -17,7 +17,7 @@ use alien_core::{EffectAction, LightAddress, LightWrite, LightingInventory, Rgb}
 
 use crate::{BackendError, ReadBackend};
 
-pub use rules::power_button_warning;
+pub use rules::{effect_refusal, power_button_refusal, power_button_warning};
 
 /// What one status read shows right before a write.
 #[derive(Debug, Clone, PartialEq, Eq)]

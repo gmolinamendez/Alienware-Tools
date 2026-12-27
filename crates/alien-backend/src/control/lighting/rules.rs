@@ -2,8 +2,8 @@
 //! refused, never repaired. Sources: backend-contract.md, section 3.4.
 
 use alien_core::{
-    DetectedDevice, Effect, EffectAction, EffectChain, LightAddress, LightWrite, LightingInventory,
-    Rgb,
+    DetectedDevice, Effect, EffectAction, EffectChain, EffectLength, EffectSpeed, LightAddress,
+    LightWrite, LightingInventory, Rgb,
 };
 
 use super::{LightWriteError, Steps};
@@ -51,23 +51,9 @@ pub(super) fn effects(
         ));
     }
     let actions = write.chain().actions();
-    let Some(first) = actions.first() else {
-        return Err(LightWriteError::Refused("there is no action"));
-    };
-    let (speed, length) = (first.speed, first.length);
-    if actions
-        .iter()
-        .any(|a| a.speed != speed || a.length != length)
-    {
-        return Err(LightWriteError::Refused(
-            "the tool sends one speed and one length for the whole chain",
-        ));
-    }
-    if length.0 > MAX_LENGTH {
-        return Err(LightWriteError::Refused("the length must be 0 to 5"));
-    }
+    let (speed, length) = timing(actions).map_err(LightWriteError::Refused)?;
     let lights = addressed(fresh, write.targets(), |device| {
-        supported(device.api_version, first, actions)
+        supported(device.api_version, actions)
     })?;
     Ok(Steps::Effects {
         speed: speed.0,
@@ -88,11 +74,7 @@ pub(super) fn power_button(
     }
     let (plugged_in, on_battery) = power_colours(write.chain())?;
     let lights = addressed(fresh, write.power_buttons(), |device| {
-        match device.api_version {
-            Some(3 | 4) => Ok(()),
-            // Version 2 keeps 4 bits of each channel (`SetMaskAndColor`).
-            _ => Err("this device cannot store power-button colours"),
-        }
+        stores_power_colours(device.api_version)
     })?;
     Ok(Steps::PowerButton {
         plugged_in,
@@ -139,6 +121,46 @@ fn power_colours(chain: &EffectChain) -> Result<(Rgb, Rgb), LightWriteError> {
     Ok((plugged_in.colour, on_battery.colour))
 }
 
+/// Why a device of `api_version` cannot take `chain` as an effect, in the words
+/// a refused write uses. `None` when it can.
+pub fn effect_refusal(chain: &EffectChain, api_version: Option<u8>) -> Option<&'static str> {
+    let actions = chain.actions();
+    timing(actions)
+        .and_then(|_| supported(api_version, actions))
+        .err()
+}
+
+/// Why a device of `api_version` cannot store power-button colours.
+pub fn power_button_refusal(api_version: Option<u8>) -> Option<&'static str> {
+    stores_power_colours(api_version).err()
+}
+
+fn stores_power_colours(api_version: Option<u8>) -> Result<(), &'static str> {
+    match api_version {
+        Some(3 | 4) => Ok(()),
+        // Version 2 keeps 4 bits of each channel (`SetMaskAndColor`).
+        _ => Err("this device cannot store power-button colours"),
+    }
+}
+
+/// The one speed and length the tool sends for a whole chain.
+fn timing(actions: &[EffectAction]) -> Result<(EffectSpeed, EffectLength), &'static str> {
+    let Some(first) = actions.first() else {
+        return Err("there is no action");
+    };
+    let (speed, length) = (first.speed, first.length);
+    if actions
+        .iter()
+        .any(|a| a.speed != speed || a.length != length)
+    {
+        return Err("the tool sends one speed and one length for the whole chain");
+    }
+    if length.0 > MAX_LENGTH {
+        return Err("the length must be 0 to 5");
+    }
+    Ok((speed, length))
+}
+
 /// The device number of every light, after `check` passed for its device.
 fn addressed(
     fresh: &LightingInventory,
@@ -165,11 +187,10 @@ fn addressed(
 
 /// What `Functions::SetAction` sends for each protocol
 /// (AlienRGB-SDK/AlienRGB_SDK/AlienRGB_SDK.cpp:521-611).
-fn supported(
-    api_version: Option<u8>,
-    first: &EffectAction,
-    actions: &[EffectAction],
-) -> Result<(), &'static str> {
+fn supported(api_version: Option<u8>, actions: &[EffectAction]) -> Result<(), &'static str> {
+    let Some(first) = actions.first() else {
+        return Err("there is no action");
+    };
     let effect = first.effect;
     let count = actions.len();
     let one_effect = actions.iter().all(|a| a.effect == effect);

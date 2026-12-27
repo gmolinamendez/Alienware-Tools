@@ -15,12 +15,13 @@ use gpui_kit::component::button::Button;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Context, Pixels, Task, Window, div};
+use gpui_kit::{AnyElement, Context, Pixels, Subscription, Window, div};
 
 use crate::components::banner::{BannerKind, banner};
 use crate::components::button::secondary_button;
 use crate::components::empty::empty_state;
 use crate::components::reveal::Reveal;
+use crate::service::Request;
 use crate::theme::size::*;
 use controls::Controls;
 use data::{Lights, Status};
@@ -44,7 +45,7 @@ pub struct Page {
     power: PowerDraft,
     controls: Controls,
     reveals: Reveals,
-    read: Task<()>,
+    _service: Subscription,
 }
 
 /// The widths and spacing for the current window.
@@ -78,6 +79,10 @@ impl Layout {
 
 impl Page {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let service = crate::service::state(cx);
+        let watch = cx.observe_in(&service, window, |page, _, window, cx| {
+            page.follow(window, cx);
+        });
         let mut page = Self {
             lights: Lights::default(),
             drafts: HashMap::new(),
@@ -85,27 +90,33 @@ impl Page {
             power: PowerDraft::default(),
             controls: Controls::new(window, cx),
             reveals: Reveals::default(),
-            read: Task::ready(()),
+            _service: watch,
         };
-        page.refresh(window, cx);
+        page.refresh(cx);
+        page.follow(window, cx);
         page
     }
 
-    /// Reads the lights off the UI thread. A newer read replaces an older one.
-    fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let backend = crate::backend::backend(cx);
-        self.lights.status = Status::Loading;
-        let read = cx.background_spawn(async move { backend.lighting_inventory() });
-        self.read = cx.spawn_in(window, async move |page, cx| {
-            let result = read.await;
-            // Fails only if the page is gone.
-            let _ = page.update_in(cx, |page, window, cx| {
-                page.lights.accept(result);
-                page.keep_zone_valid();
-                page.sync_controls(window, cx);
-                cx.notify();
-            });
-        });
+    /// Asks the service to read the lights again.
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        crate::service::send(Request::ReadLighting, cx);
+    }
+
+    /// Takes over what the service last read. The service also reports fan and
+    /// sensor readings, which must not reset the controls here.
+    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let lighting = crate::service::state(cx).read(cx).lighting();
+        let lights = Lights::new(
+            lighting.loading(),
+            lighting.inventory(),
+            lighting.error().map(|error| error.as_ref()),
+        );
+        if lights == self.lights {
+            return;
+        }
+        self.lights = lights;
+        self.keep_zone_valid();
+        self.sync_controls(window, cx);
         cx.notify();
     }
 
@@ -156,7 +167,7 @@ impl Page {
             .child(
                 secondary_button("lighting-refresh", "Refresh", cx)
                     .loading(loading)
-                    .on_click(cx.listener(|page, _, window, cx| page.refresh(window, cx))),
+                    .on_click(cx.listener(|page, _, _, cx| page.refresh(cx))),
             )
     }
 
@@ -167,7 +178,7 @@ impl Page {
             _ => return None,
         };
         let retry = secondary_button("lighting-retry", "Retry", cx)
-            .on_click(cx.listener(|page, _, window, cx| page.refresh(window, cx)))
+            .on_click(cx.listener(|page, _, _, cx| page.refresh(cx)))
             .into_any_element();
         Some(banner(BannerKind::Error, message, Some(retry), cx).into_any_element())
     }
@@ -191,7 +202,7 @@ impl Page {
                     )))
                     .child(
                         secondary_button("lighting-detect", "Detect", cx)
-                            .on_click(cx.listener(|page, _, window, cx| page.refresh(window, cx))),
+                            .on_click(cx.listener(|page, _, _, cx| page.refresh(cx))),
                     )
                     .into_any_element(),
             ),

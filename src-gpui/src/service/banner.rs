@@ -1,0 +1,63 @@
+//! The banner for what the service has to say. The window shows it above every
+//! page.
+
+use alien_store::{FolderError, LoadError};
+use gpui_kit::prelude::*;
+use gpui_kit::{AnyElement, App};
+
+use super::config::ConfigState;
+use super::{Request, send, state};
+use crate::components::banner::{BannerKind, banner as strip};
+use crate::components::button::secondary_button;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Action {
+    KeepOld,
+    Retry,
+}
+
+/// What the banner says and offers. `None` when there is nothing to say.
+pub(super) fn contents(config: &ConfigState) -> Option<(String, Option<Action>)> {
+    let Some(problem) = config.load_problem() else {
+        let problem = config.save_problem()?.to_owned();
+        return Some((problem, config.has_store().then_some(Action::Retry)));
+    };
+    // Set if keeping the old file was asked for and did not work.
+    let failed = config.save_problem().filter(|_| config.has_store());
+    let message = failed.map_or_else(|| not_loaded(problem), str::to_owned);
+    Some((message, config.can_keep_old().then_some(Action::KeepOld)))
+}
+
+/// Short, because the banner is one line: no paths and no parser detail.
+fn not_loaded(problem: &LoadError) -> String {
+    let reason = match problem {
+        LoadError::Folder(FolderError::Link(_)) => "the app's data folder is a link or junction",
+        LoadError::Folder(FolderError::Io(_)) => "the app's data folder could not be opened",
+        LoadError::Read(_) => "the file could not be read",
+        LoadError::TooLarge => "the file is too large",
+        LoadError::Damaged(_) => "the file is damaged",
+        LoadError::UnknownVersion(_) => "the file is from another version of the app",
+    };
+    format!("Settings were not loaded: {reason}. Nothing was changed.")
+}
+
+pub fn banner(cx: &App) -> Option<AnyElement> {
+    let service = state(cx);
+    let (message, action) = contents(service.read(cx).config())?;
+    let button = action.map(|action| {
+        let (id, label) = match action {
+            Action::KeepOld => ("keep-old-settings", "Keep it and start new"),
+            Action::Retry => ("retry-save", "Try again"),
+        };
+        secondary_button(id, label, cx)
+            .on_click(move |_, _, cx| {
+                let request = match action {
+                    Action::KeepOld => Request::KeepOldAndStartNew,
+                    Action::Retry => Request::SaveConfig,
+                };
+                send(request, cx);
+            })
+            .into_any_element()
+    });
+    Some(strip(BannerKind::Error, message, button, cx).into_any_element())
+}

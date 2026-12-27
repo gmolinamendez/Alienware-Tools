@@ -163,18 +163,20 @@ Not used: `setall`, `setone`, `setzone`, `setzoneaction`, `setdim`, `setglobal`,
 |---|---|---|
 | 2 | Nothing, effects and power button. | Every colour channel is cut to 4 bits (`SetMaskAndColor`, also used by `SavePowerBlock`). |
 | 3 | 1 or 2 pulse or morph actions, or 1 breath action. | No static colour is sent; spectrum and rainbow are sent as morph (`v1OpCodes`, `alienrgb-controls.h:43`); breath drops the second colour. |
-| 4 | One colour with speed and length 0, or a chain that does not start with a colour. | A leading colour drops the other actions and the timing. |
+| 4 | One colour with speed and length 0, or up to 3 actions that do not start with a colour. | A leading colour drops the other actions and the timing. `SetV4Action` puts 4 actions in a packet at bytes 3, 11, 19 and 27 (`:508-516`); the fourth ends at byte 34 of a report that holds bytes 0 to 33, so its blue is never sent. |
 | 5 | One static colour with speed and length 0. | Nothing else is sent. |
 | 6 | Nothing. | `SetAction` calls `SetMaskAndColor` without the light number (`index = 0`); only `SetMultiColor` passes it. |
 | 7 | One effect per chain (one action if it is a colour), speed and length 0. | No timing is sent. |
 | 8 | One colour, or 1 or 2 actions of one effect. | Only the first effect and the first and last colour are sent. |
 | Other | Nothing. | Not examined. |
 
-The power button is written on APIv3 and APIv4 only.
+The power button is written on APIv3 and APIv4 only. On APIv4 the charging block has 4 actions and the fourth is the battery colour, so its blue is lost while charging. The write is allowed, and the confirmation says the colour can look different.
 
 Two things the tool does are accepted: a single action that is not a colour gets a black second action (`alienrgb-cli/alienrgb-cli.cpp:100-101`), and in an APIv4 chain a later colour action's speed is replaced by `0xfa`.
 
 **Before every write** a fresh status must list the same devices the user chose from, all of them connected, and each written light on exactly one device. The device number comes from that status, because `setaction` and `setpower` index `fxdevs` with it.
+
+A device that leaves between that status and the write can crash the tool, because it addresses devices by number. The app reports this as failed.
 
 **Result.** Only "Sent, not confirmed" or an error. When the banner says `Dell API ready`, the result adds that Dell's lighting software is loaded and the change may not show (see section 3.3). A saved profile with values outside these rules is shown and refused, not repaired.
 

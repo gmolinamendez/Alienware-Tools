@@ -101,16 +101,25 @@ pub(super) fn power_button(
     })
 }
 
-/// The wording for the confirmation of a power-button write.
-pub fn power_button_warning(chain: &EffectChain) -> Result<String, LightWriteError> {
+/// The wording for the confirmation of a power-button write to a device of
+/// `api_version`.
+pub fn power_button_warning(
+    chain: &EffectChain,
+    api_version: Option<u8>,
+) -> Result<String, LightWriteError> {
     let (plugged_in, on_battery) = power_colours(chain)?;
     let hex = |c: Rgb| format!("#{:02X}{:02X}{:02X}", c.red, c.green, c.blue);
-    Ok(format!(
+    let mut warning = format!(
         "Plugged in: {}. On battery: {}. The device uses these for charging, sleep and low \
          battery too. This is saved in the device and stays after a restart.",
         hex(plugged_in),
         hex(on_battery)
-    ))
+    );
+    // While charging, the battery colour is the fourth action of a packet.
+    if api_version == Some(4) {
+        warning.push_str(" While charging, the battery colour can look different on this device.");
+    }
+    Ok(warning)
 }
 
 /// `setpower` takes two colours and picks every effect itself
@@ -177,9 +186,11 @@ fn supported(
                 },
             "this device takes one or two pulse or morph actions, or one breath action",
         ),
+        // The fourth action of a packet ends one byte past the report, so its
+        // blue is never sent (AlienRGB_SDK.cpp:508-516).
         Some(4) => (
-            effect != Effect::Color || (single_colour && untimed),
-            "this device takes a colour only alone, without speed or length",
+            count <= 3 && (effect != Effect::Color || (single_colour && untimed)),
+            "this device takes up to three actions, or one colour without speed or length",
         ),
         Some(5) => (
             single_colour && untimed,

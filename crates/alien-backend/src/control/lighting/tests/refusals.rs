@@ -122,11 +122,13 @@ fn a_chain_the_device_would_cut_is_refused() -> TestResult {
     let rainbow = action(Effect::Rainbow, 0, 0);
     let timed = action(Effect::Pulse, 1, 1);
     let timed_colour = action(Effect::Color, 1, 1);
-    let cases: [(&str, &[EffectAction], bool); 24] = [
+    let cases: [(&str, &[EffectAction], bool); 26] = [
         ("APIv4", &[colour], true),
         ("APIv4", &[timed_colour], false),
         ("APIv4", &[colour, pulse], false),
         ("APIv4", &[pulse, colour, morph], true),
+        ("APIv4", &[pulse, pulse, pulse, pulse], false),
+        ("APIv4", &[pulse; 8], false),
         ("APIv5", &[colour], true),
         ("APIv5", &[timed_colour], false),
         ("APIv5", &[pulse], false),
@@ -162,7 +164,7 @@ fn the_power_button_takes_plain_colours_on_old_protocols_only() -> TestResult {
         [plugged_in, action(Effect::Color, 1, 0)],
         [action(Effect::Color, 0, 1), plugged_in],
     ] {
-        assert!(power_button_warning(&chain(&actions)?).is_err());
+        assert!(power_button_warning(&chain(&actions)?, Some(4)).is_err());
         let (control, script) = control(status("not found", "APIv4"));
         let (permit, chosen) = control.enable()?;
         let write = power(&chosen, &[BUTTON], &actions)?;

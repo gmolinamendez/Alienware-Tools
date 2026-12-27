@@ -144,6 +144,8 @@ impl LightingControl {
         Ok((LightingPermit { session }, state.inventory))
     }
 
+    /// Waits for a running write, about two minutes behind a stuck one, so
+    /// call it off the UI thread.
     pub fn disable(&self) -> LightingDisabled {
         *self.session() = None;
         LightingDisabled

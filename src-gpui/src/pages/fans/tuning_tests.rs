@@ -1,11 +1,14 @@
 //! The Processor and Overclocking cards.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use alien_backend::{BackendError, MockBackend, ReadBackend};
-use alien_core::{Capabilities, CpuBoost, LightingInventory, TemperatureReading, ThermalSnapshot};
+use alien_core::{
+    Capabilities, CpuBoost, LightingInventory, TccReading, TemperatureReading, ThermalSnapshot,
+};
 use gpui_kit::component::IndexPath;
-use gpui_kit::{Entity, TestAppContext, VisualTestContext, px, size};
+use gpui_kit::{Entity, Focusable as _, Pixels, TestAppContext, VisualTestContext, px, size};
 
 use super::Page;
 use super::overclocking::{TccRange, limit_change, profile_change};
@@ -15,6 +18,18 @@ use super::processor::{boost_change, mode_name, warns_off};
 struct Machine {
     boost: Option<CpuBoost>,
     crowded: bool,
+    /// The temperature limit the machine reports.
+    limit: Arc<AtomicU8>,
+}
+
+impl Machine {
+    fn new(boost: Option<CpuBoost>) -> Self {
+        Self {
+            boost,
+            crowded: false,
+            limit: Arc::new(AtomicU8::new(100)),
+        }
+    }
 }
 
 impl ReadBackend for Machine {
@@ -36,6 +51,10 @@ impl ReadBackend for Machine {
             };
             snapshot.temperatures = (0..11).map(sensor).collect();
         }
+        snapshot.tcc = Some(TccReading {
+            current: self.limit.load(Ordering::Relaxed),
+            max: 100,
+        });
         Ok(snapshot)
     }
 
@@ -76,10 +95,7 @@ fn picked(page: &Entity<Page>, cx: &mut VisualTestContext) -> [Option<usize>; 2]
 
 #[gpui_kit::test]
 fn a_failed_boost_read_keeps_the_rest_of_the_page(cx: &mut TestAppContext) {
-    let machine = Machine {
-        boost: None,
-        crowded: false,
-    };
+    let machine = Machine::new(None);
     let (page, cx) = page(machine, cx);
 
     page.update(cx, |page, _| {
@@ -90,10 +106,7 @@ fn a_failed_boost_read_keeps_the_rest_of_the_page(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_poll_keeps_a_picked_mode_and_an_edited_limit(cx: &mut TestAppContext) {
-    let machine = Machine {
-        boost: boost(2, 5),
-        crowded: false,
-    };
+    let machine = Machine::new(boost(2, 5));
     let (page, cx) = page(machine, cx);
     // Code 5 is shown by number and selects nothing.
     assert_eq!(picked(&page, cx), [Some(2), None]);
@@ -164,24 +177,57 @@ fn the_limit_range_is_an_estimate_until_a_refusal_names_it() {
     );
 }
 
+fn offset(page: &Entity<Page>, cx: &mut VisualTestContext) -> Pixels {
+    cx.run_until_parked();
+    page.update(cx, |page, _| page.reveal.scroll.offset().y)
+}
+
 #[gpui_kit::test]
-fn tabbing_reaches_the_last_card_control_in_a_small_window(cx: &mut TestAppContext) {
+fn focus_on_the_last_card_controls_scrolls_to_them(cx: &mut TestAppContext) {
     let machine = Machine {
-        boost: boost(2, 2),
         crowded: true,
+        ..Machine::new(boost(2, 2))
     };
     let (page, cx) = page(machine, cx);
     cx.simulate_resize(size(px(1024.), px(640.)));
+    assert_eq!(offset(&page, cx), px(0.));
+
+    // A key press makes the next focus change a keyboard one.
+    cx.simulate_keystrokes("a");
+    cx.update(|window, cx| {
+        let menu = page.read(cx).overclocking.profile.as_ref();
+        if let Some(menu) = menu {
+            menu.state.focus_handle(cx).focus(window, cx);
+        }
+    });
+    let at_menu = offset(&page, cx);
+    cx.simulate_keystrokes("a");
+    cx.update(|window, cx| window.focus_next(cx));
+    let at_apply = offset(&page, cx);
+
+    assert!(at_menu < px(0.), "the profile menu was scrolled into view");
+    assert!(at_apply < at_menu, "and then its Apply button");
+}
+
+#[gpui_kit::test]
+fn an_edited_limit_survives_a_change_of_range(cx: &mut TestAppContext) {
+    let machine = Machine::new(boost(2, 2));
+    let limit = machine.limit.clone();
+    let (page, cx) = page(machine, cx);
+    page.update_in(cx, |page, window, cx| {
+        if let Some(field) = &page.overclocking.limit {
+            field
+                .field
+                .update(cx, |field, cx| field.set_value(90, window, cx));
+        }
+        limit.store(80, Ordering::Relaxed);
+        page.read(cx);
+    });
     cx.run_until_parked();
 
-    let mut lowest = px(0.);
-    for _ in 0..80 {
-        cx.update(|window, cx| window.focus_next(cx));
-        cx.run_until_parked();
-        // A key press makes the next focus change a keyboard one.
-        cx.simulate_keystrokes("a");
-        lowest = lowest.min(page.update(cx, |page, _| page.reveal.scroll.offset().y));
-    }
-
-    assert!(lowest < px(0.), "the page scrolled to follow focus");
+    page.update(cx, |page, cx| {
+        let limit = page.overclocking.limit.as_ref();
+        let seen = limit.map(|limit| (limit.range.min, limit.field.read(cx).value()));
+        assert_eq!(seen, Some((80, 90)));
+    });
 }

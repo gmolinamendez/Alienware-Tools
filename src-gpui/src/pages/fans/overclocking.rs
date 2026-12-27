@@ -35,7 +35,12 @@ impl TccRange {
     /// The machine reports only the current limit and the maximum.
     pub(super) fn estimate(current: u8, max: u8) -> Self {
         Self {
-            min: max.saturating_sub(ESTIMATED_SPAN).min(current).max(1),
+            // Never above the maximum: the slider would panic.
+            min: max
+                .saturating_sub(ESTIMATED_SPAN)
+                .min(current)
+                .max(1)
+                .min(max),
             max,
             estimated: true,
         }
@@ -104,10 +109,10 @@ impl Overclocking {
         let Some(tcc) = data.snapshot.tcc else {
             return;
         };
-        if self.limit_read == Some(tcc.current) {
+        let last = self.limit_read.replace(tcc.current);
+        if last == Some(tcc.current) {
             return;
         }
-        self.limit_read = Some(tcc.current);
         let range = TccRange::estimate(tcc.current, tcc.max);
         match &self.limit {
             // The slider's range is fixed when it is built.
@@ -117,7 +122,20 @@ impl Overclocking {
                     field.set_applied(tcc.current.into(), window, cx);
                 });
             }
-            _ => self.limit = Some(LimitField::new(range, tcc.current, window, cx)),
+            old => {
+                // A limit the user edited is carried into the new slider.
+                let edited = old
+                    .as_ref()
+                    .map(|limit| limit.field.read(cx).value())
+                    .filter(|&value| last.map(i32::from) != Some(value));
+                let limit = LimitField::new(range, tcc.current, window, cx);
+                if let Some(value) = edited {
+                    limit
+                        .field
+                        .update(cx, |field, cx| field.set_value(value, window, cx));
+                }
+                self.limit = Some(limit);
+            }
         }
     }
 }

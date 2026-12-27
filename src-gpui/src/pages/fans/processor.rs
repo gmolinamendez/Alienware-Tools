@@ -25,7 +25,7 @@ const MODES: [(&str, &str); 5] = [
     ("Enabled", "The processor may go above its base speed."),
     (
         "Aggressive",
-        "Goes for extra speed more eagerly. Some processors treat it as Enabled.",
+        "Asks for the highest extra speed. Some processors treat it as Enabled.",
     ),
     ("Efficient", "Windows documents it as the same as Enabled."),
     (
@@ -173,6 +173,9 @@ impl Page {
         let fields: Vec<_> = (0..SUPPLIES.len())
             .map(|row| {
                 let sentence = picked[row].and_then(|mode| MODES.get(mode));
+                // Right under the menu it is about.
+                let off = (row == 0 && warns_off(current[0], picked[0]))
+                    .then(|| div().text_color(warning).child(OFF_WARNING));
                 self.reveal
                     .block(("boost", row), window, cx)
                     .flex()
@@ -181,6 +184,7 @@ impl Page {
                     .child(SUPPLIES[row])
                     .child(Select::new(&menus[row].state).accessibility_label(SUPPLIES[row]))
                     .children(sentence.map(|mode| note(mode.1.to_owned())))
+                    .children(off)
                     .child(note(format!("Now: {}", mode_name(current[row]))))
             })
             .collect();
@@ -193,9 +197,6 @@ impl Page {
             .flex_col()
             .gap(SPACE_3)
             .children(fields)
-            .when(warns_off(current[0], picked[0]), |body| {
-                body.child(div().text_color(warning).child(OFF_WARNING))
-            })
             .children(changes.map(|change| div().child(change)))
             .child(
                 self.reveal

@@ -133,7 +133,7 @@ impl CoolingControl {
         } = memory;
         let mut failed = false;
         let mut stalled = false;
-        // No call starts after this, so the step ends within one more timeout.
+        // No call starts after this.
         let deadline = Instant::now() + CALL_TIMEOUT;
         'plans: for (plan, slots) in plans.iter_mut() {
             for supply in Supply::BOTH {

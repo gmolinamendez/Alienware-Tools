@@ -233,7 +233,7 @@ fn a_slow_powercfg_is_cut_off_and_finished_later() -> TestResult {
     let rig = rig(|_| {});
     let (permit, _) = rig.control.enable(false)?;
     set(&rig, &permit)?;
-    rig.plans().delay = Duration::from_millis(800);
+    rig.plans().delay = Duration::from_millis(600);
     rig.plans().runs = 0;
 
     let result = rig.control.disable(true);

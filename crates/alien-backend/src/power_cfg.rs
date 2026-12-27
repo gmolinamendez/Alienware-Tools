@@ -11,8 +11,10 @@ use crate::cli::{Run, backend_error, run_with};
 use crate::control::{PlanAction, PlanBoost, Supply};
 use crate::{BackendError, ProcessLimits, ProcessRunner};
 
-/// Short, because a stop for sleep waits for the CPU step after the fans.
-pub(crate) const CALL_TIMEOUT: Duration = Duration::from_millis(1500);
+/// Short, because a stop for sleep waits for the CPU step after the fans. That
+/// step takes three of these at most: its deadline, a read the page has running
+/// and its own last call.
+pub(crate) const CALL_TIMEOUT: Duration = Duration::from_secs(1);
 const LIMITS: ProcessLimits = ProcessLimits {
     timeout: CALL_TIMEOUT,
     max_output_bytes: 64 * 1024,

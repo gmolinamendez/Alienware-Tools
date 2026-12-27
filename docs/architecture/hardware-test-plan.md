@@ -18,14 +18,15 @@ G-Mode tests linked in step 7.
    themselves (`AGENTS.md`).
 3. **Environment.** Connect AC power, place the laptop on a hard flat surface, open an elevated
    Administrator PowerShell (`alienfan-cli.exe` embeds `RequireAdministrator`; non-elevated launches
-   fail with Win32 error `740`, `crates/alien-backend/src/cli/mod.rs:19,165-167`), and keep a
+   fail with Win32 error `740`, `crates/alien-backend/src/cli/mod.rs:22,175-176`), and keep a
    trusted external temperature monitor visible.
 4. **Exit codes prove nothing.** `alienfan-cli` and `alienrgb-cli` return exit code `0` on every
    error (`docs/architecture/backend-contract.md` §1). Every write must be confirmed by reading the
    state back (`getpower`, `gmode`, `getfans`, `rpm`).
 5. **Global emergency stop.** Stop immediately if any CPU or GPU temperature stays above **95 °C**
    for 10 seconds, if any fan reads **0 RPM** under load, or if `alienfan-cli` prints
-   `Hardware not compatible.`, `Power mode error.`, `Unlock failed!`, or crashes. On any abort after
+   `Hardware not compatible.`, `Power mode error.`, `Unlock failed!`, `Incorrect arguments count`,
+   `Incorrect argument value`, or crashes. On any abort after
    a write:
    - **Not in G-Mode:** apply the starting normal BIOS power mode recorded in Step 1
      (`alienfan-cli setpower=<starting_index>`) and read `alienfan-cli getpower` back.
@@ -33,8 +34,23 @@ G-Mode tests linked in step 7.
      afterwards. Use the keyboard G-Mode key, or the guarded `setgmode=0` sequence in
      [`power-modes.md` §5](./power-modes.md#5-test-plan-for-the-owners-pc-not-run).
    - If `getpower` still reports `Manual (0)` or cannot be read, immediately run
-     `alienfan-cli setfans=100,100` (`AGENTS.md`; `crates/alien-backend/src/control/restore.rs:78-80,152-159`)
+     `alienfan-cli setfans=100,100` (`AGENTS.md`; `crates/alien-backend/src/control/restore.rs:89-92,180-189`)
      and leave the fans at 100 % until a normal mode is restored.
+6. **Calling the tool.** `alienfan-cli.exe` is not in this repository. It comes with the owner's
+   alien-tools installation or unpacked release, normally in the same folder as `alienfan-gui.exe`
+   (while the GUI is still running, an elevated `(Get-Process alienfan-gui).Path` shows that
+   folder). PowerShell does not run a program from the current folder by its bare name, so in each
+   new window set an alias with the full path, and check that the file exists:
+   ```powershell
+   Set-Alias alienfan-cli 'C:\full\path\to\alienfan-cli.exe'
+   Test-Path (Get-Alias alienfan-cli).Definition
+   ```
+   Do the same for `alienrgb-cli` if Step 1.4 needs it. Without an alias, use the full path or
+   `.\alienfan-cli.exe` from inside that folder.
+7. **One value per fan.** `setfans` needs one value for each fan counted in Step 1.1; the commands
+   here assume 2. With too few values it writes nothing and prints
+   `setfans: Incorrect arguments count`. Extra values are ignored without a message
+   (`alienfan-tools/alienfan-cli/alienfan-cli.cpp:28-38,263-267`).
 
 ---
 
@@ -51,26 +67,43 @@ real numbers, and records the starting normal power mode and `powers[]` index ta
 
 - **What it runs:**
   1. Time one cold probe run and 20 sequential warm runs (`Measure-Command`) of `alienfan-cli` with
-     no arguments (`PROBE_ARGS`, `crates/alien-backend/src/cli/mod.rs:25,84-87`). Record banner
+     no arguments (`PROBE_ARGS`, `crates/alien-backend/src/cli/mod.rs:26,90-93`). Record banner
      capabilities (`<F> fans, <S> sensors, <P> power states[, G-Mode][, TCC][, XMP][, Lights]`) and
      min / median / p95 / max wall-clock duration in milliseconds.
   2. Time 20 sequential runs of the full snapshot batch used by `CliBackend::snapshot`
-     (`crates/alien-backend/src/cli/mod.rs:26-33,89-100`):
+     (`crates/alien-backend/src/cli/mod.rs:27-34,95-107`):
      ```powershell
      alienfan-cli rpm maxrpm getfans getfans=raw temp getpower gmode
      ```
      Add `gettcc` and `getxmp` to the end only if the Step 1.1 banner listed `TCC` and `XMP`.
      Record min / median / p95 / max duration, the starting power mode line (`Power mode: <Name> (<rawHex>)`),
      and G-Mode state (`G-mode is Off` expected before writes).
-  3. Query `ROOT\WMI:AWCCWmiMethodFunction.Thermal_Information` read-only with `sub = 3`
-     (`alienfan-tools/alienfan-SDK_v2/alienfan-SDK.cpp:178-195`,
-     `alienfan-tools/alienfan-SDK_v2/alienfan-controls.h:25`) to record the exact `powers[]`
-     index-to-raw-ID table (`0 -> 0x00` Manual, plus each normal BIOS mode index such as
-     `1 -> 0xA0`, `2 -> 0xA1`, ...), and note `<starting_index>` for the active normal mode.
+  3. Record the exact `powers[]` index-to-raw-ID table with this read-only WMI call, which asks
+     what the vendor tool asks at start (`arg2 = 3 + 256 * i`;
+     `alienfan-tools/alienfan-SDK_v2/alienfan-SDK.cpp:59-75` and the `getPowerID` scan in
+     `Probe()`):
+     ```powershell
+     $awcc = Get-CimInstance -Namespace root\WMI -ClassName AWCCWmiMethodFunction | Select-Object -First 1
+     $index = 1
+     '0 -> 0x00 (Manual)'
+     for ($i = 0; $i -lt 64; $i++) {
+         $value = (Invoke-CimMethod -InputObject $awcc -MethodName Thermal_Information -Arguments @{ arg2 = [uint32](3 + 256 * $i) } -ErrorAction Stop).argr
+         if ($null -eq $value -or $value -eq 0 -or $value -eq -1 -or $value -eq [uint32]::MaxValue) { break }
+         if ($value -ge 0xA0 -and $value -lt 0x100) {
+             '{0} -> 0x{1:X2}' -f $index, $value
+             $index++
+         }
+     }
+     ```
+     The scan ends at `0` or `-1`. Values below `0xA0` (and `0x132`) are fans, `0xA0` to `0xFF` are
+     power modes (the low byte is the raw ID), and higher values are sensors. A mode's index is its
+     position among the power modes, starting at 1, because 0 is Manual. Note `<starting_index>`
+     for the active normal mode. If the call fails or the class or method is missing, stop: the
+     table is unknown and no later step may run.
   4. Check `reg query HKCU\SOFTWARE\Alienfx_SDK` read-only (`crates/alien-backend/src/cli/registry.rs:14-31,52-76`).
      **Only if** at least one `Light<dev>-<id>` subkey or `Dev#<vid>_<pid>` / `DevWhite#...` /
      `DevBright#...` value exists (with all names and values under 255 bytes), time 5 runs of
-     `alienrgb-cli lowlevel status` (`crates/alien-backend/src/cli/mod.rs:34,127-136`). If no
+     `alienrgb-cli lowlevel status` (`crates/alien-backend/src/cli/mod.rs:35,133-142`). If no
      registry device is listed, **skip `alienrgb-cli` entirely**: without a mapped device `lowlevel`
      is a no-op and `status` falls back to `LightFX`, calling `LFX_Update()` (`alien-LFX/LFXUtil.cpp:148`).
   5. Record `reg query HKCU\SOFTWARE\Alienfan /v LastPowerStage`. Byte 0 (the last two hex digits)
@@ -82,7 +115,8 @@ real numbers, and records the starting normal power mode and `powers[]` index ta
   testing and clean removal is desired afterwards, export/delete that HKCU key.)
 - **When to stop:** Stop the entire plan immediately if Step 1.1 does not print
   `Supported hardware (...) detected`, if `getpower` prints `Power mode error.` or `Manual (0)`
-  (ask the owner to select a normal BIOS mode first), if `gmode` reports `On` (ask the owner to turn
+  (the owner reopens `alienfan-gui`, picks a normal BIOS mode there, closes it again, and Step 1
+  starts over), if `gmode` reports `On` (ask the owner to turn
   G-Mode off with the keyboard key first), if any single read exceeds 5 seconds, or if
   `alienfan-cli` or `alienrgb-cli` exits with a non-zero status code (crash).
 
@@ -152,21 +186,29 @@ cadences (§6.5).
 
 Verifies that entering `Manual` (`0x00`) and returning to `<starting_index>` via `setpower` works
 reliably and measures total restore + readback time (`CoolingControl::disable`,
-`crates/alien-backend/src/control/restore.rs:61-97,170-182`).
+`crates/alien-backend/src/control/restore.rs`).
 
 - **What it runs:**
   1. Confirm the machine is idle (CPU and GPU < 65 °C) and read `alienfan-cli getpower gmode rpm temp`.
-  2. Enter Manual mode: `alienfan-cli unlock`, then immediately read `alienfan-cli getpower` and
-     verify `Power mode: Manual (0)`.
-  3. Wait 5 seconds at idle (do **not** start any workload and do **not** set low fan boosts).
-  4. Time the restore + readback: run `alienfan-cli setpower=<starting_index>`, then immediately run
-     `alienfan-cli getpower gmode rpm getfans` and verify `getpower` reports the exact starting raw
-     hex ID (not `Manual (0)`).
-- **Writes?** **Yes** — EC/BIOS thermal mode (`unlock` -> `0x00`, then `setpower=<starting_index>`).
-- **How to undo:** Run `alienfan-cli setpower=<starting_index>` and confirm with
-  `alienfan-cli getpower`. If `getpower` still reports `Manual (0)` or fails, run
-  `alienfan-cli setfans=100,100` and try another normal index confirmed in Step 1.3.
-- **When to stop:** Stop Phase B immediately if `unlock` fails to report `Manual (0)`, if
+  2. Prove the index **before** entering Manual mode. While still in the normal mode, run
+     `alienfan-cli setpower=<starting_index> getpower` and confirm that `getpower` shows the same raw
+     ID as in 4.1. If it does not, stop: the index is wrong.
+  3. Enter Manual mode with a full-speed fan floor, in one call:
+     `alienfan-cli unlock setfans=100,100 getpower getfans rpm`. Verify `Power mode: Manual (0)`.
+  4. Wait 5 seconds at idle (do **not** start any workload).
+  5. Time the restore + readback in one call:
+     `alienfan-cli setpower=<starting_index> getpower gmode rpm getfans`, and verify that `getpower`
+     reports the exact starting raw ID. If it reports `Manual (0)` or cannot be read, run
+     `alienfan-cli setfans=100,100` and **stop** (never send `setfans=0,0` in Manual mode).
+  6. Only after 4.5 confirmed the starting mode, remove the fan floor:
+     `alienfan-cli setfans=0,0 getpower getfans getfans=raw rpm`. If `getpower` here reports
+     `Manual (0)` or cannot be read, run `alienfan-cli setfans=100,100` and stop.
+- **Writes?** **Yes**: thermal mode (`setpower`, `unlock`) and fan boost (`setfans=100,100`,
+  `setfans=0,0`).
+- **How to undo:** Run `alienfan-cli setpower=<starting_index> getpower`. If `getpower` still reports
+  `Manual (0)` or fails, run `alienfan-cli setfans=100,100` and try another normal index confirmed
+  in Step 1.3. Only once a normal mode is confirmed, run 4.6.
+- **When to stop:** Stop Phase B if 4.3 does not report `Manual (0)` (finish with 4.5 and 4.6), if
   `setpower=<starting_index>` does not restore the exact starting mode on the first attempt, or if
   `getpower` returns `Power mode error.`.
 
@@ -175,16 +217,16 @@ reliably and measures total restore + readback time (`CoolingControl::disable`,
 #### Step 5. Fan response in Manual mode (step up, 100 % failsafe, and clean reset)
 
 Measures physical fan spin-up latency, cooked/raw boost readback rounding (`boosts_match` accepts
-the sent value or one less, `crates/alien-backend/src/control/session.rs:260-266`), full-speed failsafe RPM
-(`hold_fans_full`, `crates/alien-backend/src/control/restore.rs:152-159`), and safe boost reset
-(`reset_boost`, `crates/alien-backend/src/control/restore.rs:101-111`).
+the sent value or one less, `crates/alien-backend/src/control/session.rs:302-308`), full-speed failsafe RPM
+(`hold_fans_full`, `crates/alien-backend/src/control/restore.rs:180-189`), and safe boost reset
+(`reset_boost`, `crates/alien-backend/src/control/restore.rs:129-143`).
 
 - **Boost scaling:** plain `setfans` values are multiplied by the stored boost calibration
   (`GetFanScale`, at least 100), so `setfans=100,100` can write a raw boost above 100 and reach more
   than the BIOS `maxrpm`. Record `getfans=raw` as well as `getfans`.
 - **What it runs:**
-  1. Confirm idle temperatures (< 65 °C). Run `alienfan-cli unlock` and confirm `Manual (0)` with
-     `alienfan-cli getpower`.
+  1. Confirm idle temperatures (< 65 °C). Enter Manual mode with a full-speed floor in one call,
+     `alienfan-cli unlock setfans=100,100 getpower getfans rpm`, and confirm `Manual (0)`.
   2. Run `alienfan-cli setfans=50,50` (adjusting argument count to match `<F>` fans from Step 1.1 if
      `<F> != 2`). Poll `alienfan-cli rpm getfans getfans=raw temp getpower` every 1 s for 15 s to
      record dead-time until RPM changes, settled RPM at 50 %, and cooked vs raw boost readback.
@@ -227,20 +269,22 @@ before freezing threads (`docs/architecture/ui-design-system.md` §6.5; compare 
      `WM_POWERBROADCAST` / `PBT_APMSUSPEND` and `RegisterSuspendResumeNotification`) configured to
      execute the Step 5.4–5.5 restore sequence on suspend and write monotonic `Instant` / UTC
      timestamps to a flushed log file before and after each `alienfan-cli` subprocess.
-  3. Enter `Manual` mode **with a high safe fan floor** (`alienfan-cli unlock`, then
-     `alienfan-cli setfans=100,100`, confirmed via `alienfan-cli getpower getfans rpm`) so that even
-     if Windows freezes the restore mid-flight, the machine is never left with low fans.
+  3. Enter `Manual` mode **with a high fan floor** in one call,
+     `alienfan-cli unlock setfans=100,100 getpower getfans rpm`, so that a freeze before the restore
+     leaves the fans at full. This does not cover every case: a freeze between the `getpower` check
+     and `setfans=0,0` can send the zero after wake, so check the state as soon as the PC wakes.
   4. Trigger **Sleep** from the Windows Start menu, wait 20 seconds after fans/screen sleep, wake
      the PC, and immediately run `alienfan-cli getpower gmode getfans rpm`.
   5. Inspect the flushed log timestamps to see whether `setpower=<starting_index>`, `setfans=0,0`,
      and their readbacks finished **before** the multi-second suspend gap or only completed **after**
-     resume, and compare total elapsed pre-suspend time against Step 1.2 + Step 4.4 latencies.
+     resume, and compare total elapsed pre-suspend time against Step 1.2 + Step 4.5 latencies.
 - **Writes?** **Yes** — Manual mode (`unlock`), safe 100 % fan floor (`setfans=100,100`), sleep
   entry, and restore (`setpower=<starting_index>`, `setfans=0,0`).
-- **How to undo:** After wake, verify `alienfan-cli getpower getfans rpm`. If the machine woke in
-  `Manual (0)` or with non-zero fan boost, run `alienfan-cli setpower=<starting_index>`, confirm
-  `alienfan-cli getpower` is not `Manual (0)` (else `setfans=100,100` and stop), then run
-  `alienfan-cli setfans=0,0` and read back `getpower getfans`. Stop the test harness process.
+- **How to undo:** Stop the test harness process, then run `alienfan-cli getpower getfans rpm`. If
+  `getpower` reports `Manual (0)` **or cannot be read**, first run `alienfan-cli setfans=100,100`.
+  Then, in that case or with non-zero fan boost, run `alienfan-cli setpower=<starting_index> getpower`.
+  If the result is `Manual (0)` or still unreadable, leave the fans at 100 % and stop. Only once a
+  normal mode is confirmed, run `alienfan-cli setfans=0,0 getpower getfans`.
 - **When to stop:** Stop if the suspend notification does not fire at all on sleep entry, if the
   restore sequence is cut off mid-subprocess before suspend, or if the BIOS resets into an unknown
   or `Manual (0)` state on wake — record the exact timestamps and wake state so the app's sleep

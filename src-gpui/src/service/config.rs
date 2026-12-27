@@ -13,7 +13,7 @@ use alien_core::{AppConfig, AppSettings, FanSettings, Profiles};
 use alien_store::{LoadError, SaveError, Store};
 use gpui_kit::{AppContext as _, Context, Task};
 
-use super::Service;
+use super::{Operation, Phase, Service};
 
 const NO_FOLDER: &str =
     "Windows gives no app data folder inside your profile, so nothing can be saved.";
@@ -190,6 +190,12 @@ impl Service {
         }
         if monitoring_changed {
             self.restart_polling(cx);
+        }
+        // Control needs monitoring, so turning it off ends control first.
+        if !self.config.config.settings.monitoring.enabled
+            && (self.control.phase() != Phase::Off || self.control.in_flight())
+        {
+            self.push(Operation::Disable, cx);
         }
         cx.notify();
     }

@@ -54,10 +54,14 @@ pub fn start() -> ExitCode {
         None => None,
     };
     crate::window::run(move |cx| {
+        let single_copy = guard.is_some();
         if let Some(guard) = guard {
             instance::watch(guard, cx);
         }
         open(store, cx);
+        if single_copy {
+            crate::service::single_copy_held(cx);
+        }
     })
 }
 

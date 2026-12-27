@@ -2,13 +2,14 @@
 
 use std::collections::VecDeque;
 
-use alien_backend::{BackendError, ReadBackend};
+use alien_backend::BackendError;
 use alien_core::{
     Capabilities, FanReading, LightingInventory, PowerMode, Rpm, TemperatureReading,
     ThermalSnapshot, featured_sensors,
 };
 
 use crate::components::power_mode::{PowerModeOption, sample_modes};
+use crate::service::{Lighting, Telemetry};
 
 /// Samples kept per series for the history chart.
 pub const HISTORY_SAMPLES: usize = 300;
@@ -24,8 +25,8 @@ pub enum Problem {
     Failed,
 }
 
-impl From<BackendError> for Problem {
-    fn from(error: BackendError) -> Self {
+impl From<&BackendError> for Problem {
+    fn from(error: &BackendError) -> Self {
         match error {
             BackendError::NoFanDevice | BackendError::NoLightDevice => Self::NoDevice,
             BackendError::NotAdministrator => Self::NotAdministrator,
@@ -38,27 +39,26 @@ impl From<BackendError> for Problem {
 
 pub struct Thermal {
     pub snapshot: ThermalSnapshot,
-    pub capabilities: Capabilities,
+    /// `None` if the machine has not told yet, though it can be read.
+    pub capabilities: Option<Capabilities>,
 }
 
-pub struct Reading {
-    pub thermal: Result<Thermal, Problem>,
-    pub lighting: Result<LightingInventory, Problem>,
+/// The last good reading, or why there has never been one.
+pub fn thermal(telemetry: &Telemetry) -> Option<Result<Thermal, Problem>> {
+    match telemetry.snapshot() {
+        Some(snapshot) => Some(Ok(Thermal {
+            snapshot: snapshot.clone(),
+            capabilities: telemetry.capabilities(),
+        })),
+        None => telemetry.error().map(|error| Err(Problem::from(&**error))),
+    }
 }
 
-impl Reading {
-    /// Blocks, so call it off the UI thread.
-    pub fn take(backend: &dyn ReadBackend) -> Self {
-        let thermal = backend.capabilities().and_then(|capabilities| {
-            Ok(Thermal {
-                snapshot: backend.thermal_snapshot()?,
-                capabilities,
-            })
-        });
-        Self {
-            thermal: thermal.map_err(Problem::from),
-            lighting: backend.lighting_inventory().map_err(Problem::from),
-        }
+/// A failed read of the lights is shown, even after an earlier one worked.
+pub fn lighting(lighting: &Lighting) -> Option<Result<LightingInventory, Problem>> {
+    match (lighting.error(), lighting.inventory()) {
+        (Some(error), _) => Some(Err(Problem::from(&**error))),
+        (None, inventory) => inventory.cloned().map(Ok),
     }
 }
 
@@ -170,8 +170,8 @@ pub struct History {
 }
 
 impl History {
-    pub fn record(&mut self, reading: &Reading) {
-        let snapshot = reading.thermal.as_ref().ok().map(|read| &read.snapshot);
+    /// One sample. `None`, a failed read, leaves a gap.
+    pub fn record(&mut self, snapshot: Option<&ThermalSnapshot>) {
         let sensors = snapshot.map_or(&[][..], |snapshot| &snapshot.temperatures);
         for (slot, position) in self.slots.iter_mut().zip(featured_sensors(sensors)) {
             slot.record(position.and_then(|place| sensors.get(place.index)));
@@ -187,38 +187,18 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alien_backend::{MockBackend, MockScenario};
+    use alien_backend::{MockBackend, MockScenario, ReadBackend};
 
-    fn read(scenario: MockScenario) -> Reading {
-        Reading::take(&MockBackend::new(scenario))
-    }
-
-    #[test]
-    fn each_scenario_becomes_the_matching_problem() {
-        use MockScenario as S;
-        let problems = |scenario| {
-            let reading = read(scenario);
-            (reading.thermal.err(), reading.lighting.err())
-        };
-        assert_eq!(problems(S::Normal), (None, None));
-        assert_eq!(problems(S::NoFanDevice), (Some(Problem::NoDevice), None));
-        assert_eq!(problems(S::NoLightDevice), (None, Some(Problem::NoDevice)));
-        assert_eq!(
-            problems(S::NotAdministrator),
-            (Some(Problem::NotAdministrator), None)
-        );
-        assert_eq!(
-            problems(S::Unavailable),
-            (Some(Problem::Unavailable), Some(Problem::Unavailable))
-        );
+    fn read(scenario: MockScenario) -> Option<ThermalSnapshot> {
+        MockBackend::new(scenario).thermal_snapshot().ok()
     }
 
     #[test]
     fn a_failed_read_leaves_a_gap_and_keeps_the_session_maximum() {
         let mut history = History::default();
-        history.record(&read(MockScenario::Normal));
+        history.record(read(MockScenario::Normal).as_ref());
         let max = history.slots[0].series.session_max;
-        history.record(&read(MockScenario::Unavailable));
+        history.record(read(MockScenario::Unavailable).as_ref());
 
         let cpu = &history.slots[0].series;
         assert!(max.is_some());
@@ -246,7 +226,7 @@ mod tests {
     #[test]
     fn each_tile_carries_its_sensors_own_name() {
         let mut history = History::default();
-        history.record(&read(MockScenario::FourFans));
+        history.record(read(MockScenario::FourFans).as_ref());
         let names = history.slots.each_ref().map(Slot::name);
         assert_eq!(names, ["I9 13900HX", "RTX 4090", "ESIF sensor 0"]);
     }
@@ -254,17 +234,17 @@ mod tests {
     #[test]
     fn another_sensor_in_a_place_starts_a_new_series() {
         let mut history = History::default();
-        history.record(&read(MockScenario::Normal));
-        history.record(&read(MockScenario::FourFans));
+        history.record(read(MockScenario::Normal).as_ref());
+        history.record(read(MockScenario::FourFans).as_ref());
         assert_eq!(history.slots[0].series.known().len(), 1);
     }
 
     #[test]
     fn a_fan_at_0_rpm_reads_as_not_spinning() {
-        let Ok(thermal) = read(MockScenario::FourFans).thermal else {
+        let Some(snapshot) = read(MockScenario::FourFans) else {
             unreachable!("the mock has fans");
         };
-        let fans = thermal.snapshot.fans;
+        let fans = snapshot.fans;
         assert_eq!(fans[1].speed_text(), "0 RPM · Not spinning");
         assert_eq!(fan_summary(&fans), "4 fans · 2 not spinning");
     }

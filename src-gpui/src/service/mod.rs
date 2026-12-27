@@ -25,7 +25,7 @@ use alien_core::{AppSettings, FanSettings, Profiles};
 use alien_store::Store;
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task, Window};
 
-pub use banner::banner;
+pub use banner::{banner, has_banner};
 pub use config::ConfigState;
 pub use lighting::Lighting;
 pub use telemetry::Telemetry;

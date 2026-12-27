@@ -55,8 +55,8 @@ pub(super) const APPLICATION: &[Row] = &[
 
 pub(super) const MONITORING: &[Row] = &[
     switch(
-        "Enable fan control and monitoring",
-        "Reads temperatures and fan speeds. When off, they stop updating.",
+        "Read temperatures and fan speeds",
+        "Turn this off to stop all readings. Fan control needs it.",
         Need::Nothing,
         Toggle::Monitoring,
     ),
@@ -67,8 +67,7 @@ pub(super) const MONITORING: &[Row] = &[
          manual fan control runs.",
         Need::Nothing,
         Control::Input(Number::PollingMilliseconds),
-    )
-    .advanced(),
+    ),
     switch(
         "Disk sensors",
         "Include disk temperatures.",

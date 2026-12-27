@@ -114,22 +114,12 @@ impl Page {
 
     fn form(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let hardware = super::hardware(cx);
-        let listed = |shown| {
-            self.section
-                .rows()
-                .iter()
-                .filter(move |row| row.shown == shown)
+        let shown = || {
+            let rows = self.section.rows().iter();
+            rows.filter(|row| row.shown == Shown::Always)
         };
-        let failed = listed(Shown::Always)
-            .chain(listed(Shown::Advanced))
-            .any(|row| hardware.read_failed(row.need));
-        let advanced = listed(Shown::Advanced).next().is_some();
-        let open = listed(Shown::Advanced).filter(|_| self.advanced_open);
-        let shown: Vec<_> = listed(Shown::Always).collect();
-        let button_at = shown.len();
-        let mut rows: Vec<_> = shown
-            .into_iter()
-            .chain(open)
+        let failed = shown().any(|row| hardware.read_failed(row.need));
+        let rows: Vec<_> = shown()
             .enumerate()
             .map(|(index, row)| {
                 let row = self.form_row(row, cx);
@@ -140,10 +130,6 @@ impl Page {
                     .into_any_element()
             })
             .collect();
-        if advanced {
-            let button = self.advanced_button(window, cx);
-            rows.insert(button_at, button);
-        }
         div()
             .id(("settings-form", self.section as usize))
             .track_scroll(&self.reveal.scroll)
@@ -165,26 +151,6 @@ impl Page {
                     // No gap between rows: the dividers separate them.
                     .child(div().flex().flex_col().children(rows)),
             )
-    }
-
-    fn advanced_button(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let (label, icon) = if self.advanced_open {
-            ("Hide advanced settings", IconName::ChevronDown)
-        } else {
-            ("Show advanced settings", IconName::ChevronRight)
-        };
-        let button = secondary_button("settings-advanced", label, cx)
-            .icon(Icon::new(icon))
-            .on_click(cx.listener(|page, _, _, cx| {
-                page.advanced_open = !page.advanced_open;
-                cx.notify();
-            }));
-        self.reveal
-            .block("reveal-advanced", window, cx)
-            .flex()
-            .py(SPACE_2)
-            .child(button)
-            .into_any_element()
     }
 
     fn heading(&self, cx: &mut Context<Self>) -> impl IntoElement {

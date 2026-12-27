@@ -24,7 +24,7 @@ struct Heights {
 }
 
 const NORMAL: Heights = Heights {
-    tile: px(132.),
+    tile: px(104.),
     plot: px(173.),
 };
 const WIDE: Heights = Heights {
@@ -209,15 +209,13 @@ impl Page {
         let metrics = (0..SENSOR_SLOTS)
             .map(|slot| self.temperature_metric(slot, cx))
             .chain([self.fan_metric(cx)]);
-        let explanations = [
-            texts::TEMPERATURE,
-            texts::TEMPERATURE,
-            texts::TEMPERATURE,
-            texts::FASTEST_FAN,
-        ];
-        let tiles = metrics.zip(explanations).enumerate();
-        row.children(tiles.map(|(index, (metric, explanation))| {
+        row.children(metrics.enumerate().map(|(index, metric)| {
             let label = metric.label.clone();
+            let explanation = if index < SENSOR_SLOTS {
+                texts::temperature(&label)
+            } else {
+                texts::FASTEST_FAN
+            };
             let tile = metric_tile(metric, cx);
             let id = ("explain-tile", index);
             filled(height)

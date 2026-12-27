@@ -38,18 +38,11 @@ pub struct Row {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shown {
     Always,
-    /// In the part that is closed at first.
-    Advanced,
     /// Nothing acts on it yet, so it is not shown.
     NotYet,
 }
 
 impl Row {
-    pub(super) const fn advanced(mut self) -> Self {
-        self.shown = Shown::Advanced;
-        self
-    }
-
     pub(super) const fn not_yet(mut self) -> Self {
         self.shown = Shown::NotYet;
         self

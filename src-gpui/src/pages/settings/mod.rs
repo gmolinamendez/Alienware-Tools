@@ -26,8 +26,6 @@ const UNUSABLE: &str = "The settings file cannot be used, so nothing can be chan
 
 pub struct Page {
     section: Section,
-    /// The rarely needed rows are closed at first.
-    advanced_open: bool,
     reveal: Reveal,
     /// One per section, in `Section::ALL` order.
     section_focus: [FocusHandle; Section::ALL.len()],
@@ -46,7 +44,6 @@ impl Page {
         });
         Self {
             section: Section::listed().next().unwrap_or(Section::About),
-            advanced_open: false,
             section_focus: Section::ALL.map(|_| cx.focus_handle()),
             reveal: Reveal::default(),
             fields,

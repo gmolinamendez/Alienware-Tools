@@ -19,16 +19,13 @@ fn start(store: Option<Store>, scenario: MockScenario, cx: &mut App) {
     service::init(store, cx);
 }
 
-/// Opens the advanced part and focuses the input in it, after typing `text`.
+/// Focuses the polling interval input, after typing `text`.
 fn focus_polling_interval(
     page: &Entity<Page>,
     cx: &mut VisualTestContext,
     text: Option<&'static str>,
 ) {
-    page.update(cx, |page, cx| {
-        page.show(Section::Monitoring, cx);
-        page.advanced_open = true;
-    });
+    page.update(cx, |page, cx| page.show(Section::Monitoring, cx));
     cx.run_until_parked();
     cx.update(|window, cx| {
         let input = page
@@ -353,7 +350,7 @@ fn only_rows_with_an_effect_are_listed() {
     assert_eq!(
         listed,
         [
-            "Enable fan control and monitoring",
+            "Read temperatures and fan speeds",
             "Polling interval",
             "Version",
             "License",

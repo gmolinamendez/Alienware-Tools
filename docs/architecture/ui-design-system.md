@@ -89,7 +89,7 @@ home in the five tabs; the placement given is a proposal.
 | Software effects master switch | Settings, Lighting | on |
 | On battery: lights off, dim, pause fan control, pause effects | Settings, Battery | all off |
 | Display refresh rate on battery (`dcFreq`) | Settings, Battery. **Flag** | Keep (default), 60, 90, 120, 144, 165, 240, 300, 360 Hz |
-| Enable fan control and monitoring | Settings, Monitoring | on; needs administrator |
+| Read temperatures and fan speeds | Settings, Monitoring | on; needs administrator |
 | Disable AWCC service while running | Settings, System. **Flag** | off; needs administrator |
 | Save configuration | Title bar Save button, `Ctrl+S` | |
 | Manual update check, help, about, homepage | Settings, About. **Flag** | |
@@ -462,9 +462,8 @@ A 200 wide section list (Application, Monitoring, Cooling, Lighting, Battery, Sh
 About) and one scrolling form column, maximum 720 wide, at both sizes. Each row is 48 high:
 label and help text left, control right.
 
-A row that nothing acts on yet is not shown, and a section without rows is not listed. Rarely
-needed rows sit behind "Show advanced settings", closed at first. The page shows the saved
-settings; while they load, or when the file cannot be used, it says so and changes nothing.
+A row that nothing acts on yet is not shown, and a section without rows is not listed. The page
+shows the saved settings; while they load, or when the file cannot be used, it says so and changes nothing.
 
 ### 4.6 States
 
@@ -745,7 +744,7 @@ override every other rule in this document, including the pause-when-hidden rule
 "Fan curves cannot be applied yet." and enabling control reports "Skipped: fan curve." Editing and
 saving drafts still work.
 
-**Turning off "Enable fan control and monitoring"** (Settings) while cooling control is enabled
+**Turning off "Read temperatures and fan speeds"** (Settings) while cooling control is enabled
 first turns control off through disable. Monitoring stops only after the computer has left manual
 mode. If disable fails, the setting stays on and the 6.3 result shows.
 

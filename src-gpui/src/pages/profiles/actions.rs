@@ -1,42 +1,29 @@
 //! What the buttons do.
 
-use alien_core::{Applications, Profile};
+use alien_core::{Profile, ProfileLights};
 use gpui_kit::{App, Context, SharedString, Window};
 
 use super::{Page, edit};
 use crate::components::confirm::{Confirmation, confirm};
+use crate::service::{self, Request};
 
 /// The values of one part of the page, to put back to what a new profile holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
     Power,
     Lights,
-    Screen,
-    Automatic,
 }
 
 impl Group {
-    pub const ALL: [(Self, &'static str); 4] = [
+    pub const ALL: [(Self, &'static str); 2] = [
         (Self::Power, "Reset power and fans"),
-        (Self::Lights, "Reset lights"),
-        (Self::Screen, "Reset screen"),
-        (Self::Automatic, "Reset automatic switching"),
+        (Self::Lights, "Reset light colours"),
     ];
 
     pub fn reset(self, profile: &mut Profile) {
-        let fresh = Profile::new(profile.name.clone());
         match self {
-            Self::Power => profile.fans = fresh.fans,
-            Self::Lights => {
-                profile.lights = fresh.lights;
-                profile.dim_lights = fresh.dim_lights;
-                profile.software_effects = fresh.software_effects;
-            }
-            Self::Screen => profile.refresh_rate = fresh.refresh_rate,
-            Self::Automatic => {
-                profile.triggers = fresh.triggers;
-                profile.priority = fresh.priority;
-            }
+            Self::Power => profile.fans = None,
+            Self::Lights => profile.lights = ProfileLights::default(),
         }
     }
 }
@@ -73,49 +60,8 @@ impl Page {
         }
     }
 
-    pub(super) fn make_default(&mut self, cx: &mut Context<Self>) {
-        if let Some(profiles) = self.profiles() {
-            let changed = edit::set_default(profiles, &self.selected);
-            self.accept(changed, cx);
-        }
-    }
-
-    pub(super) fn add_application(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let typed = self.application.read(cx).value().trim().to_string();
-        let Some(profile) = self.profile() else {
-            return;
-        };
-        if typed.is_empty() {
-            return;
-        }
-        let mut paths: Vec<String> = profile.triggers.applications.clone().into();
-        paths.push(typed);
-        match Applications::try_from(paths) {
-            Ok(applications) => {
-                self.path_error = None;
-                self.change(|profile| profile.triggers.applications = applications, cx);
-                self.application
-                    .update(cx, |input, cx| input.set_value("", window, cx));
-            }
-            Err(error) => {
-                self.path_error = Some(error.to_string().into());
-                cx.notify();
-            }
-        }
-    }
-
-    pub(super) fn remove_application(&mut self, position: usize, cx: &mut Context<Self>) {
-        let Some(profile) = self.profile() else {
-            return;
-        };
-        let mut paths: Vec<String> = profile.triggers.applications.clone().into();
-        if position < paths.len() {
-            paths.remove(position);
-        }
-        // Removing from a valid list leaves a valid list.
-        if let Ok(applications) = Applications::try_from(paths) {
-            self.change(|profile| profile.triggers.applications = applications, cx);
-        }
+    pub(super) fn save(&mut self, cx: &mut Context<Self>) {
+        service::send(Request::SaveConfig, cx);
     }
 
     pub(super) fn ask_to_remove(&mut self, window: &mut Window, cx: &mut Context<Self>) {

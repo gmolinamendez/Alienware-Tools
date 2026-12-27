@@ -1,32 +1,33 @@
-//! Profiles page. It edits drafts of the profile list; it saves nothing and
-//! applies nothing.
+//! Profiles page. It shows the profiles the service holds and asks it to
+//! change and save them. Nothing here is applied to the machine.
 
 mod actions;
-mod automatic;
 mod detail;
 mod edit;
 mod hardware;
 mod look;
 mod menus;
 mod power;
+#[cfg(test)]
 mod sample;
 #[cfg(test)]
 mod tests;
 mod view;
 mod words;
 
-use std::num::NonZeroU8;
-
-use alien_core::{AppConfig, Profile, ProfileError, Profiles, RefreshRate};
+use alien_core::{AppConfig, Profile, ProfileError, Profiles};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Context, Div, ElementId, Entity, SharedString, Subscription, Task, Window};
 
 use crate::components::reveal::Reveal;
+use crate::service::{self, Request};
 use hardware::Hardware;
 use menus::{Menu, Menus};
 
-/// The saved file, as far as the page knows it.
+const UNUSABLE: &str = "The settings file cannot be used, so no profile can be shown or changed.";
+
+/// What the service holds, as far as the page has seen it.
 enum Source {
     Loading,
     Ready(AppConfig),
@@ -39,14 +40,9 @@ pub struct Page {
     selected: String,
     hardware: Hardware,
     name: Entity<InputState>,
-    application: Entity<InputState>,
     menus: Menus,
     /// Scrolls the page to the control the keyboard moved to.
     reveal: Reveal,
-    /// Whether the automatic switching options are shown.
-    automatic_open: bool,
-    /// Why the typed program was not added.
-    path_error: Option<SharedString>,
     /// Why the last edit did nothing.
     notice: Option<SharedString>,
     _probe: Task<()>,
@@ -56,18 +52,14 @@ pub struct Page {
 impl Page {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let name = cx.new(|cx| InputState::new(window, cx));
-        let application =
-            cx.new(|cx| InputState::new(window, cx).placeholder("C:\\Games\\game.exe"));
         let subscriptions = [
             cx.subscribe_in(&name, window, |page, _, event, window, cx| {
                 if matches!(event, InputEvent::PressEnter { .. }) {
                     page.rename(window, cx);
                 }
             }),
-            cx.subscribe_in(&application, window, |page, _, event, window, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
-                    page.add_application(window, cx);
-                }
+            cx.observe_in(&service::state(cx), window, |page, _, window, cx| {
+                page.follow(window, cx);
             }),
         ];
         let backend = crate::backend::backend(cx);
@@ -85,34 +77,39 @@ impl Page {
             selected: String::new(),
             hardware: Hardware::default(),
             name,
-            application,
             menus: Menus::new(window, cx),
             reveal: Reveal::default(),
-            automatic_open: false,
-            path_error: None,
             notice: None,
             _probe: probe,
             _subscriptions: subscriptions,
         };
-        page.set_config(Ok(sample::config()), window, cx);
+        page.follow(window, cx);
         page
     }
 
-    /// Takes the saved file, or why it could not be read.
-    pub fn set_config(
-        &mut self,
-        config: Result<AppConfig, SharedString>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.source = match config {
-            Ok(config) => {
-                self.selected = config.profiles.default_name().to_string();
-                Source::Ready(config)
+    /// Takes over what the service holds. The selected profile stays selected
+    /// for as long as it exists.
+    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let service = service::state(cx);
+        let state = service.read(cx).config();
+        if state.loading() {
+            self.source = Source::Loading;
+        } else if state.load_problem().is_some() {
+            self.source = Source::Failed(UNUSABLE.into());
+        } else {
+            let new = state.config();
+            let same = matches!(&self.source, Source::Ready(old) if old.profiles == new.profiles);
+            let new = new.clone();
+            let default = new.profiles.default_name().to_string();
+            self.source = Source::Ready(new);
+            if !same {
+                if self.profile().is_none() {
+                    self.selected = default;
+                }
+                self.show_selected(window, cx);
             }
-            Err(message) => Source::Failed(message),
-        };
-        self.show_selected(window, cx);
+        }
+        cx.notify();
     }
 
     fn profiles(&self) -> Option<&Profiles> {
@@ -133,25 +130,26 @@ impl Page {
         self.name
             .update(cx, |input, cx| input.set_value(name, window, cx));
         self.notice = None;
-        self.path_error = None;
         cx.notify();
     }
 
     fn select(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
         self.selected = name;
-        self.automatic_open = false;
-        self.application
-            .update(cx, |input, cx| input.set_value("", window, cx));
         self.show_selected(window, cx);
     }
 
-    /// Keeps a changed list, or says why it was refused.
+    /// Hands a changed list to the service, or says why it was refused.
     fn accept(&mut self, changed: Result<Profiles, ProfileError>, cx: &mut Context<Self>) -> bool {
         let accepted = changed.is_ok();
         match (changed, &mut self.source) {
             (Ok(profiles), Source::Ready(config)) => {
                 config.profiles = profiles;
                 self.notice = None;
+                let request = Request::ChangeProfiles {
+                    profiles: Box::new(config.profiles.clone()),
+                    shared_fans: Box::new(config.shared_fans.clone()),
+                };
+                service::send(request, cx);
             }
             (Err(error), _) => self.notice = Some(error.to_string().into()),
             _ => {}
@@ -178,17 +176,7 @@ impl Page {
         let byte = value.and_then(|value| u8::try_from(value).ok());
         self.menus.forget(menu);
         cx.notify();
-        match menu {
-            Menu::Refresh => {
-                let rate = value.and_then(|hz| RefreshRate::try_from(hz).ok());
-                self.change(|profile| profile.refresh_rate = rate, cx);
-            }
-            Menu::PluggedIn | Menu::Battery => self.set_mode(menu, byte, cx),
-            Menu::Key => {
-                let key = byte.and_then(NonZeroU8::new);
-                self.change(|profile| profile.triggers.key = key, cx);
-            }
-        }
+        self.set_mode(menu, byte, cx);
     }
 
     /// Changes the selected profile.

@@ -17,7 +17,7 @@ use crate::components::locked::locked_control;
 use crate::theme::size::*;
 
 /// Wider cards put a control too far from its label.
-const DETAIL_WIDTH: Pixels = px(720.);
+pub(super) const DETAIL_WIDTH: Pixels = px(720.);
 const LABEL_WIDTH: Pixels = px(200.);
 const MENU_WIDTH: Pixels = px(240.);
 

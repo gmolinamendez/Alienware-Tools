@@ -6,6 +6,7 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _, Selectable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, Pixels, Window, div, px};
 
+use super::detail::DETAIL_WIDTH;
 use super::{Page, Source, edit};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
@@ -79,6 +80,7 @@ impl Page {
                 div()
                     .flex_shrink_0()
                     .when(!stacked, |list| list.w(rail))
+                    .when(stacked, |list| list.max_w(DETAIL_WIDTH))
                     .child(list),
             )
             .child(div().flex_1().min_w_0().child(detail))

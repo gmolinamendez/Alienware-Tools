@@ -6,10 +6,13 @@ use gpui_kit::component::select::Select;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Context, FontWeight, KeyDownEvent, Pixels, Window, div, px};
+use gpui_kit::{
+    AnyElement, App, Context, FontWeight, KeyDownEvent, Pixels, SharedString, Window, div, px,
+};
 
 use super::Page;
 use super::catalog::{Control, Row, Section};
+use super::draft::Toggle;
 use crate::components::banner::{BannerKind, banner};
 use crate::components::button::secondary_button;
 use crate::theme::size::*;
@@ -154,7 +157,6 @@ impl Page {
     fn form_row(&self, row: &'static Row, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let locked = self.hardware.lock_reason(row.need);
         let control = self.control(row, locked.is_some(), cx);
-        let theme = cx.theme();
         div()
             .min_h(ROW_HEIGHT)
             .py(SPACE_1)
@@ -162,64 +164,14 @@ impl Page {
             .items_center()
             .gap(SPACE_4)
             .border_b_1()
-            .border_color(theme.border)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(row.label)
-                    .when(!row.help.is_empty(), |text| {
-                        text.child(
-                            div()
-                                .text_size(TYPE_LABEL)
-                                .text_color(theme.muted_foreground)
-                                .child(row.help),
-                        )
-                    })
-                    // Why it is locked is always visible, not only on hover.
-                    .when_some(locked, |text, reason| {
-                        text.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(SPACE_1)
-                                .text_size(TYPE_LABEL)
-                                .text_color(theme.warning)
-                                .child(Icon::new(IconName::Lock).size(SPACE_3))
-                                .child(div().flex_1().min_w_0().child(reason)),
-                        )
-                    }),
-            )
+            .border_color(cx.theme().border)
+            .child(row_text(row, locked, cx))
             .child(div().flex_shrink_0().child(control))
     }
 
     fn control(&self, row: &'static Row, locked: bool, cx: &mut Context<Self>) -> AnyElement {
         match row.control {
-            Control::Switch(toggle) => {
-                let mut draft = self.draft.clone();
-                let on = *toggle.value_mut(&mut draft);
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(SPACE_2)
-                    .child(div().text_color(cx.theme().muted_foreground).child(if on {
-                        "On"
-                    } else {
-                        "Off"
-                    }))
-                    .child(
-                        Switch::new(row.label)
-                            .checked(on)
-                            .disabled(locked)
-                            .accessibility_label(row.label)
-                            .on_click(cx.listener(move |page, on: &bool, _, cx| {
-                                page.set_toggle(toggle, *on, cx)
-                            })),
-                    )
-                    .into_any_element()
-            }
+            Control::Switch(toggle) => self.switch(row.label, toggle, locked, cx),
             Control::Select(choice) => div()
                 .w(SELECT_WIDTH)
                 .child(
@@ -231,10 +183,7 @@ impl Page {
             // A locked number is shown as text: there is nothing to edit.
             Control::Input(number) if locked => {
                 let mut draft = self.draft.clone();
-                div()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(number.value_mut(&mut draft).to_string())
-                    .into_any_element()
+                muted(number.value_mut(&mut draft).to_string(), cx)
             }
             // The input ignores a width of its own.
             Control::Input(number) => div()
@@ -246,10 +195,73 @@ impl Page {
                         .h(CONTROL_HEIGHT),
                 )
                 .into_any_element(),
-            Control::Text(text) => div()
-                .text_color(cx.theme().muted_foreground)
-                .child(text)
-                .into_any_element(),
+            Control::Text(text) => muted(text, cx),
         }
     }
+
+    /// The state is written out as well as shown by the switch.
+    fn switch(
+        &self,
+        label: &'static str,
+        toggle: Toggle,
+        locked: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut draft = self.draft.clone();
+        let on = *toggle.value_mut(&mut draft);
+        div()
+            .flex()
+            .items_center()
+            .gap(SPACE_2)
+            .child(muted(if on { "On" } else { "Off" }, cx))
+            .child(
+                Switch::new(label)
+                    .checked(on)
+                    .disabled(locked)
+                    .accessibility_label(label)
+                    .on_click(
+                        cx.listener(move |page, on: &bool, _, cx| page.set_toggle(toggle, *on, cx)),
+                    ),
+            )
+            .into_any_element()
+    }
+}
+
+fn muted(text: impl Into<SharedString>, cx: &App) -> AnyElement {
+    div()
+        .text_color(cx.theme().muted_foreground)
+        .child(text.into())
+        .into_any_element()
+}
+
+/// The label, the help text and, on a locked row, why it is locked.
+fn row_text(row: &'static Row, locked: Option<&'static str>, cx: &App) -> impl IntoElement + use<> {
+    let theme = cx.theme();
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .child(row.label)
+        .when(!row.help.is_empty(), |text| {
+            text.child(
+                div()
+                    .text_size(TYPE_LABEL)
+                    .text_color(theme.muted_foreground)
+                    .child(row.help),
+            )
+        })
+        // Visible always, not only on hover.
+        .when_some(locked, |text, reason| {
+            text.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(SPACE_1)
+                    .text_size(TYPE_LABEL)
+                    .text_color(theme.warning)
+                    .child(Icon::new(IconName::Lock).size(SPACE_3))
+                    .child(div().flex_1().min_w_0().child(reason)),
+            )
+        })
 }

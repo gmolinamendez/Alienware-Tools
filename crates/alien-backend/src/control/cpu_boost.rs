@@ -60,6 +60,8 @@ pub(super) struct BoostMemory {
     plans: BTreeMap<String, [Option<Original>; 2]>,
     /// A value was stored and the plan not activated since.
     unapplied: bool,
+    /// A value was left alone and no report has said so yet.
+    pub(super) left: bool,
 }
 
 impl BoostMemory {
@@ -119,55 +121,74 @@ impl CoolingControl {
         })
     }
 
-    /// Puts back every value that is still one this session wrote. `Ok(true)`
-    /// means something else changed a value, which was left alone. After an
+    /// Puts back every value that is still one this session wrote. After an
     /// error what is left to do is kept for another try.
-    pub(super) fn restore_cpu_boost(&self, memory: &mut BoostMemory) -> Result<bool, ()> {
-        let BoostMemory { plans, unapplied } = memory;
-        let mut left = false;
+    pub(super) fn restore_cpu_boost(&self, memory: &mut BoostMemory) -> Result<(), ()> {
+        let BoostMemory {
+            plans,
+            unapplied,
+            left,
+        } = memory;
         let mut failed = false;
-        for (plan, slots) in plans.iter_mut() {
+        let mut stalled = false;
+        'plans: for (plan, slots) in plans.iter_mut() {
             for supply in Supply::BOTH {
                 let slot = &mut slots[supply as usize];
                 let Some(original) = slot else {
                     continue;
                 };
-                let Ok(now) = self.backend.plan_boost(Some(plan)) else {
-                    failed = true;
-                    continue;
-                };
-                let current = supply.of(now.boost);
-                if current != original.value && original.ours.contains(&current) {
-                    *unapplied = true;
-                    if !self.put_back(plan, supply, original.value) {
-                        failed = true;
-                        continue;
+                match self.restore_value(plan, supply, original, unapplied) {
+                    Ok(restored) => {
+                        *left |= !restored;
+                        *slot = None;
                     }
-                } else if current != original.value {
-                    left = true;
+                    Err(error) => {
+                        failed = true;
+                        // The fans may be waiting for another try.
+                        stalled = matches!(error, BackendError::Busy | BackendError::Process(_));
+                        if stalled {
+                            break 'plans;
+                        }
+                    }
                 }
-                *slot = None;
             }
         }
         plans.retain(|_, slots| slots.iter().any(Option::is_some));
-        if *unapplied {
+        if *unapplied && !stalled {
             match self.write_plan(PlanAction::Activate) {
                 Ok(()) => *unapplied = false,
                 Err(_) => failed = true,
             }
         }
-        if failed { Err(()) } else { Ok(left) }
+        if failed { Err(()) } else { Ok(()) }
     }
 
-    fn put_back(&self, plan: &str, supply: Supply, code: u32) -> bool {
-        let write = PlanAction::Set {
+    /// `Ok(false)` means something else changed the value, which is left alone.
+    fn restore_value(
+        &self,
+        plan: &str,
+        supply: Supply,
+        original: &Original,
+        unapplied: &mut bool,
+    ) -> Result<bool, BackendError> {
+        let read = || self.backend.plan_boost(Some(plan));
+        let current = supply.of(read()?.boost);
+        if current == original.value {
+            return Ok(true);
+        }
+        if !original.ours.contains(&current) {
+            return Ok(false);
+        }
+        *unapplied = true;
+        self.write_plan(PlanAction::Set {
             plan: plan.to_owned(),
             supply,
-            code,
-        };
-        self.write_plan(write)
-            .and_then(|()| self.backend.plan_boost(Some(plan)))
-            .is_ok_and(|after| supply.of(after.boost) == code)
+            code: original.value,
+        })?;
+        if supply.of(read()?.boost) != original.value {
+            return Err(BackendError::Rejected);
+        }
+        Ok(true)
     }
 
     fn write_plan(&self, action: PlanAction) -> Result<(), BackendError> {

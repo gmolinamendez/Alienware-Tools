@@ -12,7 +12,8 @@ use crate::control::{PlanAction, PlanBoost, Supply};
 use crate::{BackendError, ProcessLimits};
 
 const LIMITS: ProcessLimits = ProcessLimits {
-    timeout: Duration::from_secs(10),
+    // Short: restoring the fans may be waiting behind this.
+    timeout: Duration::from_secs(3),
     max_output_bytes: 64 * 1024,
 };
 const ACTIVE_PLAN: &str = "SCHEME_CURRENT";
@@ -58,8 +59,8 @@ impl PowerCfg {
                 };
                 self.call(&[verb, plan, SUBGROUP, SETTING, &code.to_string()])
             }
-            // Stored values take effect when a plan is activated. Only the
-            // active one is, so this never switches plans.
+            // Re-activates the plan in use, so that Windows takes up stored
+            // values. It never switches plans.
             PlanAction::Activate => self.call(&["/setactive", ACTIVE_PLAN]),
         }
         .map(drop)

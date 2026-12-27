@@ -17,6 +17,9 @@ pub(super) struct Plans {
     values: BTreeMap<String, [u32; 2]>,
     /// Commands starting with this fail.
     fails: Option<&'static str>,
+    hangs: bool,
+    /// Every run, including reads.
+    runs: usize,
     writes: Vec<String>,
 }
 
@@ -28,6 +31,8 @@ impl Default for Plans {
                 .map(|(plan, values)| (plan.to_owned(), values))
                 .into(),
             fails: None,
+            hangs: false,
+            runs: 0,
             writes: Vec::new(),
         }
     }
@@ -66,6 +71,10 @@ impl Plans {
 pub(super) fn power_cfg(plans: Arc<Mutex<Plans>>) -> PowerCfg {
     let run = move |_: &Path, args: &[&str]| {
         let mut plans = plans.lock().unwrap_or_else(PoisonError::into_inner);
+        plans.runs += 1;
+        if plans.hangs {
+            return Err(ProcessError::Timeout(Duration::from_secs(1)));
+        }
         let text = plans.run(args);
         Ok(ProcessOutput {
             exit_code: Some(i32::from(text.is_none())),
@@ -197,6 +206,38 @@ fn is_restored_even_if_the_fans_cannot_be() -> TestResult {
 
     assert!(result.is_err());
     assert_eq!(rig.values(BALANCED), [5, 2]);
+    Ok(())
+}
+
+#[test]
+fn a_stalled_powercfg_is_run_once_per_restore() -> TestResult {
+    let rig = rig(|_| {});
+    let (permit, _) = rig.control.enable(false)?;
+    set(&rig, &permit)?;
+    rig.plans().hangs = true;
+    rig.plans().runs = 0;
+
+    let result = rig.control.disable(true);
+
+    assert_eq!(result, Err(DisableError::CpuBoostNotRestored));
+    assert_eq!(rig.plans().runs, 1);
+    Ok(())
+}
+
+#[test]
+fn a_value_left_alone_is_reported_after_the_fans_are_restored() -> TestResult {
+    let rig = rig(|_| {});
+    let permit = rig.in_manual_mode()?;
+    set(&rig, &permit)?;
+    rig.plans().values.insert(BALANCED.to_owned(), [3, 0]);
+    rig.machine().tool_missing = true;
+    let first = rig.control.disable(true);
+    rig.machine().tool_missing = false;
+
+    let second = rig.control.disable(true)?;
+
+    assert!(first.is_err());
+    assert!(second.cpu_boost_left);
     Ok(())
 }
 

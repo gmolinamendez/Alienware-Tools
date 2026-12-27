@@ -64,6 +64,7 @@ impl CoolingControl {
     /// Revokes the permit, then returns to a BIOS power mode and resets fan
     /// boost. `restore_previous_mode` is the user's setting. It only decides
     /// between BIOS modes: manual mode this session changed is always left.
+    /// The CPU boost mode this session changed is put back after the fans.
     /// After an error that left changes behind, call it again.
     pub fn disable(&self, restore_previous_mode: bool) -> Result<DisableReport, DisableError> {
         let state = self.revoke();
@@ -80,7 +81,8 @@ impl CoolingControl {
         // After the fans, which matter more.
         let boost = self.restore_cpu_boost(&mut state.cpu_boost);
         let mut report = cooling?;
-        report.cpu_boost_left = boost.map_err(|()| DisableError::CpuBoostNotRestored)?;
+        boost.map_err(|()| DisableError::CpuBoostNotRestored)?;
+        report.cpu_boost_left = std::mem::take(&mut state.cpu_boost.left);
         Ok(report)
     }
 

@@ -204,7 +204,7 @@ fn sleep_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
 
 #[gpui_kit::test]
 fn nothing_asked_before_a_sleep_starts_after_it(cx: &mut TestAppContext) {
-    start_writable(cx);
+    let backend = start_writable(cx);
     cx.update(crate::service::single_copy_held);
 
     cx.update(|cx| {
@@ -214,6 +214,9 @@ fn nothing_asked_before_a_sleep_starts_after_it(cx: &mut TestAppContext) {
     cx.run_until_parked();
 
     assert_eq!(read(cx, Control::phase), Phase::Off);
+    // The session holds no permit either: a write would otherwise go through.
+    ask(Request::ApplyPowerMode { index: 2 }, cx);
+    assert!(matches!(mode(&backend), Ok(Some(0xa0))));
 }
 
 #[gpui_kit::test]

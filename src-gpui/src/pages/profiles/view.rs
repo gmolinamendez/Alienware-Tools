@@ -4,7 +4,7 @@ use alien_core::Profiles;
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Selectable as _};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Context, Div, Pixels, Window, div, px};
+use gpui_kit::{AnyElement, Context, Div, Pixels, SharedString, Window, div, px};
 
 use super::detail::DETAIL_WIDTH;
 use super::{Page, Source, edit};
@@ -71,12 +71,20 @@ impl Render for Page {
 }
 
 impl Page {
-    /// There only while something is not saved. Why a save failed is said by
-    /// the service's banner.
-    fn save_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
+    /// Why the last edit or Save was refused, since the details that also say
+    /// it can be scrolled out of view.
+    pub(super) fn save_bar_text(&self) -> SharedString {
+        let unsaved = || "You have changes that are not saved.".into();
+        self.notice.clone().unwrap_or_else(unsaved)
+    }
+
+    /// There only while something is not saved and can be: with an unusable
+    /// file the service saves nothing. Why a save failed is said by the
+    /// service's banner.
+    pub(super) fn save_bar(&self, cx: &mut Context<Self>) -> Option<Div> {
         let service = service::state(cx);
         let state = service.read(cx).config();
-        if !state.unsaved() {
+        if !state.unsaved() || state.load_problem().is_some() {
             return None;
         }
         let save = state.has_store().then(|| {
@@ -95,7 +103,7 @@ impl Page {
                 .py(SPACE_2)
                 .border_t_1()
                 .border_color(cx.theme().border)
-                .child("You have changes that are not saved.")
+                .child(self.save_bar_text())
                 .children(save),
         )
     }
@@ -149,7 +157,7 @@ impl Page {
                 self.revealed(("reveal-profile", position), button, window, cx)
             })
             .collect();
-        let add = secondary_button("profile-add", "Add copy", cx)
+        let add = secondary_button("profile-add", "New profile", cx)
             .on_click(cx.listener(|page, _, window, cx| page.add_profile(window, cx)));
         let remove = secondary_button("profile-remove", "Remove", cx)
             .disabled(!edit::can_remove(profiles, &self.selected))
@@ -173,7 +181,7 @@ impl Page {
             )
             .child(div().flex().gap(SPACE_2).child(add).child(remove))
             .when(profiles.list().len() == 1, |body| {
-                body.child(note("Add a copy to make a second profile."))
+                body.child(note("A new profile starts as a copy of this one."))
             })
             .when(kept, |body| {
                 body.child(note("This profile cannot be removed."))

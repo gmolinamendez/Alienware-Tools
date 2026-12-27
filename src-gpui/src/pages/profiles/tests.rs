@@ -160,6 +160,46 @@ fn a_file_that_cannot_be_used_shows_no_profiles(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_name_refused_on_save_is_explained_in_the_save_bar(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    page.update_in(cx, |page, window, cx| page.add_profile(window, cx));
+    cx.run_until_parked();
+
+    page.update_in(cx, |page, window, cx| {
+        page.name
+            .update(cx, |input, cx| input.set_value("Default", window, cx));
+        page.save(window, cx);
+        assert_eq!(Some(page.save_bar_text()), page.notice);
+    });
+}
+
+#[gpui_kit::test]
+fn a_file_that_becomes_unusable_leaves_no_save_button(cx: &mut TestAppContext) {
+    let folder = std::env::temp_dir().join(format!("alien-spoiled-{}", std::process::id()));
+    assert!(std::fs::create_dir_all(&folder).is_ok());
+    assert!(
+        Store::new(folder.clone())
+            .save(&AppConfig::default())
+            .is_ok()
+    );
+    cx.executor().allow_parking();
+    cx.update(|cx| start(Some(Store::new(folder.clone())), cx));
+    cx.run_until_parked();
+    let (page, cx) = cx.add_window_view(Page::new);
+    cx.run_until_parked();
+    page.update_in(cx, |page, window, cx| page.add_profile(window, cx));
+    cx.run_until_parked();
+    page.update(cx, |page, cx| assert!(page.save_bar(cx).is_some()));
+    assert!(std::fs::write(folder.join("settings.json"), "not json").is_ok());
+
+    page.update_in(cx, |page, window, cx| page.save(window, cx));
+    cx.run_until_parked();
+
+    page.update(cx, |page, cx| assert!(page.save_bar(cx).is_none()));
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[gpui_kit::test]
 fn missing_hardware_only_gives_a_reason_for_its_own_side(cx: &mut TestAppContext) {
     cx.update(|cx| {
         gpui_kit::init(cx);

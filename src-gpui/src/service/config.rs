@@ -17,6 +17,7 @@ use super::Service;
 
 const NO_FOLDER: &str =
     "Windows gives no app data folder inside your profile, so nothing can be saved.";
+const NOT_MOVED: &str = "The old file could not be moved. Another program may have it open.";
 /// How long after the last change the settings are saved.
 pub(super) const AUTOSAVE_DELAY: Duration = Duration::from_secs(1);
 
@@ -111,7 +112,7 @@ impl ConfigState {
 }
 
 /// An error with what caused it.
-pub(super) fn describe(error: &dyn std::error::Error) -> String {
+fn describe(error: &dyn std::error::Error) -> String {
     match error.source() {
         Some(source) => format!("{error}: {}", describe(source)),
         None => error.to_string(),
@@ -291,8 +292,8 @@ impl Service {
                 self.save(Scope::All, cx);
             }
             Err(error) => {
-                let problem = format!("The old file could not be moved: {error}");
-                self.config.save_problem = Some(problem);
+                eprintln!("Could not move the settings file: {error}");
+                self.config.save_problem = Some(NOT_MOVED.to_owned());
             }
         }
         cx.notify();

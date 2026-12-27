@@ -1,10 +1,11 @@
 //! The banner for what the service has to say. The window shows it above every
 //! page.
 
+use alien_store::{FolderError, LoadError};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App};
 
-use super::config::{ConfigState, describe};
+use super::config::ConfigState;
 use super::{Request, send, state};
 use crate::components::banner::{BannerKind, banner as strip};
 use crate::components::button::secondary_button;
@@ -21,13 +22,23 @@ pub(super) fn contents(config: &ConfigState) -> Option<(String, Option<Action>)>
         let problem = config.save_problem()?.to_owned();
         return Some((problem, config.has_store().then_some(Action::Retry)));
     };
-    let problem = describe(&**problem);
-    let mut message = format!("Settings were not loaded: {problem}. Nothing was changed.");
     // Set if keeping the old file was asked for and did not work.
-    if let Some(failed) = config.save_problem().filter(|_| config.has_store()) {
-        message = format!("{failed}. {message}");
-    }
+    let failed = config.save_problem().filter(|_| config.has_store());
+    let message = failed.map_or_else(|| not_loaded(problem), str::to_owned);
     Some((message, config.can_keep_old().then_some(Action::KeepOld)))
+}
+
+/// Short, because the banner is one line: no paths and no parser detail.
+fn not_loaded(problem: &LoadError) -> String {
+    let reason = match problem {
+        LoadError::Folder(FolderError::Link(_)) => "the app's data folder is a link or junction",
+        LoadError::Folder(FolderError::Io(_)) => "the app's data folder could not be opened",
+        LoadError::Read(_) => "the file could not be read",
+        LoadError::TooLarge => "the file is too large",
+        LoadError::Damaged(_) => "the file is damaged",
+        LoadError::UnknownVersion(_) => "the file is from another version of the app",
+    };
+    format!("Settings were not loaded: {reason}. Nothing was changed.")
 }
 
 pub fn banner(cx: &App) -> Option<AnyElement> {

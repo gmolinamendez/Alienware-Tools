@@ -11,6 +11,7 @@
 
 mod banner;
 mod config;
+mod control;
 pub mod instance;
 mod lighting;
 pub mod options;
@@ -21,12 +22,13 @@ mod tests;
 use std::sync::Arc;
 
 use alien_backend::ReadBackend;
-use alien_core::{AppSettings, FanSettings, Profiles};
+use alien_core::{AppSettings, CpuBoostMode, FanSettings, Profiles, SavedCurve, XmpProfile};
 use alien_store::Store;
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task, Window};
 
 pub use banner::banner;
 pub use config::ConfigState;
+pub use control::{Control, CurveRefusal, LastWrite, Phase, Setting, WriteOutcome};
 pub use lighting::Lighting;
 pub use telemetry::Telemetry;
 
@@ -54,6 +56,30 @@ pub enum Request {
     /// For a file that cannot be used: keep it under another name and save
     /// the configuration in memory in its place.
     KeepOldAndStartNew,
+    /// Send only from the enable dialog, once the user has confirmed.
+    EnableControl,
+    /// Also the retry after a disable that failed, and how curves are stopped.
+    DisableControl,
+    /// `index` counts the power states the machine reports.
+    ApplyPowerMode {
+        index: usize,
+    },
+    /// Hold the fans on these curves, or change to them while curves run.
+    ApplyCurves(Vec<SavedCurve>),
+    ApplyCpuBoost {
+        plugged_in: CpuBoostMode,
+        on_battery: CpuBoostMode,
+    },
+    /// Send only from its own confirmation dialog, which names the value.
+    ApplyTcc {
+        celsius: u8,
+    },
+    /// Send only from its own confirmation dialog, which names the profile.
+    ApplyXmp {
+        profile: XmpProfile,
+    },
+    /// Read the CPU boost mode. It is never polled.
+    ReadCpuBoost,
 }
 
 pub struct Service {
@@ -61,6 +87,7 @@ pub struct Service {
     store: Option<Store>,
     telemetry: Telemetry,
     lighting: Lighting,
+    control: Control,
     config: ConfigState,
     window_visible: bool,
     reading: bool,
@@ -112,6 +139,7 @@ impl Service {
             store,
             telemetry: Telemetry::default(),
             lighting: Lighting::default(),
+            control: Control::default(),
             window_visible: true,
             reading: false,
             polling: Task::ready(()),
@@ -126,6 +154,10 @@ impl Service {
 
     pub fn lighting(&self) -> &Lighting {
         &self.lighting
+    }
+
+    pub fn control(&self) -> &Control {
+        &self.control
     }
 
     pub fn config(&self) -> &ConfigState {
@@ -144,6 +176,15 @@ impl Service {
             Request::SaveConfig => self.save_config(cx),
             Request::RetrySave => self.retry_save(cx),
             Request::KeepOldAndStartNew => self.keep_old_and_start_new(cx),
+            // The control session is not built yet.
+            Request::EnableControl
+            | Request::DisableControl
+            | Request::ApplyPowerMode { .. }
+            | Request::ApplyCurves(_)
+            | Request::ApplyCpuBoost { .. }
+            | Request::ApplyTcc { .. }
+            | Request::ApplyXmp { .. }
+            | Request::ReadCpuBoost => {}
         }
     }
 }

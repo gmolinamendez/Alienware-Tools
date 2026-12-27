@@ -13,8 +13,10 @@ mod process;
 pub use backend::{BackendError, ReadBackend};
 pub use cli::CliBackend;
 pub use control::{
-    Command, CoolingControl, CoolingPermit, DisableError, DisableReport, ModeSource,
-    OverclockingConfirmer, TccConfirmation, ThermalWriter, Written, XmpConfirmation,
+    Command, CoolingControl, CoolingPermit, DisableError, DisableReport, EnableError, FanLoop,
+    FanPlan, LoopEvent, LoopExit, LoopReport, LoopSettings, ModeSource, OverclockingConfirmer,
+    Restore, SensorCurve, StartError, StopRequest, TccConfirmation, ThermalWriter, Written,
+    XmpConfirmation,
 };
 pub use mock::{MockBackend, MockScenario};
 pub use process::{OutputStream, ProcessError, ProcessLimits};

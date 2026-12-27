@@ -39,6 +39,9 @@ pub(super) fn heading(text: &'static str) -> impl IntoElement {
         .child(text)
 }
 
+const UNCHECKED_NAMES: &str =
+    "Light names come from a similar model and may be wrong until checked.";
+
 pub(super) fn note(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
     div()
         .text_size(TYPE_LABEL)
@@ -118,6 +121,7 @@ impl Page {
         let devices: Vec<_> = devices.map(|device| device_lights(device, cx)).collect();
         let inventory = self.lights.inventory.as_ref();
         let keyboard_not_found = inventory.is_some_and(|i| i.keyboard_not_found);
+        let names_unchecked = inventory.is_some_and(|i| i.names_unchecked);
         let own_group =
             inventory.is_some_and(|i| i.zones.iter().any(|z| z.id == DetectedZone::ALL_LIGHTS));
         let about_zones = if own_group {
@@ -134,6 +138,9 @@ impl Page {
             .flex_col()
             .gap(SPACE_3)
             .children(devices)
+            .when(names_unchecked, |grid| {
+                grid.child(note(UNCHECKED_NAMES, cx))
+            })
             .when(keyboard_not_found, |grid| grid.child(missing_keyboard(cx)))
             .child(note(about_zones, cx))
     }

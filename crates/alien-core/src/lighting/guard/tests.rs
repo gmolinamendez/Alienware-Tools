@@ -34,6 +34,7 @@ fn inventory(api_version: Option<u8>) -> LightingInventory {
         }],
         zones: Vec::new(),
         keyboard_not_found: false,
+        names_unchecked: false,
     }
 }
 

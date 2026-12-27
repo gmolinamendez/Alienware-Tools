@@ -47,7 +47,7 @@ pub(crate) fn complete(model: Option<&str>, inventory: &mut LightingInventory) {
     let mut unlisted_light = false;
     for device in inventory.devices.iter_mut().filter(|d| is_controller(d)) {
         found = true;
-        add_lights(known, device);
+        inventory.names_unchecked |= add_lights(known, device);
         unlisted_light |= device.lights.iter().any(|light| !known.lists(light.id));
     }
     if !found {
@@ -88,24 +88,31 @@ fn is_controller(device: &DetectedDevice) -> bool {
     (device.vendor_id, device.product_id) == CONTROLLER
 }
 
-fn add_lights(known: &KnownModel, device: &mut DetectedDevice) {
+/// Whether an ordinary light got its name from the table.
+fn add_lights(known: &KnownModel, device: &mut DetectedDevice) -> bool {
+    let mut named = false;
     for &(id, name, power_button) in known.lights {
         match device.lights.iter_mut().find(|light| light.id == id) {
             Some(light) => {
                 if light.name.trim().is_empty() {
+                    named |= !power_button;
                     name.clone_into(&mut light.name);
                 }
                 light.power_button |= power_button;
             }
-            None => device.lights.push(DetectedLight {
-                id,
-                name: name.to_owned(),
-                power_button,
-                indicator: false,
-            }),
+            None => {
+                named |= !power_button;
+                device.lights.push(DetectedLight {
+                    id,
+                    name: name.to_owned(),
+                    power_button,
+                    indicator: false,
+                });
+            }
         }
     }
     device.lights.sort_by_key(|light| light.id);
+    named
 }
 
 fn flag_power_buttons(inventory: &mut LightingInventory) {

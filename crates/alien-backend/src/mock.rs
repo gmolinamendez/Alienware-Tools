@@ -154,6 +154,7 @@ impl ReadBackend for MockBackend {
                 light_count: 1,
             }],
             keyboard_not_found: false,
+            names_unchecked: false,
         })
     }
 }

@@ -32,6 +32,7 @@ fn completed(model: Option<&str>, lights: Vec<DetectedLight>) -> LightingInvento
         devices: vec![controller(lights)],
         zones: Vec::new(),
         keyboard_not_found: false,
+        names_unchecked: false,
     };
     complete(model, &mut inventory);
     inventory
@@ -103,6 +104,7 @@ fn a_per_key_keyboard_has_its_own_mapping() {
         ],
         zones: Vec::new(),
         keyboard_not_found: false,
+        names_unchecked: false,
     };
     complete(MODEL, &mut inventory);
 
@@ -140,4 +142,14 @@ fn light_4_is_never_an_ordinary_write_and_light_3_is_refused() -> Result<(), Lig
         Err(LightingError::UnknownLight(address(3)))
     );
     Ok(())
+}
+
+#[test]
+fn names_from_the_table_are_marked_unchecked() {
+    let named = |id| light(id, "Mine");
+
+    assert!(completed(MODEL, vec![light(0, "")]).names_unchecked);
+    // Only the power button is left to name, and that one is certain.
+    assert!(!completed(MODEL, vec![named(0), named(1), named(2)]).names_unchecked);
+    assert!(!completed(None, vec![light(0, "")]).names_unchecked);
 }

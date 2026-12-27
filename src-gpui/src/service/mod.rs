@@ -12,6 +12,7 @@
 mod banner;
 mod config;
 pub mod instance;
+mod lighting;
 pub mod options;
 mod telemetry;
 #[cfg(test)]
@@ -26,6 +27,7 @@ use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task, Window};
 
 pub use banner::banner;
 pub use config::ConfigState;
+pub use lighting::Lighting;
 pub use telemetry::Telemetry;
 
 /// Something a page asks for. The result shows up in [`Service`]. Every check
@@ -34,6 +36,8 @@ pub use telemetry::Telemetry;
 pub enum Request {
     /// Read now, whether or not a read is due.
     Refresh,
+    /// Read the lights once. They are never polled.
+    ReadLighting,
     /// Replace the settings in memory. They are saved by themselves. Ignored
     /// while loading, as is the next request.
     ChangeSettings(Box<AppSettings>),
@@ -56,6 +60,7 @@ pub struct Service {
     backend: Arc<dyn ReadBackend>,
     store: Option<Store>,
     telemetry: Telemetry,
+    lighting: Lighting,
     config: ConfigState,
     window_visible: bool,
     reading: bool,
@@ -106,6 +111,7 @@ impl Service {
             config: ConfigState::new(store.is_some()),
             store,
             telemetry: Telemetry::default(),
+            lighting: Lighting::default(),
             window_visible: true,
             reading: false,
             polling: Task::ready(()),
@@ -118,6 +124,10 @@ impl Service {
         &self.telemetry
     }
 
+    pub fn lighting(&self) -> &Lighting {
+        &self.lighting
+    }
+
     pub fn config(&self) -> &ConfigState {
         &self.config
     }
@@ -125,6 +135,7 @@ impl Service {
     fn handle(&mut self, request: Request, cx: &mut Context<Self>) {
         match request {
             Request::Refresh => self.read(cx),
+            Request::ReadLighting => self.read_lighting(cx),
             Request::ChangeSettings(settings) => self.change_settings(*settings, cx),
             Request::ChangeProfiles {
                 profiles,

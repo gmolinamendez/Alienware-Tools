@@ -61,6 +61,15 @@ $null = Test-Case 'two fans stop' 'Level 160 (a0)' 54 2 'does not report 4 fans'
 $sent = Test-Case 'a tool with another hash is not run' 'Level 160 (a0)' 54 4 'runs only the stand-in' 1 'AAAA'
 if ($sent.Count -ne 0) { Write-Host 'FAIL a tool with the wrong hash ran'; $failures++ } else { Write-Host 'ok   it was never started' }
 
+# A result file that cannot be written must not hide the outcome or the reminder.
+$env:STANDIN_MODE = 'Level 160 (a0)'
+$env:STANDIN_DEGREES = 54
+$env:STANDIN_FANS = 4
+$said = & $shell -NoProfile -ExecutionPolicy Bypass -File $script -Rehearsal -ToolPath $standIn -StandInSha256 $hash -OutputFolder (Join-Path $folder 'missing') 6>&1 | Out-String
+if ($said -match 'All read-only checks finished' -and $said -match 'Open the old AlienFan app again now' -and
+    $said -match 'could not be written') { Write-Host 'ok   a blocked result folder hides nothing' }
+else { Write-Host 'FAIL a blocked result folder'; Write-Host $said; $failures++ }
+
 Remove-Item -LiteralPath $folder -Recurse -Force
 if ($failures) { Write-Host "$failures failed"; exit 1 }
 Write-Host 'all passed'

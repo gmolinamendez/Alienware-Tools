@@ -351,6 +351,31 @@ power-mode and G-Mode test plan in
 
 ---
 
+## Phase D: first start of the preview app
+
+The release package (`scripts/package/`) is the first build that uses the real hardware as soon as it
+opens. **Only the owner starts it.** No agent and no CI job runs a packaged build; it is tested by
+its contents, its manifest and unit tests of its start checks. Do this step only after Phase A has
+passed.
+
+1. **Before.** Close the old app with the three steps of precondition 2. Keep a temperature monitor
+   visible.
+2. **Install.** Unzip the package, open "Terminal (Admin)" in that folder and run
+   `powershell -ExecutionPolicy Bypass -File .\install.ps1`. It checks the file hashes and installs
+   into `C:\Program Files\Alienware Tools`. Nothing is set to start with Windows.
+3. **First start.** Open "Alienware Tools (preview)" from the Start menu and allow the administrator
+   prompt. The name in the prompt says it is unofficial.
+4. **What to expect.** The status bar says the hardware is used, not test data. Overview shows the
+   four fans, the temperatures and the current power mode, and they match the temperature monitor.
+   Control is off ("Read-only"): nothing changes on the computer.
+5. **Stop** and close the app if a value is plainly wrong, the power mode reads `Manual`, or a
+   temperature stays above 85 °C. Then open the old app again.
+6. **Uninstall.** Close the app, then run in "Terminal (Admin)":
+   `powershell -ExecutionPolicy Bypass -File "$env:ProgramFiles\Alienware Tools\uninstall.ps1"`.
+   It asks before it removes the settings. Open the old app again.
+
+---
+
 ## Open question for lighting writes
 
 Does a colour sent by the app show on this PC while Dell's LightFX library is loaded? The source says

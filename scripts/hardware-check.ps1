@@ -67,6 +67,8 @@ function Invoke-Tool([string[]]$commands) {
     $output = $process.StandardOutput.ReadToEndAsync()
     if (-not $process.WaitForExit($SlowestAllowedMs)) {
         $process.Kill()
+        # Until it has gone, the copy it runs from cannot be deleted.
+        $process.WaitForExit()
         Stop-Check 'the tool did not answer within 5 seconds.'
     }
     $clock.Stop()
@@ -107,13 +109,13 @@ function Add-Timings([string]$what, [int[]]$times) {
 
 # The index of each power mode, asked the way the tool asks it. Reads only.
 function Add-PowerModeTable {
-    $awcc = Get-CimInstance -Namespace root\WMI -ClassName AWCCWmiMethodFunction | Select-Object -First 1
+    $awcc = Get-CimInstance -Namespace root\WMI -ClassName AWCCWmiMethodFunction -OperationTimeoutSec 5 | Select-Object -First 1
     if ($null -eq $awcc) { Stop-Check 'the power mode table could not be read.' }
     Add-Line 'Power mode index -> ID'
     Add-Line '0 -> 0x00 (Manual)'
     $index = 1
     for ($i = 0; $i -lt 64; $i++) {
-        $value = (Invoke-CimMethod -InputObject $awcc -MethodName Thermal_Information -Arguments @{ arg2 = [uint32](3 + 256 * $i) }).argr
+        $value = (Invoke-CimMethod -InputObject $awcc -MethodName Thermal_Information -Arguments @{ arg2 = [uint32](3 + 256 * $i) } -OperationTimeoutSec 5).argr
         if ($null -eq $value -or $value -eq 0 -or $value -eq -1 -or $value -eq [uint32]::MaxValue) { break }
         if ($value -ge 0xA0 -and $value -lt 0x100) {
             Add-Line ('{0} -> 0x{1:X2}' -f $index, $value)
@@ -157,6 +159,24 @@ function Test-Start {
     Add-Line 'Lighting tool: not run by this script.'
 }
 
+# Asking wakes the graphics card. It gets the same time limit as the tool.
+function Get-GpuTemperature([string]$query) {
+    $start = New-Object System.Diagnostics.ProcessStartInfo
+    $start.FileName = $query
+    $start.Arguments = '--query-gpu=temperature.gpu --format=csv,noheader'
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $process = [System.Diagnostics.Process]::Start($start)
+    $output = $process.StandardOutput.ReadToEndAsync()
+    if (-not $process.WaitForExit($SlowestAllowedMs)) {
+        $process.Kill()
+        $process.WaitForExit()
+        return '--'
+    }
+    return $output.Result.Trim()
+}
+
 function Test-SleepingGpu {
     Show-Step 'Step 2 of 3: temperatures while the graphics card sleeps (about 30 seconds)'
     Write-Host '  Close games and video, and unplug external screens.'
@@ -166,12 +186,12 @@ function Test-SleepingGpu {
         (Read-Safely @('temp')).Lines | Where-Object { $_ -match '^[^:]+: -?\d+$' } | ForEach-Object { Add-Line "  $_" }
         Start-Sleep -Seconds $script:GpuGapSeconds
     }
-    $query = Join-Path $env:SystemRoot 'System32\nvidia-smi.exe'
+    $query = Join-Path ([Environment]::GetFolderPath('Windows')) 'System32\nvidia-smi.exe'
     if ($Rehearsal -or -not (Test-Path -LiteralPath $query)) {
         Add-Line 'Awake reading: skipped, nvidia-smi was not used.'
         return
     }
-    Add-Line "Graphics card woken: $(& $query --query-gpu=temperature.gpu --format=csv,noheader) C by nvidia-smi"
+    Add-Line "Graphics card woken: $(Get-GpuTemperature $query) C by nvidia-smi"
     (Read-Safely @('temp')).Lines | Where-Object { $_ -match '^[^:]+: -?\d+$' } | ForEach-Object { Add-Line "  $_" }
 }
 
@@ -249,8 +269,9 @@ $script:IdleSeconds = if ($Rehearsal) { 0 } else { 10 }
 $script:SlowPolls = if ($Rehearsal) { 2 } else { 6 }
 $script:FastPolls = if ($Rehearsal) { 2 } else { 10 }
 
-$outcome = 'All read-only checks finished.'
-$failed = $false
+# What stays if the script is stopped with Ctrl+C.
+$outcome = 'STOP: the check was interrupted.'
+$failed = $true
 try {
     Add-Line 'Alienware read-only hardware check'
     Add-Line "Date: $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
@@ -259,31 +280,38 @@ try {
     Test-Start
     Test-SleepingGpu
     Test-Cost
+    $outcome = 'All read-only checks finished.'
+    $failed = $false
 }
 catch {
-    $failed = $true
     $outcome = "$($_.Exception.Message)"
     if ($outcome -notlike 'STOP:*') { $outcome = "STOP: unexpected error: $outcome" }
 }
 finally {
+    # Said first, so that a result file that cannot be written hides none of it.
+    Write-Host ''
+    Write-Host $outcome
+    Write-Host $Reopen -ForegroundColor Yellow
+    Write-Host $Restore
     if ($script:WorkFolder) { Remove-Item -LiteralPath $script:WorkFolder -Recurse -Force -ErrorAction SilentlyContinue }
-}
 
-Add-Line ''
-Add-Line $outcome
-Add-Line $Reopen
-Add-Line $Restore
-# Error texts can carry paths, and paths carry the user name.
-$text = $report -join "`r`n"
-foreach ($private in @($env:USERPROFILE, $env:USERNAME, $env:COMPUTERNAME)) {
-    if ($private) { $text = $text -ireplace [regex]::Escape($private), '(removed)' }
+    Add-Line ''
+    Add-Line $outcome
+    Add-Line $Reopen
+    Add-Line $Restore
+    # Error texts can carry paths, and paths carry the user name.
+    $text = $report -join "`r`n"
+    foreach ($private in @($env:USERPROFILE, $env:USERNAME, $env:COMPUTERNAME)) {
+        if ($private) { $text = $text -ireplace [regex]::Escape($private), '(removed)' }
+    }
+    $file = Join-Path $OutputFolder ("alien-hardware-check-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    try {
+        Set-Content -LiteralPath $file -Value $text -Encoding UTF8
+        Write-Host "Results: $file"
+    }
+    catch {
+        Write-Host 'The result file could not be written. The results follow:'
+        Write-Host $text
+    }
 }
-$file = Join-Path $OutputFolder ("alien-hardware-check-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
-Set-Content -LiteralPath $file -Value $text -Encoding UTF8
-
-Write-Host ''
-Write-Host $outcome
-Write-Host "Results: $file"
-Write-Host $Reopen -ForegroundColor Yellow
-Write-Host $Restore
 if ($failed) { exit 1 }

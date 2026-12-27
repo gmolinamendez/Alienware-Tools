@@ -62,9 +62,11 @@ function Set-AdminManifest([string]$program) {
 }
 
 function Assert-Package([string]$program) {
-    $details = [Diagnostics.FileVersionInfo]::GetVersionInfo($program)
-    if ($details.FileDescription -ne 'Alienware Tools (preview) - unofficial, not from Dell') {
-        throw "unexpected description: $($details.FileDescription)"
+    # Read as Explorer and the Windows prompt do. .NET's FileVersionInfo returns nothing here.
+    $folder = (New-Object -ComObject Shell.Application).Namespace($stage)
+    $description = $folder.ParseName((Split-Path -Leaf $program)).ExtendedProperty('System.FileDescription')
+    if ($description -ne 'Alienware Tools (preview) - unofficial, not from Dell') {
+        throw "unexpected description: $description"
     }
     # The subsystem field of the program header: 2 is a window program without a console.
     $bytes = [IO.File]::ReadAllBytes($program)

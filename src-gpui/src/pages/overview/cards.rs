@@ -7,7 +7,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{Action, AnyElement, App, Context, SharedString, div};
 
 use super::Page;
-use super::data::{Problem, Thermal, fan_text};
+use super::data::{Problem, Thermal};
 use crate::app::{ShowFans, ShowLighting};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
@@ -21,17 +21,17 @@ const LIGHTING_UNSAFE: &str = "Lighting is unavailable. It cannot be read on thi
                                without risking a change to the lights.";
 
 impl Page {
-    pub(super) fn cooling_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn cooling_card(&self, cx: &mut Context<Self>) -> AnyElement {
         let state = self
             .missing_thermal("retry-cooling", cx)
             .unwrap_or_else(|| match self.thermal() {
                 Some(Ok(read)) => CardState::Ready(cooling_summary(read, cx)),
                 _ => CardState::Loading,
             });
-        card("Cooling", state, cx)
+        card("Cooling", state, cx).into_any_element()
     }
 
-    pub(super) fn lighting_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn lighting_card(&self, cx: &mut Context<Self>) -> AnyElement {
         let lighting = self.reading.as_ref().map(|reading| &reading.lighting);
         let state = match lighting {
             None => CardState::Loading,
@@ -51,7 +51,7 @@ impl Page {
                 retry: self.retry_button("retry-lighting", "Retry", texts::RETRY, cx),
             },
         };
-        card("Lighting", state, cx)
+        card("Lighting", state, cx).into_any_element()
     }
 }
 
@@ -78,13 +78,13 @@ fn cooling_summary(read: &Thermal, cx: &mut App) -> AnyElement {
             Some(percent) => meter(
                 SharedString::from(format!("overview-fan-{}", fan.index)),
                 name,
-                fan_text(fan),
+                fan.speed_text(),
                 Some(percent.min(100) as f32),
                 Level::Normal,
                 cx,
             )
             .into_any_element(),
-            None => fact(name, fan_text(fan), cx).into_any_element(),
+            None => fact(name, fan.speed_text(), cx).into_any_element(),
         };
         explain(id, label, texts::FAN, row).tab_stop()
     });

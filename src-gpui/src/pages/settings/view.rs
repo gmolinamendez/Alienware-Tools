@@ -41,7 +41,7 @@ impl Render for Page {
             .p(padding)
             .bg(cx.theme().background)
             .child(self.section_list(window, cx))
-            .child(self.form(cx))
+            .child(self.form(window, cx))
     }
 }
 
@@ -107,11 +107,21 @@ impl Page {
             }))
     }
 
-    fn form(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn form(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rows = self.section.rows();
         let failed = rows.iter().any(|row| self.hardware.read_failed(row.need));
+        let rows: Vec<_> = rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| {
+                let row = self.form_row(row, cx);
+                let id = ("reveal-setting", index);
+                self.reveal.block(id, window, cx).child(row)
+            })
+            .collect();
         div()
             .id(("settings-form", self.section as usize))
+            .track_scroll(&self.reveal.scroll)
             .flex_1()
             .min_w_0()
             .h_full()
@@ -125,12 +135,7 @@ impl Page {
                     .child(self.heading(cx))
                     .when(failed, |form| form.child(self.read_error(cx)))
                     // No gap between rows: the dividers separate them.
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .children(rows.iter().map(|row| self.form_row(row, cx))),
-                    ),
+                    .child(div().flex().flex_col().children(rows)),
             )
     }
 

@@ -11,5 +11,6 @@ pub mod locked;
 pub mod meter;
 pub mod metric_tile;
 pub mod power_mode;
+pub mod reveal;
 pub mod slider_field;
 pub mod status_pill;

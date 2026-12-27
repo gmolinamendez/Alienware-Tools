@@ -14,6 +14,7 @@ use gpui_kit::{App, Div, ElementId, FontWeight, Role, SharedString, Window, div}
 
 use super::explain::{Area, explain};
 use super::explanations;
+use super::reveal::Reveal;
 use crate::theme::{self, size::*};
 
 const COLUMNS: u16 = 4;
@@ -210,7 +211,11 @@ fn rating_rows(ratings: &Ratings) -> Option<[RatingRow; 3]> {
 
 /// Modes in a grid of four columns, so eight fit the minimum window. `selected` is the index of the current mode, if the
 /// machine reported one.
-pub fn power_mode_picker(modes: &[PowerModeOption], selected: Option<usize>) -> impl IntoElement {
+pub fn power_mode_picker(
+    modes: &[PowerModeOption],
+    selected: Option<usize>,
+    reveal: &Reveal,
+) -> impl IntoElement {
     div()
         .grid()
         .grid_cols(COLUMNS)
@@ -220,6 +225,7 @@ pub fn power_mode_picker(modes: &[PowerModeOption], selected: Option<usize>) -> 
                 index,
                 mode: mode.clone(),
                 current: selected == Some(index),
+                reveal: reveal.clone(),
             })
         }))
 }
@@ -229,6 +235,7 @@ struct ModeCard {
     index: usize,
     mode: PowerModeOption,
     current: bool,
+    reveal: Reveal,
 }
 
 impl RenderOnce for ModeCard {
@@ -238,7 +245,11 @@ impl RenderOnce for ModeCard {
             .use_keyed_state(("power-mode-area", self.index), cx, |_, _| Area::default())
             .read(cx)
             .clone();
-        mode_card(self.index, &self.mode, self.current, area, cx)
+        let card = mode_card(self.index, &self.mode, self.current, area, cx);
+        self.reveal
+            .block(("reveal-mode", self.index), window, cx)
+            .h_full()
+            .child(card)
     }
 }
 

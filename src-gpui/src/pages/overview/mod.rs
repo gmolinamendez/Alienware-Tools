@@ -16,6 +16,7 @@ use gpui_kit::{Context, Subscription, Task, Window};
 
 use self::data::{History, Reading};
 use crate::backend::backend;
+use crate::components::reveal::Reveal;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
 
@@ -24,6 +25,7 @@ pub struct Page {
     /// `None` until the first read returns.
     reading: Option<Reading>,
     history: History,
+    reveal: Reveal,
     /// Dropping it stops the polling.
     polling: Task<()>,
     _visibility: Subscription,
@@ -48,6 +50,7 @@ impl Page {
             backend,
             reading: None,
             history: History::default(),
+            reveal: Reveal::default(),
         }
     }
 
@@ -93,7 +96,9 @@ impl Page {
 mod tests {
     use super::*;
     use alien_backend::{MockBackend, MockScenario};
-    use gpui_kit::{Entity, TestAppContext, VisualTestContext};
+    use gpui_kit::{Entity, TestAppContext, VisualTestContext, px, size};
+    /// Past the tiles, the chart and the two summary cards.
+    const TAB_STOPS_TO_THE_POWER_MODES: usize = 16;
 
     fn page(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
         cx.update(|cx| {
@@ -138,5 +143,23 @@ mod tests {
         page.update(cx, |page, cx| page.set_visible(true, cx));
         cx.run_until_parked();
         page.read_with(cx, |page, _| assert_eq!(samples(page), 2));
+    }
+
+    #[gpui_kit::test]
+    fn tabbing_to_a_control_below_the_fold_scrolls_it_into_view(cx: &mut TestAppContext) {
+        let (page, cx) = page(cx);
+        cx.simulate_resize(size(px(1024.), px(528.)));
+        cx.run_until_parked();
+
+        for _ in 0..TAB_STOPS_TO_THE_POWER_MODES {
+            // A key press makes the next focus change a keyboard one.
+            cx.simulate_keystrokes("a");
+            cx.update(|window, cx| window.focus_next(cx));
+            cx.run_until_parked();
+        }
+
+        page.read_with(cx, |page, _| {
+            assert!(page.reveal.scroll.offset().y < px(0.));
+        });
     }
 }

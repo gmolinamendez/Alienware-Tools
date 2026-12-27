@@ -92,6 +92,7 @@ impl Page {
             })
             .children(states)
             .child(apply)
+            .child(self.maximum_fans(data, window, cx))
             .children(write_line(Setting::PowerMode, cx))
     }
 

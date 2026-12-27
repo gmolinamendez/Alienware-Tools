@@ -1,5 +1,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use alien_backend::{BackendError, MockBackend, MockScenario, ReadBackend};
 use alien_core::{Capabilities, LightingInventory, ThermalSnapshot};
@@ -171,4 +172,18 @@ fn the_services_banner_leaves_no_room_for_the_pages(cx: &mut TestAppContext) {
     let removed = std::fs::remove_dir_all(folder);
     assert!(!own, "two banners would show");
     assert!(removed.is_ok());
+}
+
+#[test]
+fn running_curves_add_no_more_than_a_sample_per_interval() {
+    let interval = Duration::from_secs(5);
+    let due = |seconds, running| {
+        let since = Some(Duration::from_secs(seconds));
+        sample_due(since, interval, running)
+    };
+
+    assert!(sample_due(None, interval, true));
+    assert!(!due(1, true));
+    assert!(due(5, true));
+    assert!(due(1, false));
 }

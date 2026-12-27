@@ -9,7 +9,7 @@ mod data;
 mod tests;
 mod view;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use alien_core::LightingInventory;
 use gpui_kit::{Context, Subscription, Task, Window};
@@ -21,6 +21,14 @@ use crate::service::{self, Request};
 
 /// How often the page checks whether the age of its reading has to change.
 const AGE_CHECK: Duration = Duration::from_secs(1);
+/// Readings do not arrive to the millisecond.
+const SAMPLE_SLACK: Duration = Duration::from_millis(500);
+
+/// Whether a new reading goes into the history. While curves run one arrives
+/// every second, and the history keeps to one per monitoring interval.
+fn sample_due(since_last: Option<Duration>, interval: Duration, curves_running: bool) -> bool {
+    !curves_running || since_last.is_none_or(|since| since + SAMPLE_SLACK >= interval)
+}
 
 pub struct Page {
     /// `None` until the first read returns.
@@ -29,6 +37,7 @@ pub struct Page {
     history: History,
     /// How many of the service's reads are in the history.
     reads: u64,
+    sampled_at: Option<Instant>,
     /// Why the latest read failed, also when an earlier one worked.
     problem: Option<Problem>,
     /// "12 s", set while the reading shown is old.
@@ -58,6 +67,7 @@ impl Page {
             lighting: None,
             history: History::default(),
             reads: 0,
+            sampled_at: None,
             problem: None,
             age: None,
             monitoring: true,
@@ -82,8 +92,13 @@ impl Page {
         let telemetry = service.telemetry();
         if telemetry.reads() != self.reads {
             self.reads = telemetry.reads();
-            let fresh = telemetry.snapshot().filter(|_| telemetry.error().is_none());
-            self.history.record(fresh);
+            let since_last = self.sampled_at.map(|at| at.elapsed());
+            let running = service.control().curves_running();
+            if sample_due(since_last, service.reading_interval(), running) {
+                let fresh = telemetry.snapshot().filter(|_| telemetry.error().is_none());
+                self.history.record(fresh);
+                self.sampled_at = Some(Instant::now());
+            }
         }
         self.thermal = data::thermal(telemetry);
         self.problem = telemetry.error().map(|error| Problem::from(&**error));

@@ -176,8 +176,10 @@ impl Render for Shell {
                 self.control
                     .update(cx, |ui, cx| ui.pill(cx).into_any_element()),
             );
-        let strip = (self.selected == PageId::Fans)
-            .then(|| self.control.update(cx, |ui, cx| ui.enabled_strip(cx)))
+        // One strip at a time, and the service's comes first.
+        let problem = crate::service::banner(cx);
+        let strip = (self.selected == PageId::Fans && problem.is_none())
+            .then(|| self.control.update(cx, |ui, cx| ui.strip(cx)))
             .flatten();
 
         div()
@@ -203,7 +205,7 @@ impl Render for Shell {
             .flex_col()
             .child(title)
             .child(self.tab_bar(cx))
-            .children(crate::service::banner(cx))
+            .children(problem)
             .children(strip)
             .child(
                 div()

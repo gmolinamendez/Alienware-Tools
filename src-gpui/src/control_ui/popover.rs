@@ -67,7 +67,7 @@ impl ControlUi {
             .children(problem.map(|problem| div().text_color(cx.theme().danger).child(problem)))
             .when(phase == Phase::Off, |content| {
                 content.child(
-                    secondary_button("enable-cooling", "Enable cooling control", cx)
+                    secondary_button("enable-cooling", "Turn control on", cx)
                         .disabled(busy)
                         .on_click(cx.listener(|ui, _, window, cx| {
                             ui.set_popover(false, cx);

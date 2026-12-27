@@ -4,13 +4,11 @@
 
 mod enable;
 mod popover;
+mod strip;
 mod written;
 
-use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Context, Subscription, Window};
+use gpui_kit::{Context, Subscription, Window};
 
-use crate::components::banner::{BannerKind, banner};
-use crate::components::button::secondary_button;
 use crate::components::confirm::{Confirmation, confirm};
 use crate::service::{self, Phase, Request};
 
@@ -91,17 +89,5 @@ impl ControlUi {
             window,
             cx,
         );
-    }
-
-    /// The strip on the tab of a domain that is enabled.
-    pub fn enabled_strip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let phase = service::state(cx).read(cx).control().phase();
-        (phase == Phase::On).then(|| {
-            let off = secondary_button("strip-disable", "Turn control off", cx)
-                .on_click(|_, _, cx| service::send(Request::DisableControl, cx));
-            let action = Some(off.into_any_element());
-            let message = "Cooling control is on.";
-            banner(BannerKind::ControlEnabled, message, action, cx).into_any_element()
-        })
     }
 }

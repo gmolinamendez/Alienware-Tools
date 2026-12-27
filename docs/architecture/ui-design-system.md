@@ -285,7 +285,7 @@ Nothing loops while idle: no pulses, glows or shimmer. Spinners appear only duri
 Every interactive component has: rest, hover, pressed, focus-visible (2 px `ring`), disabled
 (45% opacity, not focusable), and where relevant selected, loading and error. A control locked
 by the read-only state is different: it **stays focusable**, ignores activation, and shows a lock
-icon and the tooltip "Read-only. Enable control to apply." on hover and on focus.
+icon and the tooltip "Control is off" on hover and on focus.
 Draft editing stays enabled in read-only state (section 6).
 
 **Explanations.** Every new control gets one: one or two short sentences in plain words that say
@@ -573,13 +573,18 @@ user enables control. This is a deliberate change of behaviour.
 - **Lighting:** every write to a light device.
 - **System:** display refresh rate, AWCC service, start with Windows.
 
-**Status pill** (status bar, always visible): "Read-only" (lock icon) or "Control: cooling,
-lighting" (`write_fg`). Clicking it opens a popover with one Enable or Disable button per domain.
-While a domain is enabled, its tab shows a slim `write_bg` banner with "Disable".
+**Fans strip.** While control is off the Fans tab says "You can look, but not change anything yet."
+with "Turn control on", in a neutral colour, and gives the reason there when a start failed. While it
+is on it says so, with "Turn control off". While starting or stopping there is no button. A service
+banner takes its place.
 
-**Enable dialog.** Three short lines: nothing changes until you apply something; turning control off
+**Status pill** (status bar, always visible): "Read-only" (lock icon) or "Control: cooling,
+lighting" (`write_fg`). Clicking it opens a popover with "Turn control on" or "Turn control off".
+While a domain is enabled, its tab shows a slim `write_bg` banner with "Turn control off".
+
+**Turn-on dialog.** Three short lines: nothing changes until you apply something; turning control off
 or closing the app gives the fans back to the computer and says so if it cannot; choose a normal
-power mode before manual fans or curves. Buttons "Cancel" and "Enable cooling control". Saved
+power mode before manual fans or curves. Buttons "Cancel" and "Turn control on". Saved
 preference never enables a domain. The promises behind the second line: the app leaves manual fan
 mode and resets fan boost, the previous power mode is restored if that setting is on, and the CPU
 boost mode goes back to what it was, unless something else changed it. Listing the active profile's

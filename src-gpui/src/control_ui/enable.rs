@@ -1,11 +1,11 @@
-//! The dialog that turns cooling control on.
+//! The dialog that turns control on.
 
 use gpui_kit::{App, Window};
 
 use crate::components::confirm::{Confirmation, confirm};
 use crate::service::{Request, send};
 
-const ACTION: &str = "Enable cooling control";
+const ACTION: &str = "Turn control on";
 
 /// What the user agrees to. Turning control on writes nothing by itself.
 const TERMS: [&str; 3] = [

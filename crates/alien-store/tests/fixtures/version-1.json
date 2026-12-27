@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "settings": {
+    "application": {
+      "start_with_windows": true,
+      "start_minimised": true,
+      "check_for_updates": false,
+      "switch_profiles_automatically": true,
+      "ignore_desktop": true,
+      "caps_lock_blink": false
+    },
+    "monitoring": {
+      "enabled": false,
+      "polling_interval": 750,
+      "disk_sensors": false
+    },
+    "cooling": {
+      "forced_control": true,
+      "restore_previous_power_mode": false,
+      "overclocking_controls": true
+    },
+    "lighting": {
+      "lights_on": false,
+      "keep_power_lights_on": false,
+      "dimmed": true,
+      "dim_level": 10,
+      "dim_power_lights": true,
+      "follow_screen_state": true,
+      "gamma_correction": false,
+      "names_on_grid": true,
+      "off_after_seconds": 30,
+      "software_effects": false
+    },
+    "battery": {
+      "lights_off": true,
+      "dim_lights": true,
+      "pause_fan_control": true,
+      "pause_effects": true,
+      "refresh_rate": 60
+    },
+    "shortcuts": { "global_hotkeys": false },
+    "system": { "disable_awcc_service": true }
+  },
+  "shared_fans": {
+    "power_modes": { "ac": 160, "battery": null },
+    "curves": []
+  },
+  "default_profile": "Quiet",
+  "profiles": [
+    {
+      "name": "Quiet",
+      "priority": true,
+      "dim_lights": true,
+      "software_effects": false,
+      "refresh_rate": 165,
+      "fans": {
+        "power_modes": { "ac": 0, "battery": 161 },
+        "curves": [
+          {
+            "fan": 1,
+            "sensor": 2,
+            "sensor_name": "GPU",
+            "points": [[0, 0], [60, 40], [100, 100]]
+          }
+        ]
+      },
+      "lights": [
+        {
+          "vendor_id": 6268,
+          "product_id": 1360,
+          "light": 3,
+          "actions": [
+            { "effect": "morph", "colour": [1, 2, 3], "speed": 4, "length": 5 }
+          ]
+        }
+      ],
+      "triggers": {
+        "ac_power": true,
+        "battery_power": true,
+        "key": 120,
+        "applications": ["C:\\Games\\game.exe", "D:\\Tools"],
+        "only_when_active": true,
+        "lock_screen": true
+      }
+    }
+  ]
+}

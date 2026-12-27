@@ -11,7 +11,12 @@ use super::menus::Menu;
 use super::{Page, words};
 
 impl Page {
-    pub(super) fn power(&self, profile: &Profile, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn power(
+        &self,
+        profile: &Profile,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let unusable = self.hardware.fans;
         let own = Switch::new("own-fans")
             .label("Give this profile its own power and fan settings")
@@ -20,24 +25,28 @@ impl Page {
             .on_click(cx.listener(|page, &on: &bool, window, cx| {
                 page.set_own_fans(on, window, cx);
             }));
+        let own = explained(
+            own,
+            "Off: the settings shared by all profiles are used. Turning it off deletes this \
+             profile's modes and curves.",
+            cx,
+        );
         let body = column()
             .children(unusable.map(|reason| note(reason, cx)))
-            .child(explained(
-                own,
-                "Off: the settings shared by all profiles are used. Turning it off deletes this \
-                 profile's modes and curves.",
-                cx,
-            ));
+            .child(self.revealed("reveal-own-fans", own, window, cx));
         let Some(fans) = &profile.fans else {
             return section("Power mode", body, cx);
         };
         let without_plugged_in = fans.power_modes().is_none();
+        let disabled = unusable.is_some();
         let body = body
-            .child(self.menu("Plugged in", Menu::PluggedIn, unusable.is_some()))
+            .child(self.menu("Plugged in", Menu::PluggedIn, disabled, window, cx))
             .child(self.menu(
                 "On battery",
                 Menu::Battery,
-                unusable.is_some() || without_plugged_in,
+                disabled || without_plugged_in,
+                window,
+                cx,
             ));
         section("Power mode", body, cx)
     }

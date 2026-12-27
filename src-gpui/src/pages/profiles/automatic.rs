@@ -29,10 +29,7 @@ impl Page {
             }));
         let summary = words::triggers(&profile.triggers);
         let header = row().child(toggle).child(note(summary, cx));
-        let header = self
-            .reveal
-            .block("automatic-header", window, cx)
-            .child(header);
+        let header = self.revealed("reveal-automatic", header, window, cx);
         let triggers = open.then(|| self.triggers(profile, window, cx));
         let body = column().child(header).children(triggers);
         section("Switch to this profile automatically", body, cx)
@@ -66,29 +63,29 @@ impl Page {
             |profile, on| profile.triggers.lock_screen = on,
             cx,
         );
-        let switches = column().child(plugged_in).child(battery).child(lock);
-        let switches = self
-            .reveal
-            .block("automatic-power", window, cx)
-            .child(switches);
-        let programs = self.programs(profile, cx);
-        let programs = self
-            .reveal
-            .block("automatic-programs", window, cx)
-            .child(programs);
-        let key = self.menu("With a shortcut key", Menu::Key, false);
-        let key = self.reveal.block("automatic-key", window, cx).child(key);
+        let plugged_in = self.revealed("reveal-on-ac", plugged_in, window, cx);
+        let battery = self.revealed("reveal-on-battery", battery, window, cx);
+        let lock = self.revealed("reveal-on-lock", lock, window, cx);
+        let programs = self.programs(profile, window, cx);
+        let key = self.menu("With a shortcut key", Menu::Key, false, window, cx);
         column()
             .child(note(
                 "Works when \"Switch profiles automatically\" is on in Settings.",
                 cx,
             ))
-            .child(switches)
+            .child(plugged_in)
+            .child(battery)
+            .child(lock)
             .child(programs)
             .child(key)
     }
 
-    fn programs(&self, profile: &Profile, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn programs(
+        &self,
+        profile: &Profile,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let Triggers {
             applications,
             only_when_active,
@@ -107,14 +104,19 @@ impl Page {
                     .min_w_0()
                     .truncate()
                     .child(path.as_str().to_string());
-                row().flex_nowrap().child(path).child(remove)
+                let line = row().flex_nowrap().child(path).child(remove);
+                self.revealed(("reveal-path", position), line, window, cx)
             })
             .collect();
         let add = secondary_button("add-path", "Add program", cx)
             .on_click(cx.listener(|page, _, window, cx| page.add_application(window, cx)));
-        let field = div()
-            .flex_1()
-            .child(Input::new(&self.application).aria_label("Program or folder path"));
+        let field = Input::new(&self.application).aria_label("Program or folder path");
+        let field = self
+            .revealed("reveal-path-field", field, window, cx)
+            .flex_1();
+        let add = self.revealed("reveal-add-path", add, window, cx);
+        let rules = (!paths.is_empty())
+            .then(|| self.program_rules(*only_when_active, profile.priority, window, cx));
         let error = self.path_error.clone();
         let warning = cx.theme().warning;
         column()
@@ -132,9 +134,7 @@ impl Page {
                 "The app only checks whether the program is open. It never starts it.",
                 cx,
             ))
-            .when(!paths.is_empty(), |body| {
-                body.child(self.program_rules(*only_when_active, profile.priority, cx))
-            })
+            .children(rules)
     }
 
     /// These two only mean something once a program is listed.
@@ -142,6 +142,7 @@ impl Page {
         &self,
         only_when_active: bool,
         priority: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let active = self.switch(
@@ -158,10 +159,13 @@ impl Page {
             |profile, on| profile.priority = on,
             cx,
         );
-        column().child(active).child(explained(
+        let priority = explained(
             priority,
             "If programs of several profiles are open, this one is chosen.",
             cx,
-        ))
+        );
+        column()
+            .child(self.revealed("reveal-only-active", active, window, cx))
+            .child(self.revealed("reveal-priority", priority, window, cx))
     }
 }

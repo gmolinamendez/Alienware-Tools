@@ -68,8 +68,7 @@ impl Page {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let list = self.list(profiles, stacked, cx);
-        let list = self.reveal.block("profile-list", window, cx).child(list);
+        let list = self.list(profiles, stacked, window, cx);
         let detail = self.detail(window, cx);
         div()
             .flex()
@@ -91,6 +90,7 @@ impl Page {
         &self,
         profiles: &Profiles,
         stacked: bool,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let rows: Vec<_> = profiles
@@ -116,13 +116,14 @@ impl Page {
                         .text_size(TYPE_LABEL)
                         .child("Default")
                 });
-                secondary_button(("profile", position), name.clone(), cx)
+                let button = secondary_button(("profile", position), name.clone(), cx)
                     .children(mark)
                     .when(selected, |button| button.primary())
                     .selected(selected)
                     .on_click(cx.listener(move |page, _, window, cx| {
                         page.select(name.clone(), window, cx);
-                    }))
+                    }));
+                self.revealed(("reveal-profile", position), button, window, cx)
             })
             .collect();
         let add = secondary_button("profile-add", "Add copy", cx)
@@ -130,6 +131,8 @@ impl Page {
         let remove = secondary_button("profile-remove", "Remove", cx)
             .disabled(!edit::can_remove(profiles, &self.selected))
             .on_click(cx.listener(|page, _, window, cx| page.ask_to_remove(window, cx)));
+        let add = self.revealed("reveal-profile-add", add, window, cx);
+        let remove = self.revealed("reveal-profile-remove", remove, window, cx);
         let muted = cx.theme().muted_foreground;
         let note = |text: &'static str| div().text_size(TYPE_LABEL).text_color(muted).child(text);
         let body = div()

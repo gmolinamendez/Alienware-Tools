@@ -6,7 +6,7 @@ use gpui_kit::component::input::Input;
 use gpui_kit::component::select::Select;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Context, Pixels, SharedString, Window, div, px};
+use gpui_kit::{AnyElement, App, Context, Div, Pixels, SharedString, Window, div, px};
 
 use super::Page;
 use super::actions::Group;
@@ -60,46 +60,36 @@ impl Page {
         self.menus.sync(&profile, window, cx);
         let notice = self.notice.clone();
         let warning = cx.theme().warning;
-        let naming = self.naming(&profile, window, cx);
-        let power = self.power(&profile, cx);
-        let lighting = self.lighting(&profile, cx);
-        let screen = self.screen(cx);
-        let operations = self.operations(cx);
-        let fans = self.fans(&profile, cx);
-        let automatic = self.automatic(&profile, window, cx);
-        let cards = [
-            ("name-card", naming),
-            ("power-card", power),
-            ("lights-card", lighting),
-            ("screen-card", screen),
-            ("reset-card", operations),
-        ];
-        let reveal = self.reveal.clone();
-        let mut cards = cards
-            .map(|(id, card)| reveal.block(id, window, cx).child(card))
-            .into_iter();
         column()
             .gap(SPACE_3)
             .max_w(DETAIL_WIDTH)
             .children(notice.map(|notice| div().text_color(warning).child(notice)))
-            .children(cards.by_ref().take(2))
-            .children(fans)
-            .children(cards.by_ref().take(2))
-            // Reveals its own parts: open, it can be taller than the window.
-            .child(automatic)
-            .children(cards)
+            .child(self.naming(&profile, window, cx))
+            .child(self.power(&profile, window, cx))
+            .children(self.fans(&profile, cx))
+            .child(self.lighting(&profile, window, cx))
+            .child(self.screen(window, cx))
+            .child(self.automatic(&profile, window, cx))
+            .child(self.operations(window, cx))
             .into_any_element()
     }
 
     /// A menu with its label beside it.
-    pub(super) fn menu(&self, label: &'static str, menu: Menu, disabled: bool) -> impl IntoElement {
-        row().child(div().w(LABEL_WIDTH).child(label)).child(
-            div().w(MENU_WIDTH).child(
-                Select::new(self.menus.state(menu))
-                    .accessibility_label(label)
-                    .disabled(disabled),
-            ),
-        )
+    pub(super) fn menu(
+        &self,
+        label: &'static str,
+        menu: Menu,
+        disabled: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Div {
+        let select = Select::new(self.menus.state(menu))
+            .accessibility_label(label)
+            .disabled(disabled);
+        let line = row()
+            .child(div().w(LABEL_WIDTH).child(label))
+            .child(div().w(MENU_WIDTH).child(select));
+        self.revealed(("reveal-menu", menu as usize), line, window, cx)
     }
 
     /// A switch that stores what it shows in the selected profile.
@@ -142,9 +132,11 @@ impl Page {
             secondary_button("profile-default", "Make default", cx)
                 .on_click(cx.listener(|page, _, _, cx| page.make_default(cx)))
         });
-        let name = div()
-            .flex_1()
-            .child(Input::new(&self.name).aria_label("Profile name"));
+        let name = Input::new(&self.name).aria_label("Profile name");
+        let name = self.revealed("reveal-name", name, window, cx).flex_1();
+        let rename = self.revealed("reveal-rename", rename, window, cx);
+        let default = default.map(|button| self.revealed("reveal-default", button, window, cx));
+        let apply = self.revealed("reveal-apply", apply, window, cx);
         let body = column()
             .child(row().child(name).child(rename))
             .child(row().children(default).child(apply))
@@ -157,14 +149,17 @@ impl Page {
         section("Name", body, cx)
     }
 
-    fn operations(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn operations(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let buttons: Vec<_> = Group::ALL
             .into_iter()
             .enumerate()
             .map(|(position, (group, label))| {
-                secondary_button(("reset", position), label, cx).on_click(cx.listener(
-                    move |page, _, window, cx| page.ask_to_reset(group, label, window, cx),
-                ))
+                let button = secondary_button(("reset", position), label, cx).on_click(
+                    cx.listener(move |page, _, window, cx| {
+                        page.ask_to_reset(group, label, window, cx);
+                    }),
+                );
+                self.revealed(("reveal-reset", position), button, window, cx)
             })
             .collect();
         section("Reset", row().children(buttons), cx)

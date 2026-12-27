@@ -2,9 +2,10 @@ use std::num::NonZeroU8;
 use std::sync::Arc;
 
 use alien_backend::{MockBackend, MockScenario};
+use alien_core::{Applications, Profile, ProfileLights};
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::prelude::*;
-use gpui_kit::{Entity, TestAppContext, VisualTestContext};
+use gpui_kit::{Entity, TestAppContext, VisualTestContext, px, size};
 
 use super::actions::Group;
 use super::hardware::probe;
@@ -190,4 +191,70 @@ fn own_settings_with_something_to_lose_are_not_deleted_without_asking(cx: &mut T
     page.update(cx, |page, _| {
         assert!(page.profile().is_some_and(|profile| profile.fans.is_some()));
     });
+}
+
+#[gpui_kit::test]
+fn tab_keeps_the_focused_control_in_view_with_long_lists(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    cx.simulate_resize(size(px(1024.), px(480.)));
+    page.update_in(cx, |page, window, cx| {
+        window.activate_window();
+        page.select("Gaming".into(), window, cx);
+        page.change(lengthen_lists, cx);
+        page.automatic_open = true;
+    });
+    cx.run_until_parked();
+    // A key press makes the focus changes keyboard ones.
+    cx.simulate_keystrokes("a");
+
+    for backwards in [false, true] {
+        // More steps than there are controls, so that every one is visited.
+        for step in 0..90 {
+            page.update(cx, |page, _| page.reveal.focused_block.set(None));
+            cx.update(|window, cx| {
+                if backwards {
+                    window.focus_prev(cx);
+                } else {
+                    window.focus_next(cx);
+                }
+            });
+            cx.run_until_parked();
+            // Draw again, at the position the page scrolled to.
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+
+            let (block, view) = page.update(cx, |page, _| {
+                let reveal = &page.reveal;
+                (reveal.focused_block.get(), reveal.scroll.bounds())
+            });
+            let Some(block) = block else {
+                panic!("step {step}, backwards {backwards}: focus is in no block");
+            };
+            assert!(
+                block.top() >= view.top() - px(1.) && block.bottom() <= view.bottom() + px(1.),
+                "step {step}, backwards {backwards}: {block:?} is outside {view:?}"
+            );
+        }
+    }
+}
+
+/// 30 programs and 30 lights: lists far taller than the window.
+fn lengthen_lists(profile: &mut Profile) {
+    let paths: Vec<String> = (0..30)
+        .map(|number| format!("C:\\Games\\{number}.exe"))
+        .collect();
+    if let Ok(applications) = Applications::try_from(paths) {
+        profile.triggers.applications = applications;
+    }
+    let Some(first) = profile.lights.settings().first().cloned() else {
+        return;
+    };
+    let settings = (0..30).map(|light| {
+        let mut setting = first.clone();
+        setting.light.light = light;
+        setting
+    });
+    if let Ok(lights) = ProfileLights::from_saved(settings.collect()) {
+        profile.lights = lights;
+    }
 }

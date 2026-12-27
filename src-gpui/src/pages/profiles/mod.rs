@@ -20,7 +20,7 @@ use std::num::NonZeroU8;
 use alien_core::{AppConfig, Profile, ProfileError, Profiles, RefreshRate};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, Entity, SharedString, Subscription, Task, Window};
+use gpui_kit::{App, Context, Div, ElementId, Entity, SharedString, Subscription, Task, Window};
 
 use crate::components::reveal::Reveal;
 use hardware::Hardware;
@@ -158,6 +158,19 @@ impl Page {
         }
         cx.notify();
         accepted
+    }
+
+    /// A control the page scrolls to when the keyboard moves to it. One block
+    /// per control: a whole card can be taller than the window.
+    fn revealed(
+        &self,
+        id: impl Into<ElementId>,
+        control: impl IntoElement,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Div {
+        let block = self.reveal.block(id, window, cx);
+        block.flex().flex_col().child(control)
     }
 
     /// Stores what was chosen in a menu.

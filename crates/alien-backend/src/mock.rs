@@ -27,6 +27,9 @@ pub enum MockScenario {
     NoLightDevice,
     NotAdministrator,
     Unavailable,
+    /// The owner's PC as the old app shows it: four fans, two of them at 0
+    /// RPM, and eleven sensors under the user's names.
+    FourFans,
 }
 
 /// Fixed data for development and tests, which writes change in memory only.
@@ -40,7 +43,7 @@ pub struct MockBackend {
 #[derive(Debug)]
 struct MockState {
     power_mode: u8,
-    boosts: [u32; 2],
+    boosts: [u32; 4],
     tcc: u8,
     xmp_profile: u8,
 }
@@ -49,7 +52,7 @@ impl Default for MockState {
     fn default() -> Self {
         Self {
             power_mode: 0xa0,
-            boosts: [0; 2],
+            boosts: [0; 4],
             tcc: 100,
             xmp_profile: 0,
         }
@@ -70,7 +73,7 @@ impl MockBackend {
 
     fn check_thermal(&self) -> Result<(), BackendError> {
         match self.scenario {
-            MockScenario::Normal | MockScenario::NoLightDevice => Ok(()),
+            MockScenario::Normal | MockScenario::NoLightDevice | MockScenario::FourFans => Ok(()),
             MockScenario::NoFanDevice => Err(BackendError::NoFanDevice),
             MockScenario::NotAdministrator => Err(BackendError::NotAdministrator),
             MockScenario::Unavailable => Err(BackendError::Unavailable),
@@ -81,9 +84,13 @@ impl MockBackend {
 impl ReadBackend for MockBackend {
     fn capabilities(&self) -> Result<Capabilities, BackendError> {
         self.check_thermal()?;
+        let (fan_count, sensor_count) = match self.scenario {
+            MockScenario::FourFans => (4, 11),
+            _ => (2, 2),
+        };
         Ok(Capabilities {
-            fan_count: 2,
-            sensor_count: 2,
+            fan_count,
+            sensor_count,
             power_state_count: 4,
             g_mode: true,
             tcc: true,
@@ -95,16 +102,13 @@ impl ReadBackend for MockBackend {
     fn thermal_snapshot(&self) -> Result<ThermalSnapshot, BackendError> {
         self.check_thermal()?;
         let state = self.state();
-        let [cpu_boost, gpu_boost] = state.boosts;
+        let (fans, temperatures) = match self.scenario {
+            MockScenario::FourFans => (four_fans(state.boosts), eleven_sensors()),
+            _ => (two_fans(state.boosts), two_sensors()),
+        };
         Ok(ThermalSnapshot {
-            fans: vec![
-                fan(0, FanRole::Cpu, 2400, 5200, cpu_boost),
-                fan(1, FanRole::Gpu, 2100, 5000, gpu_boost),
-            ],
-            temperatures: vec![
-                temperature("CPU Internal Thermistor", 54.0),
-                temperature("GPU Internal Thermistor", 49.0),
-            ],
+            fans,
+            temperatures,
             power_mode: Some(power_mode(state.power_mode)),
             g_mode: Some(state.power_mode == PowerMode::G_MODE_RAW),
             tcc: Some(TccReading {
@@ -199,6 +203,45 @@ fn power_mode(raw: u8) -> PowerMode {
     }
 }
 
+fn two_fans([cpu, gpu, ..]: [u32; 4]) -> Vec<FanReading> {
+    vec![
+        fan(0, FanRole::Cpu, 2400, 5200, cpu),
+        fan(1, FanRole::Gpu, 2100, 5000, gpu),
+    ]
+}
+
+/// The second and fourth fan read 0 RPM whatever their boost: why they do on
+/// the real PC is not known.
+fn four_fans([first, second, third, fourth]: [u32; 4]) -> Vec<FanReading> {
+    vec![
+        fan(0, FanRole::Cpu, 2249, 5200, first),
+        fan(1, FanRole::Cpu, 0, 5200, second),
+        fan(2, FanRole::Gpu, 2134, 5000, third),
+        fan(3, FanRole::Gpu, 0, 5000, fourth),
+    ]
+}
+
+fn two_sensors() -> Vec<TemperatureReading> {
+    vec![
+        temperature("CPU Internal Thermistor", 54.0),
+        temperature("GPU Internal Thermistor", 49.0),
+    ]
+}
+
+/// The last sensor reads 0, which counts as unread.
+fn eleven_sensors() -> Vec<TemperatureReading> {
+    let esif = [55.0, 52.0, 47.0, 45.0, 44.0, 41.0, 39.0, 36.0, 0.0];
+    let named = [
+        temperature("I9 13900HX", 54.0),
+        temperature("RTX 4090", 49.0),
+    ];
+    let numbered = esif
+        .iter()
+        .enumerate()
+        .map(|(number, &degrees)| temperature(&format!("ESIF sensor {number}"), degrees));
+    named.into_iter().chain(numbered).collect()
+}
+
 fn fan(index: usize, role: FanRole, rpm: u32, max_rpm: u32, boost: u32) -> FanReading {
     FanReading {
         index,
@@ -236,6 +279,37 @@ mod tests {
 
         assert_eq!(backend.thermal_snapshot()?, backend.thermal_snapshot()?);
         assert!(!backend.lighting_inventory()?.devices.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn four_fan_scenario_matches_the_owners_pc() -> Result<(), BackendError> {
+        let backend = MockBackend::new(MockScenario::FourFans);
+        let capabilities = backend.capabilities()?;
+        let snapshot = backend.thermal_snapshot()?;
+
+        assert_eq!(snapshot.fans.len(), capabilities.fan_count);
+        assert_eq!(snapshot.temperatures.len(), capabilities.sensor_count);
+        let fans: Vec<_> = snapshot
+            .fans
+            .iter()
+            .map(|fan| (fan.name(), fan.rpm.map(Rpm::get)))
+            .collect();
+        assert_eq!(
+            fans,
+            [
+                ("CPU fan 1".to_owned(), Some(2249)),
+                ("CPU fan 2".to_owned(), Some(0)),
+                ("GPU fan 3".to_owned(), Some(2134)),
+                ("GPU fan 4".to_owned(), Some(0)),
+            ]
+        );
+        let names = alien_core::featured_sensors(&snapshot.temperatures)
+            .map(|index| index.map(|index| snapshot.temperatures[index].name.as_str()));
+        assert_eq!(
+            names,
+            [Some("I9 13900HX"), Some("RTX 4090"), Some("ESIF sensor 0")]
+        );
         Ok(())
     }
 

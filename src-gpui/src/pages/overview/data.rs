@@ -4,7 +4,8 @@ use std::collections::VecDeque;
 
 use alien_backend::{BackendError, ReadBackend};
 use alien_core::{
-    Capabilities, FanReading, FanRole, LightingInventory, PowerMode, ThermalSnapshot,
+    Capabilities, FanReading, LightingInventory, PowerMode, Rpm, TemperatureReading,
+    ThermalSnapshot, featured_sensors,
 };
 
 use crate::components::power_mode::{PowerModeOption, sample_modes};
@@ -61,46 +62,8 @@ impl Reading {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Sensor {
-    Cpu,
-    Gpu,
-    Board,
-}
-
-impl Sensor {
-    pub const ALL: [Self; 3] = [Self::Cpu, Self::Gpu, Self::Board];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Cpu => "CPU",
-            Self::Gpu => "GPU",
-            Self::Board => "Board",
-        }
-    }
-
-    /// The BIOS gives sensors free text names only.
-    fn of(name: &str) -> Self {
-        let name = name.to_ascii_uppercase();
-        if name.contains("CPU") {
-            Self::Cpu
-        } else if name.contains("GPU") {
-            Self::Gpu
-        } else {
-            Self::Board
-        }
-    }
-
-    /// The first reading of this kind, in degrees Celsius.
-    pub fn read(self, snapshot: &ThermalSnapshot) -> Option<f32> {
-        snapshot
-            .temperatures
-            .iter()
-            .filter(|reading| Self::of(&reading.name) == self)
-            .find_map(|reading| reading.temperature)
-            .map(|temperature| temperature.get())
-    }
-}
+/// Temperature tiles and chart series, one per featured sensor.
+pub const SENSOR_SLOTS: usize = 3;
 
 /// The cards to show and which one is current. "Max (G-Mode)" shows only where
 /// G-Mode is supported, and the current mode is listed even if the sample list
@@ -120,22 +83,38 @@ pub fn listed_modes(g_mode: bool, current: Option<u8>) -> (Vec<PowerModeOption>,
     (modes, selected)
 }
 
-pub fn fan_name(fan: &FanReading) -> String {
-    match fan.role {
-        FanRole::Cpu => "CPU fan".to_owned(),
-        FanRole::Gpu => "GPU fan".to_owned(),
-        FanRole::Other => format!("Fan {}", fan.index + 1),
+/// "2400 RPM · 46 % of BIOS maximum", as far as the machine reported it. 0 is a
+/// real reading, so it is never "--".
+pub fn fan_text(fan: &FanReading) -> String {
+    match (fan.rpm.map(Rpm::get), fan.percent_of_max()) {
+        (Some(0), _) => "0 RPM · Not spinning".to_owned(),
+        (Some(rpm), Some(percent)) => format!("{rpm} RPM · {percent} % of BIOS maximum"),
+        (Some(rpm), None) => format!("{rpm} RPM"),
+        (None, _) => "--".to_owned(),
     }
 }
 
-/// "2400 RPM · 46 % of BIOS maximum", as far as the machine reported it.
-pub fn fan_text(fan: &FanReading) -> String {
-    match (fan.rpm, fan.percent_of_max()) {
-        (Some(rpm), Some(percent)) => {
-            format!("{} RPM · {percent} % of BIOS maximum", rpm.get())
+/// The line under the fan tile. More than two fans do not fit as a list; the
+/// cooling card names each one.
+pub fn fan_summary(fans: &[FanReading]) -> String {
+    let speed = |fan: &FanReading| fan.rpm.map(Rpm::get);
+    if fans.is_empty() {
+        "No reading".to_owned()
+    } else if fans.len() > 2 {
+        let stopped = fans.iter().filter(|fan| speed(fan) == Some(0)).count();
+        match stopped {
+            0 => format!("{} fans", fans.len()),
+            _ => format!("{} fans · {stopped} not spinning", fans.len()),
         }
-        (Some(rpm), None) => format!("{} RPM", rpm.get()),
-        (None, _) => "--".to_owned(),
+    } else {
+        let list: Vec<String> = fans
+            .iter()
+            .map(|fan| {
+                let rpm = speed(fan).map_or_else(|| "--".to_owned(), |rpm| rpm.to_string());
+                format!("{} {rpm}", fan.name())
+            })
+            .collect();
+        list.join(" · ")
     }
 }
 
@@ -167,9 +146,36 @@ impl Series {
     }
 }
 
+/// The history of one featured place, under the name of the sensor in it.
+#[derive(Default)]
+pub struct Slot {
+    /// `None` until a sensor was read into this place.
+    name: Option<String>,
+    pub series: Series,
+}
+
+impl Slot {
+    pub fn name(&self) -> &str {
+        self.name.as_deref().unwrap_or("Temperature")
+    }
+
+    /// Starts a new series if another sensor takes the place, so that no
+    /// reading ever shows under another sensor's name.
+    fn record(&mut self, sensor: Option<&TemperatureReading>) {
+        if let Some(sensor) = sensor
+            && self.name.as_deref() != Some(sensor.name.as_str())
+        {
+            self.name = Some(sensor.name.clone());
+            self.series = Series::default();
+        }
+        self.series
+            .push(sensor.and_then(TemperatureReading::degrees));
+    }
+}
+
 #[derive(Default)]
 pub struct History {
-    temperatures: [Series; Sensor::ALL.len()],
+    pub slots: [Slot; SENSOR_SLOTS],
     /// Speed of the fastest fan, percent of its BIOS maximum.
     pub fans: Series,
 }
@@ -177,18 +183,15 @@ pub struct History {
 impl History {
     pub fn record(&mut self, reading: &Reading) {
         let snapshot = reading.thermal.as_ref().ok().map(|read| &read.snapshot);
-        for (sensor, series) in Sensor::ALL.iter().zip(&mut self.temperatures) {
-            series.push(snapshot.and_then(|snapshot| sensor.read(snapshot)));
+        let sensors = snapshot.map_or(&[][..], |snapshot| &snapshot.temperatures);
+        for (slot, position) in self.slots.iter_mut().zip(featured_sensors(sensors)) {
+            slot.record(position.and_then(|position| sensors.get(position)));
         }
         let fastest = snapshot.and_then(|snapshot| {
             let percents = snapshot.fans.iter().filter_map(FanReading::percent_of_max);
             percents.max().map(|percent| percent as f32)
         });
         self.fans.push(fastest);
-    }
-
-    pub fn temperature(&self, sensor: Sensor) -> &Series {
-        &self.temperatures[sensor as usize]
     }
 }
 
@@ -225,10 +228,10 @@ mod tests {
     fn a_failed_read_leaves_a_gap_and_keeps_the_session_maximum() {
         let mut history = History::default();
         history.record(&read(MockScenario::Normal));
-        let max = history.temperature(Sensor::Cpu).session_max;
+        let max = history.slots[0].series.session_max;
         history.record(&read(MockScenario::Unavailable));
 
-        let cpu = history.temperature(Sensor::Cpu);
+        let cpu = &history.slots[0].series;
         assert!(max.is_some());
         assert_eq!(cpu.session_max, max);
         assert_eq!(cpu.samples().last(), Some(None));
@@ -249,6 +252,32 @@ mod tests {
     fn a_current_mode_outside_the_sample_list_gets_its_own_card() {
         let (modes, selected) = listed_modes(true, Some(165));
         assert_eq!(selected.map(|index| modes[index].raw), Some(165));
+    }
+
+    #[test]
+    fn each_tile_carries_its_sensors_own_name() {
+        let mut history = History::default();
+        history.record(&read(MockScenario::FourFans));
+        let names = history.slots.each_ref().map(Slot::name);
+        assert_eq!(names, ["I9 13900HX", "RTX 4090", "ESIF sensor 0"]);
+    }
+
+    #[test]
+    fn another_sensor_in_a_place_starts_a_new_series() {
+        let mut history = History::default();
+        history.record(&read(MockScenario::Normal));
+        history.record(&read(MockScenario::FourFans));
+        assert_eq!(history.slots[0].series.known().len(), 1);
+    }
+
+    #[test]
+    fn a_fan_at_0_rpm_reads_as_not_spinning() {
+        let Ok(thermal) = read(MockScenario::FourFans).thermal else {
+            unreachable!("the mock has fans");
+        };
+        let fans = thermal.snapshot.fans;
+        assert_eq!(fan_text(&fans[1]), "0 RPM · Not spinning");
+        assert_eq!(fan_summary(&fans), "4 fans · 2 not spinning");
     }
 
     #[test]

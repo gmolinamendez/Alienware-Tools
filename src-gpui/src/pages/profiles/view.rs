@@ -101,10 +101,20 @@ impl Page {
                 let name = profile.name.clone();
                 let selected = name == self.selected;
                 let mark = (name == profiles.default_name()).then(|| {
-                    let mark = div().text_size(TYPE_LABEL).child("Default");
-                    mark.when(!selected, |mark| {
-                        mark.text_color(cx.theme().muted_foreground)
-                    })
+                    let theme = cx.theme();
+                    let colour = if selected {
+                        theme.primary_foreground
+                    } else {
+                        theme.muted_foreground
+                    };
+                    div()
+                        .px(SPACE_1)
+                        .rounded(theme.radius)
+                        .border_1()
+                        .border_color(colour)
+                        .text_color(colour)
+                        .text_size(TYPE_LABEL)
+                        .child("Default")
                 });
                 secondary_button(("profile", position), name.clone(), cx)
                     .children(mark)

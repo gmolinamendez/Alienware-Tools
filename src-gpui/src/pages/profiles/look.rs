@@ -20,7 +20,7 @@ impl Page {
         );
         let effects = self.switch(
             "effects",
-            "Moving light effects",
+            "Live light effects",
             profile.software_effects,
             |profile, on| profile.software_effects = on,
             cx,

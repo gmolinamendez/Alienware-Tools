@@ -163,6 +163,8 @@ impl Page {
     /// Stores what was chosen in a menu.
     fn pick(&mut self, menu: Menu, value: Option<u16>, cx: &mut Context<Self>) {
         let byte = value.and_then(|value| u8::try_from(value).ok());
+        self.menus.forget(menu);
+        cx.notify();
         match menu {
             Menu::Refresh => {
                 let rate = value.and_then(|hz| RefreshRate::try_from(hz).ok());

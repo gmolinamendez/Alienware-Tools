@@ -2,6 +2,8 @@ use std::num::NonZeroU8;
 use std::sync::Arc;
 
 use alien_backend::{MockBackend, MockScenario};
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::prelude::*;
 use gpui_kit::{Entity, TestAppContext, VisualTestContext};
 
 use super::actions::Group;
@@ -118,5 +120,74 @@ fn menus_follow_the_profile_and_keep_an_unlisted_value(cx: &mut TestAppContext) 
             shown(Menu::Battery, page, cx),
             Some("Same as plugged in".into())
         );
+    });
+}
+
+#[gpui_kit::test]
+fn a_menu_is_chosen_from_and_closed_with_the_keyboard(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    let shown = |page: &Entity<Page>, cx: &mut VisualTestContext| {
+        page.update(cx, |page, cx| {
+            let state = page.menus.state(Menu::Refresh).read(cx);
+            let rate = page.profile().and_then(|profile| profile.refresh_rate);
+            (
+                state.selected_value().cloned(),
+                rate.map(|rate| rate.hertz()),
+            )
+        })
+    };
+    let open = |page: &Entity<Page>, cx: &mut VisualTestContext| {
+        page.update_in(cx, |page, window, cx| {
+            window.activate_window();
+            let menu = page.menus.state(Menu::Refresh).clone();
+            menu.update(cx, |menu, cx| menu.focus(window, cx));
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+    };
+
+    open(&page, cx);
+    cx.simulate_keystrokes("down");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(shown(&page, cx), (Some("60 Hz".into()), Some(60)));
+
+    open(&page, cx);
+    cx.simulate_keystrokes("down");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(shown(&page, cx), (Some("60 Hz".into()), Some(60)));
+}
+
+#[gpui_kit::test]
+fn own_settings_with_something_to_lose_are_not_deleted_without_asking(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(cx);
+        crate::backend::init(cx);
+    });
+    let mut page = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|cx| Page::new(window, cx));
+        page = Some(view.clone());
+        gpui_kit::component::Root::new(view, window, cx)
+    });
+    cx.run_until_parked();
+    let Some(page) = page else {
+        panic!("no page");
+    };
+
+    page.update_in(cx, |page, window, cx| {
+        page.select("Gaming".into(), window, cx);
+        page.set_own_fans(false, window, cx);
+    });
+    cx.run_until_parked();
+
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+    page.update(cx, |page, _| {
+        assert!(page.profile().is_some_and(|profile| profile.fans.is_some()));
     });
 }

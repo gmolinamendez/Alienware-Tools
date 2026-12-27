@@ -4,7 +4,7 @@ use alien_core::{FanSettings, PowerModes, Profile};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Context};
+use gpui_kit::{AnyElement, Context, Window};
 
 use super::detail::{column, explained, note, section};
 use super::menus::Menu;
@@ -17,8 +17,8 @@ impl Page {
             .label("Give this profile its own power and fan settings")
             .checked(profile.fans.is_some())
             .disabled(unusable.is_some())
-            .on_click(cx.listener(|page, &on: &bool, _, cx| {
-                page.change(|profile| profile.fans = on.then(FanSettings::default), cx);
+            .on_click(cx.listener(|page, &on: &bool, window, cx| {
+                page.set_own_fans(on, window, cx);
             }));
         let body = column()
             .children(unusable.map(|reason| note(reason, cx)))
@@ -40,6 +40,30 @@ impl Page {
                 unusable.is_some() || without_plugged_in,
             ));
         section("Power mode", body, cx)
+    }
+
+    /// Turning the settings off asks first if there is something to lose.
+    pub(super) fn set_own_fans(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let fans = self.profile().and_then(|profile| profile.fans.as_ref());
+        if !on && fans.is_some_and(|fans| *fans != FanSettings::default()) {
+            let change = format!(
+                "The power modes and fan curves of \"{}\" are deleted.",
+                self.selected
+            );
+            let title = "Use the shared settings";
+            self.ask(
+                title,
+                "Delete",
+                vec![change.into()],
+                window,
+                cx,
+                |page, _, cx| {
+                    page.change(|profile| profile.fans = None, cx);
+                },
+            );
+        } else {
+            self.change(|profile| profile.fans = on.then(FanSettings::default), cx);
+        }
     }
 
     /// Nothing to show unless the profile holds curves.

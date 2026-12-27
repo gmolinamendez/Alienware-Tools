@@ -151,7 +151,7 @@ impl Page {
         });
     }
 
-    fn ask(
+    pub(super) fn ask(
         &mut self,
         title: &'static str,
         action: &'static str,

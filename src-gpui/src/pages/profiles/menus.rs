@@ -70,6 +70,9 @@ struct Slot {
     state: Entity<SelectState<Options>>,
     /// What each entry of the menu stands for.
     values: Vec<Option<u16>>,
+    /// The stored value the menu was last set to. While the menu is open its
+    /// highlighted row differs, and must be left alone.
+    shown: Option<Option<u16>>,
 }
 
 pub struct Menus {
@@ -96,6 +99,7 @@ impl Menus {
             Slot {
                 state,
                 values: Vec::new(),
+                shown: None,
             }
         });
         Self {
@@ -121,8 +125,6 @@ impl Menus {
             if !values.contains(&stored) {
                 values.push(stored);
             }
-            let row = values.iter().position(|value| *value == stored);
-            let index = row.map(|row| IndexPath::default().row(row));
             let changed = values != slot.values;
             if changed {
                 let labels: Vec<SharedString> = values
@@ -134,11 +136,20 @@ impl Menus {
                     state.set_items(SearchableVec::new(labels), window, cx);
                 });
             }
-            if changed || slot.state.read(cx).selected_index(cx) != index {
+            if changed || slot.shown != Some(stored) {
+                slot.shown = Some(stored);
+                let row = slot.values.iter().position(|value| *value == stored);
+                let index = row.map(|row| IndexPath::default().row(row));
                 slot.state.update(cx, |state, cx| {
                     state.set_selected_index(index, window, cx);
                 });
             }
         }
+    }
+
+    /// Sets the menu again from the profile, even if the stored value did not
+    /// change: a refused choice must not stay on screen.
+    pub fn forget(&mut self, menu: Menu) {
+        self.slots[menu as usize].shown = None;
     }
 }

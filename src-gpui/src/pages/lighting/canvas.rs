@@ -6,7 +6,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Context, SharedString, div};
+use gpui_kit::{App, Context, SharedString, Window, div};
 
 use super::{Layout, Page, sizes};
 use crate::theme::size::*;
@@ -47,7 +47,12 @@ pub(super) fn note(text: impl Into<SharedString>, cx: &App) -> impl IntoElement 
 }
 
 impl Page {
-    pub(super) fn zone_rail(&self, layout: Layout, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn zone_rail(
+        &self,
+        layout: Layout,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let zones = self.lights.inventory.iter().flat_map(|i| &i.zones);
         let rows: Vec<_> = zones
             .map(|zone| {
@@ -67,7 +72,9 @@ impl Page {
                         page.sync_controls(window, cx);
                         cx.notify();
                     }));
-                div()
+                self.reveals
+                    .rail
+                    .block(("reveal-zone", u64::from(id)), window, cx)
                     .flex()
                     .items_center()
                     .child(
@@ -82,6 +89,7 @@ impl Page {
         let empty = rows.is_empty();
         panel(cx)
             .id("zones")
+            .track_scroll(&self.reveals.rail.scroll)
             .w(layout.rail)
             .flex_none()
             .overflow_y_scroll()

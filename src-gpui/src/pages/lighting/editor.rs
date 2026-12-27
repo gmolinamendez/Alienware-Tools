@@ -27,10 +27,16 @@ impl Page {
         let apply =
             locked_control("apply-zone", "Apply to zone", NO_WRITES, window, cx).into_any_element();
         let draft = self.zone_draft();
-        let body = draft.map(|draft| self.chain_editor(&draft.chain, cx).into_any_element());
+        let body = draft.map(|draft| {
+            self.chain_editor(&draft.chain, window, cx)
+                .into_any_element()
+        });
+        let reveal = &self.reveals.strip;
+        let header = reveal.block("reveal-effect", window, cx);
         let theme = cx.theme();
         div()
             .id("editor-strip")
+            .track_scroll(&reveal.scroll)
             .h(layout.strip)
             .flex_none()
             .overflow_y_scroll()
@@ -43,7 +49,7 @@ impl Page {
             .flex_col()
             .gap(SPACE_2)
             .child(
-                div()
+                header
                     .flex()
                     .items_center()
                     .justify_between()
@@ -56,7 +62,12 @@ impl Page {
             })
     }
 
-    fn chain_editor(&self, chain: &ChainDraft, cx: &mut Context<Self>) -> impl IntoElement {
+    fn chain_editor(
+        &self,
+        chain: &ChainDraft,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let chips: Vec<_> = (0..chain.len())
             .map(|index| {
                 secondary_button(("action", index), (index + 1).to_string(), cx)
@@ -78,12 +89,16 @@ impl Page {
                 page.change_chain(window, cx, ChainDraft::remove);
             }));
         let controls = &self.controls;
+        let reveal = &self.reveals.strip;
+        let actions = reveal.block("reveal-actions", window, cx);
+        let effect = reveal.block("reveal-colour", window, cx);
+        let timing = reveal.block("reveal-timing", window, cx);
         div()
             .flex()
             .flex_col()
             .gap(SPACE_2)
             .child(
-                div()
+                actions
                     .flex()
                     .flex_wrap()
                     .gap(SPACE_1)
@@ -92,7 +107,7 @@ impl Page {
                     .child(remove),
             )
             .child(
-                div()
+                effect
                     .flex()
                     .items_center()
                     .gap(SPACE_3)
@@ -111,7 +126,7 @@ impl Page {
                     ),
             )
             .child(
-                div()
+                timing
                     .flex()
                     .gap(SPACE_4)
                     .child(div().flex_1().min_w_0().child(controls.speed.clone()))

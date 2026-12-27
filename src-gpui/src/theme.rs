@@ -34,6 +34,8 @@ pub mod size {
     pub const TYPE_DISPLAY: Pixels = px(30.);
     pub const TYPE_DISPLAY_LINE: Pixels = px(36.);
     pub const FOCUS_RING: Pixels = px(2.);
+    /// Widest text of an explanation shown on hover and focus.
+    pub const EXPLANATION_WIDTH: Pixels = px(280.);
     pub const DIALOG_WIDTH: Pixels = px(480.);
     pub const ICON_LARGE: Pixels = px(32.);
     pub const METER_HEIGHT: Pixels = px(6.);

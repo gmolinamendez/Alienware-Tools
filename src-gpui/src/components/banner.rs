@@ -12,7 +12,8 @@ pub enum BannerKind {
     Error,
 }
 
-/// Full-width strip under the tab bar. `action` sits on the right.
+/// Full-width strip under the tab bar. A long message wraps and the strip
+/// grows; `action` sits on the right and always stays in sight.
 pub fn banner(
     kind: BannerKind,
     message: impl Into<SharedString>,
@@ -28,14 +29,16 @@ pub fn banner(
     };
     div()
         .w_full()
-        .h(BANNER_HEIGHT)
+        .min_h(BANNER_HEIGHT)
+        .flex_none()
         .px(SPACE_4)
+        .py(SPACE_1)
         .flex()
         .items_center()
         .gap(SPACE_2)
         .bg(background)
         .text_color(color)
         .child(Icon::new(icon))
-        .child(div().flex_1().child(message.into()))
-        .children(action)
+        .child(div().flex_1().min_w_0().child(message.into()))
+        .children(action.map(|action| div().flex_none().child(action)))
 }

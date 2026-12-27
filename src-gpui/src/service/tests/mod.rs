@@ -1,6 +1,8 @@
 //! The service against a counting backend and a store in a temporary folder.
 
 mod config;
+mod control;
+mod faults;
 mod problems;
 
 use std::path::PathBuf;

@@ -12,10 +12,11 @@ use gpui_kit::{
     div,
 };
 
-use crate::components::status_pill::{ControlState, status_pill};
+use crate::components::status_pill::{ControlState, Domains, status_pill};
 use crate::pages::PageId;
+use crate::service::Phase;
 use crate::service::instance::{self, Instance};
-use crate::service::options::Options;
+use crate::service::options::{Options, Tools};
 use crate::theme::size::*;
 
 actions!(
@@ -34,8 +35,11 @@ const KEY_CONTEXT: &str = "Shell";
 
 /// Runs the app, unless a copy of it is already running on the same data.
 pub fn start() -> ExitCode {
-    let store = match Options::read(std::env::args_os().skip(1)) {
-        Ok(options) => options.store(),
+    let app = std::env::current_exe().ok();
+    let read = Options::read(std::env::args_os().skip(1))
+        .and_then(|options| Ok((options.tools(app.as_deref())?, options.store())));
+    let (tools, store) = match read {
+        Ok(read) => read,
         Err(error) => {
             refuse(&error.to_string());
             return ExitCode::FAILURE;
@@ -54,10 +58,14 @@ pub fn start() -> ExitCode {
         None => None,
     };
     crate::window::run(move |cx| {
+        let single_copy = guard.is_some();
         if let Some(guard) = guard {
             instance::watch(guard, cx);
         }
-        open(store, cx);
+        open(store, tools, cx);
+        if single_copy {
+            crate::service::single_copy_held(cx);
+        }
     })
 }
 
@@ -72,8 +80,11 @@ fn refuse(reason: &str) {
     }
 }
 
-fn open(store: Option<Store>, cx: &mut App) {
-    crate::backend::init(cx);
+fn open(store: Option<Store>, tools: Option<Tools>, cx: &mut App) {
+    match tools {
+        Some(tools) => crate::backend::init_hardware(tools, cx),
+        None => crate::backend::init(cx),
+    }
     crate::service::init(store, cx);
     bind_tab_keys(cx);
     crate::window::open_or_quit(APP_NAME, cx, |window, cx| {
@@ -148,6 +159,22 @@ impl Shell {
     }
 }
 
+/// Read-only until the control session holds control, or manual mode would
+/// not go.
+fn control_state(cx: &App) -> ControlState {
+    let phase = crate::service::state(cx).read(cx).control().phase();
+    match phase {
+        Phase::Off | Phase::Starting => ControlState::ReadOnly,
+        Phase::On | Phase::Stopping | Phase::StuckInManual { .. } => {
+            ControlState::Enabled(Domains {
+                cooling: true,
+                lighting: false,
+                system: false,
+            })
+        }
+    }
+}
+
 impl Render for Shell {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let title = TitleBar::new().h(TITLE_BAR_HEIGHT).child(APP_NAME);
@@ -155,8 +182,8 @@ impl Render for Shell {
             .h(STATUS_BAR_HEIGHT)
             .text_size(TYPE_LABEL)
             .text_color(cx.theme().muted_foreground)
-            .left("Mock backend: no hardware is read")
-            .right(status_pill(ControlState::ReadOnly, cx));
+            .left(crate::backend::description(cx))
+            .right(status_pill(control_state(cx), cx));
 
         div()
             .key_context(KEY_CONTEXT)

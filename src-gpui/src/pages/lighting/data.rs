@@ -16,7 +16,7 @@ pub enum Status {
     Failed(SharedString),
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Lights {
     pub status: Status,
     /// The last inventory read. A failed refresh keeps it on screen.
@@ -33,20 +33,33 @@ impl Default for Lights {
 }
 
 impl Lights {
-    pub fn accept(&mut self, read: Result<LightingInventory, BackendError>) {
-        self.status = match read {
-            Ok(inventory) if inventory.devices.is_empty() => Status::NoDevice,
-            Ok(inventory) => {
-                self.inventory = Some(inventory);
-                Status::Ready
-            }
-            Err(BackendError::NoLightDevice) => Status::NoDevice,
-            Err(BackendError::LightingUnavailable) => Status::Unsafe,
-            Err(BackendError::Unavailable) => Status::Unavailable,
-            Err(error) => Status::Failed(format!("Lights could not be read: {error}.").into()),
+    /// What the page shows for the state of the service's lighting read.
+    pub fn new(
+        loading: bool,
+        inventory: Option<&LightingInventory>,
+        error: Option<&BackendError>,
+    ) -> Self {
+        let status = match error {
+            _ if loading => Status::Loading,
+            Some(BackendError::NoLightDevice) => Status::NoDevice,
+            Some(BackendError::LightingUnavailable) => Status::Unsafe,
+            Some(BackendError::Unavailable) => Status::Unavailable,
+            Some(error) => Status::Failed(format!("Lights could not be read: {error}.").into()),
+            None => match inventory {
+                Some(inventory) if !inventory.devices.is_empty() => Status::Ready,
+                Some(_) => Status::NoDevice,
+                None => Status::Loading,
+            },
         };
-        if matches!(self.status, Status::NoDevice | Status::Unsafe) {
-            self.inventory = None;
+        // Not from `status`: a new read must not bring back lights that the
+        // last one lost.
+        let lost = matches!(
+            error,
+            Some(BackendError::NoLightDevice | BackendError::LightingUnavailable)
+        ) || inventory.is_some_and(|inventory| inventory.devices.is_empty());
+        Self {
+            status,
+            inventory: inventory.filter(|_| !lost).cloned(),
         }
     }
 }
@@ -57,36 +70,42 @@ mod tests {
 
     use super::*;
 
-    fn read(scenario: MockScenario) -> Result<LightingInventory, BackendError> {
-        MockBackend::new(scenario).lighting_inventory()
-    }
-
-    #[test]
-    fn each_read_result_has_its_own_state() {
-        let mut lights = Lights::default();
-        assert_eq!(lights.status, Status::Loading);
-        for (read, status) in [
-            (read(MockScenario::Normal), Status::Ready),
-            (read(MockScenario::NotAdministrator), Status::Ready),
-            (read(MockScenario::NoLightDevice), Status::NoDevice),
-            (read(MockScenario::Unavailable), Status::Unavailable),
-            (Err(BackendError::LightingUnavailable), Status::Unsafe),
-        ] {
-            lights.accept(read);
-            assert_eq!(lights.status, status);
+    fn status(scenario: MockScenario) -> Status {
+        match MockBackend::new(scenario).lighting_inventory() {
+            Ok(inventory) => Lights::new(false, Some(&inventory), None).status,
+            Err(error) => Lights::new(false, None, Some(&error)).status,
         }
     }
 
     #[test]
-    fn a_failed_refresh_keeps_the_last_lights_but_a_lost_device_does_not() {
-        let mut lights = Lights::default();
-        lights.accept(read(MockScenario::Normal));
+    fn each_read_result_has_its_own_state() {
+        assert_eq!(Lights::new(true, None, None).status, Status::Loading);
+        for (scenario, expected) in [
+            (MockScenario::Normal, Status::Ready),
+            (MockScenario::NotAdministrator, Status::Ready),
+            (MockScenario::NoLightDevice, Status::NoDevice),
+            (MockScenario::Unavailable, Status::Unavailable),
+        ] {
+            assert_eq!(status(scenario), expected);
+        }
+        let unsafe_read = Lights::new(false, None, Some(&BackendError::LightingUnavailable));
+        assert_eq!(unsafe_read.status, Status::Unsafe);
+    }
 
-        lights.accept(Err(BackendError::Busy));
-        assert!(matches!(lights.status, Status::Failed(_)));
-        assert!(lights.inventory.is_some());
+    #[test]
+    fn a_failed_refresh_keeps_the_last_lights_but_a_lost_device_does_not()
+    -> Result<(), BackendError> {
+        let inventory = MockBackend::new(MockScenario::Normal).lighting_inventory()?;
 
-        lights.accept(read(MockScenario::NoLightDevice));
-        assert!(lights.inventory.is_none());
+        let failed = Lights::new(false, Some(&inventory), Some(&BackendError::Busy));
+        assert!(matches!(failed.status, Status::Failed(_)));
+        assert!(failed.inventory.is_some());
+
+        let lost = Lights::new(false, Some(&inventory), Some(&BackendError::NoLightDevice));
+        assert!(lost.inventory.is_none());
+
+        let reading = Lights::new(true, Some(&inventory), Some(&BackendError::NoLightDevice));
+        assert!(reading.inventory.is_none());
+        Ok(())
     }
 }

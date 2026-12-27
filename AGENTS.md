@@ -24,6 +24,8 @@ settings on a real computer.
   `CliBackend` against real hardware without the owner's approval for that exact test. This
   includes commands that look read-only: some of them write. Read the C++ source instead.
 - Tests, startup and CI use `MockBackend` or a scripted runner only.
+- `--hardware` makes the app use `CliBackend`, so it needs the same approval. Do not run it, and do
+  not add it to CI. Its options are tested through the parser only.
 - The app starts read-only. Control is enabled per session by an explicit user action.
 - TCC (CPU temperature limit), XMP and power-button lights need their own confirmation of the exact
   value. No automatic path may write them.
@@ -77,6 +79,9 @@ uses the owner's real settings, and only one copy can run on them. The path must
 have no `..` or link in it; the line above works in PowerShell and Git Bash from the top of your
 worktree. Each folder has its own settings and its own single running copy. Run scripts with a
 debug build: a release build that refuses its options waits in a message window.
+
+`--hardware` uses the real computer through `alienfan-cli.exe` and `alienrgb-cli.exe` from the
+app's own folder, or from `--tools <absolute path>`. It runs on the owner's real settings only.
 
 Component gallery: `cargo run -p alien-gpui --example gallery`.
 

@@ -1,21 +1,33 @@
-//! The backend that the app reads from. Only the mock is wired up.
+//! The backend the app reads from and writes to. Only the mock is wired up.
 
 use std::sync::Arc;
 
-use alien_backend::{MockBackend, ReadBackend};
+use alien_backend::{MockBackend, ReadBackend, ThermalWriter};
 use gpui_kit::{App, Global};
 
-struct Backend(Arc<dyn ReadBackend>);
+struct Backend {
+    reader: Arc<dyn ReadBackend>,
+    writer: Option<Arc<dyn ThermalWriter>>,
+}
 
 impl Global for Backend {}
 
 /// Call once before the service or any page is built.
 pub fn init(cx: &mut App) {
-    init_with(Arc::new(MockBackend::default()), cx);
+    init_with_writer(Arc::new(MockBackend::default()), cx);
 }
 
-pub fn init_with(backend: Arc<dyn ReadBackend>, cx: &mut App) {
-    cx.set_global(Backend(backend));
+/// Read-only: control cannot be enabled.
+pub fn init_with(reader: Arc<dyn ReadBackend>, cx: &mut App) {
+    let writer = None;
+    cx.set_global(Backend { reader, writer });
+}
+
+pub fn init_with_writer<B: ThermalWriter + 'static>(backend: Arc<B>, cx: &mut App) {
+    cx.set_global(Backend {
+        reader: backend.clone(),
+        writer: Some(backend),
+    });
 }
 
 /// A handle to move into a background task. Reads block, so never call them
@@ -27,5 +39,10 @@ pub fn init_with(backend: Arc<dyn ReadBackend>, cx: &mut App) {
 /// cx.background_spawn(async move { backend.lighting_inventory() })
 /// ```
 pub fn backend(cx: &App) -> Arc<dyn ReadBackend> {
-    cx.global::<Backend>().0.clone()
+    cx.global::<Backend>().reader.clone()
+}
+
+/// For the service alone: every write goes through its control session.
+pub(crate) fn writer(cx: &App) -> Option<Arc<dyn ThermalWriter>> {
+    cx.global::<Backend>().writer.clone()
 }

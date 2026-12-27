@@ -33,6 +33,8 @@ pub enum WriteOutcome {
     Failed(Arc<BackendError>),
     /// Nothing was sent.
     CurvesRefused(CurveRefusal),
+    /// The curves were not started, for this reason.
+    NotStarted(String),
 }
 
 /// Why curves cannot be started. Each names what is at fault.

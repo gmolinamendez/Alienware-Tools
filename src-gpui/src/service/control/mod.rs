@@ -1,15 +1,17 @@
 //! What pages see of cooling control. A page asks with
 //! [`Request`](super::Request) and reads [`Control`] from
 //! [`Service::control`](super::Service::control).
-//!
-//! Types only for now: the control requests do nothing yet, and [`Control`]
-//! stays [`Phase::Off`].
 
+mod driver;
 mod outcome;
+mod plan;
+mod session;
 
-use alien_backend::{DisableError, DisableReport};
+use alien_backend::{DisableError, DisableReport, LoopExit};
 
+pub(super) use driver::Driver;
 pub use outcome::{CurveRefusal, LastWrite, Setting, WriteOutcome};
+pub(super) use session::Operation;
 
 /// Where cooling control stands. It is never enabled when the app starts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -38,6 +40,11 @@ pub struct Control {
     disable_result: Option<Result<DisableReport, DisableError>>,
     last_write: Option<LastWrite>,
     tcc_range: Option<(u8, u8)>,
+    curves_stopped: Option<LoopExit>,
+    /// A session holds control, so writes are allowed.
+    enabled: bool,
+    /// Manual mode could not be left. Holds whether the fans are at full.
+    stuck: Option<Option<bool>>,
 }
 
 impl Control {
@@ -53,6 +60,11 @@ impl Control {
     /// Whether the app is holding the fans on curves.
     pub fn curves_running(&self) -> bool {
         self.curves_running
+    }
+
+    /// Why the curves stopped by themselves, which also turned control off.
+    pub fn curves_stopped(&self) -> Option<LoopExit> {
+        self.curves_stopped
     }
 
     /// The power mode code the app goes back to. Curves are refused until

@@ -21,7 +21,7 @@ mod tests;
 
 use std::sync::Arc;
 
-use alien_backend::ReadBackend;
+use alien_backend::{ReadBackend, ThermalWriter};
 use alien_core::{AppSettings, CpuBoostMode, FanSettings, Profiles, SavedCurve, XmpProfile};
 use alien_store::Store;
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task, Window};
@@ -31,6 +31,8 @@ pub use config::ConfigState;
 pub use control::{Control, CurveRefusal, LastWrite, Phase, Setting, WriteOutcome};
 pub use lighting::Lighting;
 pub use telemetry::Telemetry;
+
+use control::Operation;
 
 /// Something a page asks for. The result shows up in [`Service`]. Every check
 /// is made by the service, whoever sends the request.
@@ -88,6 +90,7 @@ pub struct Service {
     telemetry: Telemetry,
     lighting: Lighting,
     control: Control,
+    driver: control::Driver,
     config: ConfigState,
     window_visible: bool,
     reading: bool,
@@ -102,14 +105,29 @@ impl Global for Handle {}
 /// loaded or saved.
 pub fn init(store: Option<Store>, cx: &mut App) {
     let backend = crate::backend::backend(cx);
-    let service = cx.new(|cx| Service::new(backend, store, cx));
+    let writer = crate::backend::writer(cx);
+    let service = cx.new(|cx| Service::new(backend, writer, store, cx));
     cx.set_global(Handle(service.clone()));
+    let sleeping = service.clone();
+    cx.on_system_sleep(move |cx| {
+        sleeping.update(cx, |service, cx| service.end_now(cx));
+    })
+    .detach();
     cx.on_app_quit(move |cx| {
         // In the closure itself: the future is given only a moment.
-        service.update(cx, |service, _| service.flush());
+        service.update(cx, |service, cx| {
+            service.end_now(cx);
+            service.flush();
+        });
         std::future::ready(())
     })
     .detach();
+}
+
+/// Call when this is known to be the only running copy. Until then control
+/// cannot be enabled.
+pub fn single_copy_held(cx: &mut App) {
+    state(cx).update(cx, |service, _| service.set_single_copy());
 }
 
 pub fn state(cx: &App) -> Entity<Service> {
@@ -132,7 +150,12 @@ pub fn watch_window(window: &mut Window, cx: &mut App) {
 }
 
 impl Service {
-    fn new(backend: Arc<dyn ReadBackend>, store: Option<Store>, cx: &mut Context<Self>) -> Self {
+    fn new(
+        backend: Arc<dyn ReadBackend>,
+        writer: Option<Arc<dyn ThermalWriter>>,
+        store: Option<Store>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut service = Self {
             backend,
             config: ConfigState::new(store.is_some()),
@@ -140,6 +163,7 @@ impl Service {
             telemetry: Telemetry::default(),
             lighting: Lighting::default(),
             control: Control::default(),
+            driver: control::Driver::new(writer),
             window_visible: true,
             reading: false,
             polling: Task::ready(()),
@@ -176,12 +200,12 @@ impl Service {
             Request::SaveConfig => self.save_config(cx),
             Request::RetrySave => self.retry_save(cx),
             Request::KeepOldAndStartNew => self.keep_old_and_start_new(cx),
-            // The control session is not built yet.
-            Request::EnableControl
-            | Request::DisableControl
-            | Request::ApplyPowerMode { .. }
-            | Request::ApplyCurves(_)
-            | Request::ApplyCpuBoost { .. }
+            Request::EnableControl => self.enable_control(cx),
+            Request::DisableControl => self.push(Operation::Disable, cx),
+            Request::ApplyPowerMode { index } => self.push(Operation::PowerMode(index), cx),
+            Request::ApplyCurves(curves) => self.apply_curves(&curves, cx),
+            // Not carried out yet.
+            Request::ApplyCpuBoost { .. }
             | Request::ApplyTcc { .. }
             | Request::ApplyXmp { .. }
             | Request::ReadCpuBoost => {}

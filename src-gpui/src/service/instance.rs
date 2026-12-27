@@ -7,6 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use alien_store::{FolderError, FolderPin, open_in_place, pin_folder};
 use gpui_kit::App;
 
 const LOCK_NAME: &str = "instance.lock";
@@ -25,6 +26,8 @@ pub enum Instance {
 #[derive(Debug)]
 pub struct Guard {
     _lock: File,
+    /// Keeps the folder in place for as long as the app runs.
+    _folder: FolderPin,
     show: PathBuf,
 }
 
@@ -35,26 +38,31 @@ impl Guard {
     }
 }
 
-pub fn claim(folder: &Path) -> io::Result<Instance> {
-    fs::create_dir_all(folder)?;
-    let lock = File::options()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(folder.join(LOCK_NAME))?;
+pub fn claim(folder: &Path) -> Result<Instance, FolderError> {
+    let pin = pin_folder(folder)?;
+    // Never truncated: it could be a hard link to another file.
+    let mut options = File::options();
+    options.write(true).create(true).truncate(false);
+    let lock = open_in_place(&mut options, &folder.join(LOCK_NAME))?;
     let show = folder.join(SHOW_NAME);
     match lock.try_lock() {
         Ok(()) => {
-            let guard = Guard { _lock: lock, show };
+            let guard = Guard {
+                _lock: lock,
+                _folder: pin,
+                show,
+            };
             // Left over from before this copy started.
             guard.show_requested();
             Ok(Instance::First(guard))
         }
         Err(TryLockError::WouldBlock) => {
-            File::create(show)?;
-            Ok(Instance::Second)
+            match File::options().write(true).create_new(true).open(show) {
+                Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(error.into()),
+                _ => Ok(Instance::Second),
+            }
         }
-        Err(TryLockError::Error(error)) => Err(error),
+        Err(TryLockError::Error(error)) => Err(error.into()),
     }
 }
 
@@ -82,11 +90,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_second_copy_asks_the_first_and_leaves() -> io::Result<()> {
+    fn a_second_copy_asks_the_first_and_leaves() -> Result<(), FolderError> {
         let name = format!("alien-instance-{}", std::process::id());
         let folder = std::env::temp_dir().join(name);
         let Instance::First(first) = claim(&folder)? else {
-            return Err(io::Error::other("the folder is taken"));
+            return Err(io::Error::other("the folder is taken").into());
         };
         assert!(!first.show_requested());
 
@@ -96,6 +104,7 @@ mod tests {
         assert!(!first.show_requested());
         drop(first);
         assert!(matches!(claim(&folder)?, Instance::First(_)));
-        fs::remove_dir_all(&folder)
+        fs::remove_dir_all(&folder)?;
+        Ok(())
     }
 }

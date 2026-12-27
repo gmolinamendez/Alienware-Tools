@@ -4,15 +4,17 @@
 //! A file that cannot be used is kept and reported. [`Store::save`] refuses to
 //! replace it until [`Store::set_aside`] has moved it.
 
+mod folder;
 mod format;
 
-use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use alien_core::AppConfig;
+
+pub use folder::{FolderError, FolderPin, open_in_place, pin_folder};
 
 const APP_FOLDER: &str = "Alienware Tools";
 const FILE_NAME: &str = "settings.json";
@@ -31,6 +33,9 @@ fn one_writer() -> MutexGuard<'static, ()> {
 
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {
+    /// Nothing in the folder was touched. Nothing can be saved there either.
+    #[error("the settings folder is not used")]
+    Folder(#[source] FolderError),
     #[error("the settings file could not be read")]
     Read(#[source] io::Error),
     #[error("the settings file is larger than {MAX_FILE_BYTES} bytes")]
@@ -43,6 +48,8 @@ pub enum LoadError {
 
 #[derive(Debug, thiserror::Error)]
 pub enum SaveError {
+    #[error("the settings folder is not used")]
+    Folder(#[from] FolderError),
     /// Nothing was written. See [`Store::set_aside`].
     #[error("the existing settings file was kept, because it cannot be used")]
     ExistingFile(#[source] LoadError),
@@ -65,10 +72,10 @@ impl Store {
     }
 
     /// The store in this user's local app data. Local, because curves and light
-    /// addresses belong to one machine. `None` if Windows does not say where
-    /// that is.
+    /// addresses belong to one machine. Windows is asked where that is, not the
+    /// environment. `None` if it gives no folder inside the user's profile.
     pub fn for_current_user() -> Option<Self> {
-        user_folder(std::env::var_os("LOCALAPPDATA")).map(Self::new)
+        user_folder(dirs::data_local_dir(), dirs::home_dir()).map(Self::new)
     }
 
     pub fn path(&self) -> PathBuf {
@@ -77,10 +84,18 @@ impl Store {
 
     /// `None` if nothing has been saved yet.
     pub fn load(&self) -> Result<Option<AppConfig>, LoadError> {
-        let file = match File::open(self.path()) {
+        folder::refuse_links(&self.folder).map_err(LoadError::Folder)?;
+        if !self.folder.try_exists().map_err(LoadError::Read)? {
+            return Ok(None);
+        }
+        let _pin = pin_folder(&self.folder).map_err(LoadError::Folder)?;
+        let file = match open_in_place(OpenOptions::new().read(true), &self.path()) {
             Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(LoadError::Read(error)),
+            Err(FolderError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
+                return Ok(None);
+            }
+            Err(FolderError::Io(error)) => return Err(LoadError::Read(error)),
+            Err(link) => return Err(LoadError::Folder(link)),
         };
         let mut bytes = Vec::new();
         file.take(MAX_FILE_BYTES + 1)
@@ -96,18 +111,21 @@ impl Store {
     /// that the file is never half written.
     pub fn save(&self, config: &AppConfig) -> Result<(), SaveError> {
         let _writer = one_writer();
+        let _pin = pin_folder(&self.folder)?;
         self.load().map_err(SaveError::ExistingFile)?;
         let bytes = format::encode(config).map_err(|error| SaveError::Write(error.into()))?;
         if bytes.len() as u64 > MAX_FILE_BYTES {
             return Err(SaveError::TooLarge);
         }
-        self.replace_file(&bytes).map_err(SaveError::Write)
+        self.replace_file(&bytes)
     }
 
     /// Renames the settings file to a free backup name, which it returns. The
     /// next save then starts a new file.
     pub fn set_aside(&self) -> io::Result<PathBuf> {
         let _writer = one_writer();
+        let _pin = pin_folder(&self.folder).map_err(io::Error::other)?;
+        folder::refuse_links(&self.path()).map_err(io::Error::other)?;
         for number in 1..=BACKUP_LIMIT {
             let backup = self.folder.join(format!("{FILE_NAME}.kept-{number}"));
             // Renaming would replace a file of that name.
@@ -120,14 +138,17 @@ impl Store {
         Err(io::ErrorKind::AlreadyExists.into())
     }
 
-    fn replace_file(&self, bytes: &[u8]) -> io::Result<()> {
-        fs::create_dir_all(&self.folder)?;
+    /// The folder must be pinned.
+    fn replace_file(&self, bytes: &[u8]) -> Result<(), SaveError> {
         // Named after the process, so that another copy cannot disturb it.
         let name = format!("{FILE_NAME}.{}.tmp", std::process::id());
         let temporary = self.folder.join(name);
+        folder::refuse_links(&temporary)?;
         // Left by a save that was cut off.
         match fs::remove_file(&temporary) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                return Err(SaveError::Write(error));
+            }
             _ => {}
         }
         let written =
@@ -136,7 +157,7 @@ impl Store {
             // The error that matters is the one already in hand.
             let _ = fs::remove_file(&temporary);
         }
-        written
+        written.map_err(SaveError::Write)
     }
 }
 
@@ -147,10 +168,13 @@ fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.sync_all()
 }
 
-/// A relative folder would put the file wherever the app happens to run.
-fn user_folder(local_app_data: Option<OsString>) -> Option<PathBuf> {
-    let base = PathBuf::from(local_app_data?);
-    base.is_absolute().then(|| base.join(APP_FOLDER))
+/// A normal program can point local app data elsewhere, but not the profile.
+/// Inside the profile it can write anyway, so an elevated app gives it nothing.
+fn user_folder(local_app_data: Option<PathBuf>, profile: Option<PathBuf>) -> Option<PathBuf> {
+    let (base, profile) = (local_app_data?, profile?);
+    let steps_back = base.components().any(|part| part == Component::ParentDir);
+    let inside = profile.is_absolute() && base.starts_with(&profile) && !steps_back;
+    inside.then(|| base.join(APP_FOLDER))
 }
 
 #[cfg(test)]
@@ -158,13 +182,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_user_folder_needs_an_absolute_base() {
-        let base = std::env::temp_dir();
-        let folder = user_folder(Some(base.clone().into()));
+    fn the_user_folder_must_lie_inside_the_profile() {
+        let profile = std::env::temp_dir();
+        let inside = profile.join("local");
+        let of = |base: &Path| user_folder(Some(base.into()), Some(profile.clone()));
 
-        assert_eq!(folder, Some(base.join(APP_FOLDER)));
-        assert_eq!(user_folder(Some("relative".into())), None);
-        assert_eq!(user_folder(Some(OsString::new())), None);
-        assert_eq!(user_folder(None), None);
+        assert_eq!(of(&inside), Some(inside.join(APP_FOLDER)));
+        assert_eq!(of(Path::new("relative")), None);
+        assert_eq!(of(&profile.join("..").join("elsewhere")), None);
+        assert_eq!(of(Path::new("C:\\Windows")), None);
+        assert_eq!(user_folder(Some(inside), None), None);
+        assert_eq!(user_folder(None, Some(profile.clone())), None);
     }
 }

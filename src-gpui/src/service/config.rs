@@ -15,7 +15,8 @@ use gpui_kit::{AppContext as _, Context, Task};
 
 use super::Service;
 
-const NO_FOLDER: &str = "Windows gives no local app data folder, so nothing can be saved.";
+const NO_FOLDER: &str =
+    "Windows gives no app data folder inside your profile, so nothing can be saved.";
 /// How long after the last change the settings are saved.
 pub(super) const AUTOSAVE_DELAY: Duration = Duration::from_secs(1);
 
@@ -74,6 +75,12 @@ impl ConfigState {
         self.load_problem.as_ref()
     }
 
+    /// Whether [`KeepOldAndStartNew`](super::Request) applies: the file is at
+    /// fault, not the folder it is in.
+    pub fn can_keep_old(&self) -> bool {
+        matches!(&self.load_problem, Some(problem) if !matches!(**problem, LoadError::Folder(_)))
+    }
+
     /// Why the latest save failed. [`SaveConfig`](super::Request) tries again.
     pub fn save_problem(&self) -> Option<&str> {
         self.save_problem.as_deref()
@@ -97,7 +104,7 @@ impl ConfigState {
 }
 
 /// An error with what caused it.
-fn describe(error: &dyn std::error::Error) -> String {
+pub(super) fn describe(error: &dyn std::error::Error) -> String {
     match error.source() {
         Some(source) => format!("{error}: {}", describe(source)),
         None => error.to_string(),
@@ -233,7 +240,7 @@ impl Service {
             return;
         };
         // Only a file that cannot be used is ever moved, and only once.
-        if self.config.load_problem.is_none() || self.config.saving.is_some() {
+        if !self.config.can_keep_old() || self.config.saving.is_some() {
             return;
         }
         self.config.saving = Some(Scope::All);

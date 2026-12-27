@@ -32,6 +32,8 @@ settings on a real computer.
 - A success message or exit code 0 from the vendor tools proves nothing. Read the value back, and
   say "unknown" when it cannot be read.
 - The owner may have other fan or light tools running. Do not stop them.
+- The settings file can be edited by a normal program while the app runs as administrator. Never
+  act on a saved value by itself; it needs a click in the app during that session.
 
 ## Layout
 
@@ -39,7 +41,9 @@ settings on a real computer.
 |---|---|
 | `crates/alien-core` | Pure types and rules: units, telemetry, fan curves, lighting. No I/O |
 | `crates/alien-backend` | `ReadBackend`, `MockBackend`, `CliBackend`, and all guarded writes in `control/` |
+| `crates/alien-store` | The settings and profiles file, and the protection of its folder |
 | `src-gpui` | The app (`alien-gpui`): window, theme, `components/`, one file or folder per page in `pages/` |
+| `src-gpui/src/service` | What pages share: readings, configuration, requests, the single running copy. Pages read it and send requests; they do not read hardware or files themselves |
 | `docs/architecture/backend-contract.md` | What the C++ tools do, with source references |
 | `docs/architecture/ui-design-system.md` | Look, layouts, user-facing text and safety behaviour of the app |
 | `docs/architecture/power-modes.md` | BIOS power modes, G-Mode, the "Max" plan, and the power-mode test plan |

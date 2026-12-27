@@ -110,7 +110,6 @@ fn values_the_app_would_not_accept_are_refused() -> TestResult {
         ("/profiles/0/triggers/key", json!(0)),
         ("/profiles/0/lights", light(json!([]))),
         ("/profiles/0/lights", light(Value::Array(vec![action; 10]))),
-        ("/profiles/0/name", json!("  ")),
         ("/default_profile", json!("Gone")),
     ];
     for (place, value) in cases {
@@ -121,6 +120,15 @@ fn values_the_app_would_not_accept_are_refused() -> TestResult {
         };
         assert!(refused(set)?, "{value} at {place}");
     }
+    Ok(())
+}
+
+#[test]
+fn a_blank_profile_name_is_refused() -> TestResult {
+    assert!(refused(|file| {
+        file["profiles"][0]["name"] = json!("  ");
+        file["default_profile"] = json!("  ");
+    })?);
     Ok(())
 }
 

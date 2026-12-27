@@ -37,9 +37,6 @@ impl CurveData {
 }
 
 fn curve(points: &[(i64, i64)]) -> Result<FanCurve, CurveError> {
-    if points.len() < 2 {
-        return Err(CurveError::TooFewPoints);
-    }
     let byte = |value: i64| u8::try_from(value.clamp(0, u8::MAX.into())).unwrap_or(u8::MAX);
     let mut narrowed = Vec::with_capacity(points.len());
     for &(temperature, boost) in points {

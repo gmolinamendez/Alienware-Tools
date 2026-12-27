@@ -31,7 +31,7 @@ home in the five tabs; the placement given is a proposal.
 | Rename a power mode (not Manual, not G-Mode) | Fans, mode bar menu | |
 | Separate power mode on AC and on battery | Fans, mode bar | Backend field `powerStageDC` |
 | CPU boost mode, AC and battery | Fans, Processor card. **Flag** (Windows setting, not fan) | Off, Enabled, Aggressive, Efficient, Efficient aggressive |
-| CPU temperature limit (TCC), in °C | Fans, Overclocking card. **Flag** | Range `maxTCC - maxOffset` to `maxTCC`, read from the device |
+| CPU temperature limit (TCC), in °C | Fans, Overclocking card. **Flag** | Range `maxTCC - maxOffset` to `maxTCC`. The device reports only the maximum, so the minimum is an estimate (maximum - 15, or the current value if lower) until a refused write names it |
 | XMP memory profile | Fans, Overclocking card. **Flag** | 0, 1 or 2 |
 | Maximum boost calibration, stoppable | Fans, curve toolbar | Takes minutes; drives the fan |
 | Restore default boost | Fans, curve toolbar | Sets the fan's maximum boost to 100 |

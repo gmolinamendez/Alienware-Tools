@@ -55,7 +55,8 @@ impl Render for Page {
             .items_start()
             .gap(SPACE_3)
             .child(lists)
-            .child(self.curve_column(&data, window, cx));
+            .child(self.curve_column(&data, window, cx))
+            .child(self.tuning_column(&data, window, cx));
         // Grows to fill a tall window and keeps its height in a short one.
         let content = div()
             .flex_grow(1.)

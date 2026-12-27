@@ -38,7 +38,7 @@ pub mod rating {
 pub fn power_mode(raw: u8) -> &'static str {
     match raw {
         PowerMode::MANUAL_RAW => {
-            "Your fan curve decides noise and temperature. The computer still sets the speed limits."
+            "Your fan curve decides noise and temperature. The computer still sets the performance limits."
         }
         160 => "Estimated: medium noise, speed and heat. A middle choice for everyday use.",
         161 => "Estimated: faster and warmer than Balanced, with similar fan noise.",
@@ -99,7 +99,7 @@ pub mod lighting {
     pub const HAPTICS_MODE: &str = "Makes the lights react to sound.";
     pub const GRID_MODE: &str = "Runs moving effects across the lights.";
     pub const DEVICES: &str = "Shows the lighting devices and where each light is.";
-    pub const REFRESH: &str = "Sends the current colours to the lights again.";
+    pub const REFRESH: &str = "Reads the lighting devices again. The lights do not change.";
     pub const ZONES: &str = "A zone is a group of lights that are set together.";
     pub const ADD_ZONE: &str = "Creates a new group of lights.";
     pub const REMOVE_ZONE: &str = "Deletes this group of lights.";

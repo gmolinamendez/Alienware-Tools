@@ -3,7 +3,7 @@
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Bounds, Hsla, PathBuilder, Pixels, Role, Window, canvas, div, point, px};
+use gpui_kit::{App, Bounds, Hsla, PathBuilder, Pixels, Window, canvas, div, point, px};
 
 use super::data::{HISTORY_SAMPLES, History, SENSOR_SLOTS, Slot};
 use crate::components::explain::explain;
@@ -68,19 +68,7 @@ fn legend(text: Vec<String>, cx: &App) -> impl Iterator<Item = gpui_kit::Div> {
 
 /// `height` is the height of the plot below the legend.
 /// It is one tab stop, and its explanation ends with the summary of the values.
-pub fn history_chart(
-    history: &History,
-    height: Pixels,
-    window: &mut Window,
-    cx: &mut App,
-) -> impl IntoElement {
-    let focus = window
-        .use_keyed_state("history-focus", cx, |_, cx| {
-            cx.focus_handle().tab_stop(true)
-        })
-        .read(cx)
-        .clone();
-    let focused = focus.is_focused(window);
+pub fn history_chart(history: &History, height: Pixels, cx: &App) -> impl IntoElement + use<> {
     let text: Vec<String> = history.slots.iter().map(summary).collect();
     let spoken = text.join("; ");
     let series: Vec<Line> = history
@@ -109,18 +97,6 @@ pub fn history_chart(
 
     let chart =
         div()
-            .id("temperature-history")
-            .track_focus(&focus)
-            .relative()
-            .border(FOCUS_RING)
-            .border_color(if focused {
-                cx.theme().ring
-            } else {
-                cx.theme().transparent
-            })
-            .rounded(cx.theme().radius)
-            .role(Role::Image)
-            .aria_label(spoken.clone())
             .flex()
             .flex_col()
             .gap(SPACE_2)
@@ -149,6 +125,7 @@ pub fn history_chart(
         texts::TEMPERATURE_HISTORY,
         chart,
     )
+    .tab_stop()
     .then(spoken)
 }
 

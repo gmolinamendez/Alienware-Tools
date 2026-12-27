@@ -92,7 +92,7 @@ impl Page {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let history = self.history_card(plot, window, cx);
+        let history = self.history_card(plot, cx);
         let history = self
             .reveal
             .block("reveal-history", window, cx)
@@ -233,7 +233,7 @@ impl Page {
         }
     }
 
-    fn history_card(&self, plot: Pixels, window: &mut Window, cx: &mut App) -> AnyElement {
+    fn history_card(&self, plot: Pixels, cx: &App) -> AnyElement {
         let state = match self.thermal() {
             None => CardState::Loading,
             _ if self
@@ -244,9 +244,7 @@ impl Page {
             {
                 CardState::Empty("No history yet".into())
             }
-            _ => {
-                CardState::Ready(history_chart(&self.history, plot, window, cx).into_any_element())
-            }
+            _ => CardState::Ready(history_chart(&self.history, plot, cx).into_any_element()),
         };
         card("Temperature history", state, cx).into_any_element()
     }

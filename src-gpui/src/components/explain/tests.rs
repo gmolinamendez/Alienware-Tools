@@ -1,4 +1,6 @@
-use gpui_kit::{Entity, Modifiers, Render, TestAppContext, VisualTestContext, point, px, size};
+use gpui_kit::{
+    Entity, Modifiers, Render, ScrollHandle, TestAppContext, VisualTestContext, point, px, size,
+};
 
 use super::*;
 
@@ -117,4 +119,53 @@ fn keyboard_focus_shows_the_text_and_escape_hides_it(cx: &mut TestAppContext) {
 fn the_explanation_comes_before_the_lock_reason() {
     let text = description("Sets colours.", Some("Read-only. Enable control to apply."));
     assert_eq!(&*text, "Sets colours.\nRead-only. Enable control to apply.");
+}
+
+/// A control in a page that scrolls, with room above and below it.
+struct Scrolled(ScrollHandle);
+
+impl Render for Scrolled {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let filler = || div().flex_none().h(px(400.));
+        div()
+            .id("page")
+            .track_scroll(&self.0)
+            .overflow_y_scroll()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(filler())
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .child(explain("middle", "Middle", "Text.", control("middle")).tab_stop()),
+            )
+            .child(filler())
+    }
+}
+
+#[gpui_kit::test]
+fn the_text_moves_with_a_scrolled_control(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(cx);
+    });
+    let scroll = ScrollHandle::new();
+    let page = scroll.clone();
+    let (view, cx) = cx.add_window_view(move |_, _| Scrolled(page));
+    cx.simulate_resize(size(px(1024.), px(640.)));
+    cx.run_until_parked();
+    tab(cx, 1);
+
+    scroll.set_offset(point(px(0.), px(-120.)));
+    view.update(cx, |_, cx| cx.notify());
+    cx.run_until_parked();
+
+    assert_explains(cx, "middle");
+    let (Some(text), Some(control)) = (cx.debug_bounds("explanation"), cx.debug_bounds("middle"))
+    else {
+        panic!("no explanation");
+    };
+    assert_eq!(text.top(), control.bottom(), "left behind by the scroll");
 }

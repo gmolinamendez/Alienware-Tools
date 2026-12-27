@@ -161,10 +161,13 @@ impl RenderOnce for Explain {
             origin: Default::default(),
             size: window.viewport_size(),
         });
-        let popup = (on_screen && visible(keyboard, focused, rested, dismissed))
-            .then(|| popup(area, self.above, text.clone(), window, cx));
+        let wanted = visible(keyboard, focused, rested, dismissed);
+        let popup =
+            (on_screen && wanted).then(|| popup(area, self.above, text.clone(), window, cx));
         let ring = tab_stop && keyboard && focused;
         let theme = cx.theme();
+
+        let moved = state.clone();
 
         div()
             .id(self.id)
@@ -186,7 +189,14 @@ impl RenderOnce for Explain {
                     });
                 }
             })
-            .on_prepaint(move |bounds, _, _| own_area.set(bounds))
+            .on_prepaint(move |bounds, _, cx| {
+                // The text was placed from the last frame. A control that has
+                // moved since, by a scroll for example, needs one more.
+                if own_area.replace(bounds) != bounds && wanted {
+                    let state = moved.clone();
+                    cx.defer(move |cx| state.update(cx, |_, cx| cx.notify()));
+                }
+            })
             .child(self.child)
             // Drawn over the child so that focus does not move anything.
             .when(ring, |wrapper| {

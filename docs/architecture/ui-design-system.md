@@ -571,12 +571,13 @@ user enables control. This is a deliberate change of behaviour.
 lighting" (`write_fg`). Clicking it opens a popover with one Enable or Disable button per domain.
 While a domain is enabled, its tab shows a slim `write_bg` banner with "Disable".
 
-**Enable dialog** states what will start (the active profile's settings, listed; never the
-guarded settings below, which it shows as skipped), what happens on
-Disable or exit ("The app leaves manual fan mode and resets fan boost, and says so if it cannot. The previous power mode
-is restored if that setting is on. CPU boost mode goes back to what it was, unless something else
-changed it."),
-and buttons "Cancel" and "Enable cooling control". Saved preference never enables a domain.
+**Enable dialog.** Turning cooling control on writes nothing by itself, and the dialog says so. It
+also says that TCC and XMP each ask first, that a normal power mode is needed before manual fan
+control, and what happens on Disable or exit ("The app leaves manual fan mode and resets fan boost,
+and says so if it cannot. The previous power mode is restored if that setting is on. CPU boost mode
+goes back to what it was, unless something else changed it."), with buttons "Cancel" and "Enable
+cooling control". Saved preference never enables a domain. Listing the active profile's settings,
+and applying them on enable, is not built.
 
 **Two-step editing.** Edits to curves, TCC, XMP, power mode and CPU boost are drafts. **Apply**
 opens a confirmation listing each change as old → new. Lighting edits preview on screen; with
@@ -620,8 +621,7 @@ power states on its own to find one.
 
 Until then, the Manual mode control, the boost inputs and curve **Apply** are locked, with this
 line above them on the Fans tab: "Before using manual fan control, choose a normal power mode. The
-app returns to it when you turn control off." and a button "Choose power mode" that moves focus to
-the mode list. Manual is locked the same way. This lock has its own tooltip, "Choose a normal power mode first.", not the
+app returns to it when you turn control off.". Manual is locked the same way. This lock has its own tooltip, "Choose a normal power mode first.", not the
 read-only one. A profile applied by enabling control or by an automatic path skips its fan boost
 and reports: "Skipped: fan boost. Choose a normal power mode on the Fans tab."
 
@@ -734,9 +734,9 @@ override every other rule in this document, including the pause-when-hidden rule
   notification says why: "Cooling control was turned off before sleep." or "Cooling control was
   turned off on battery power."
 
-**Applying a curve stays locked** until the curve control loop exists. The button's tooltip reads
-"Fan curves cannot be applied yet." and enabling control reports "Skipped: fan curve." Editing and
-saving drafts still work.
+**Applying a curve** asks first and needs a normal power mode to go back to (6.1). Until the
+service writes them, the Apply buttons for CPU boost mode, TCC and XMP stay locked while control is
+on, with the tooltip "Not ready yet".
 
 **Turning off "Enable fan control and monitoring"** (Settings) while cooling control is enabled
 first turns control off through disable. Monitoring stops only after the computer has left manual

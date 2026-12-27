@@ -11,6 +11,17 @@ pub enum CpuBoostMode {
 }
 
 impl CpuBoostMode {
+    pub fn from_code(code: u32) -> Option<Self> {
+        match code {
+            0 => Some(Self::Disabled),
+            1 => Some(Self::Enabled),
+            2 => Some(Self::Aggressive),
+            3 => Some(Self::Efficient),
+            4 => Some(Self::EfficientAggressive),
+            _ => None,
+        }
+    }
+
     pub fn code(self) -> u8 {
         match self {
             Self::Disabled => 0,
@@ -20,6 +31,14 @@ impl CpuBoostMode {
             Self::EfficientAggressive => 4,
         }
     }
+}
+
+/// The boost mode codes a power plan holds. Windows has codes beyond the five
+/// of [`CpuBoostMode`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CpuBoost {
+    pub plugged_in: u32,
+    pub on_battery: u32,
 }
 
 /// A memory XMP profile number the firmware accepts.

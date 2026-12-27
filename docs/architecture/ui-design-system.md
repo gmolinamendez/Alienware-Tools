@@ -31,7 +31,7 @@ home in the five tabs; the placement given is a proposal.
 | Rename a power mode (not Manual, not G-Mode) | Fans, mode bar menu | |
 | Separate power mode on AC and on battery | Fans, mode bar | Backend field `powerStageDC` |
 | CPU boost mode, AC and battery | Fans, Processor card. **Flag** (Windows setting, not fan) | Off, Enabled, Aggressive, Efficient, Efficient aggressive |
-| CPU temperature limit (TCC), in °C | Fans, Overclocking card. **Flag** | Range `maxTCC - maxOffset` to `maxTCC`, read from the device |
+| CPU temperature limit (TCC), in °C | Fans, Overclocking card. **Flag** | Range `maxTCC - maxOffset` to `maxTCC`. The device reports only the maximum, so the minimum is an estimate (maximum - 15, or the current value if lower) until a refused write names it |
 | XMP memory profile | Fans, Overclocking card. **Flag** | 0, 1 or 2 |
 | Maximum boost calibration, stoppable | Fans, curve toolbar | Takes minutes; drives the fan |
 | Restore default boost | Fans, curve toolbar | Sets the fan's maximum boost to 100 |
@@ -406,10 +406,10 @@ rating. "Max" is G-Mode, shown as "Max (G-Mode)" and only if supported; it is no
 relative to the maximum the BIOS reports and can exceed 100. It is not the boost value, and the
 interface never calls it calibrated. Without a maximum, show the RPM alone.
 
-**CPU boost mode** cannot be read back or restored. Before the app has sent one, the field reads
-"Not known". After a write it reads "Last sent: Aggressive", with the help text "Windows does not
-report this setting back, and turning control off does not restore it." Never show a check mark,
-"Applied" or "Confirmed" for it.
+**CPU boost mode** is a Windows power plan setting with one value plugged in and one on battery.
+It is read with `powercfg`, read back after a write, and turning control off puts the old values
+back unless something else changed them. Windows has values beyond the five offered; show one of
+those as it is, without offering it.
 
 The Fans centre column (toolbar, plot, point table) is **not** a padded card: it has no padding or
 header of its own, because the heights above only fit that way. The side columns are cards.
@@ -581,7 +581,8 @@ While a domain is enabled, its tab shows a slim `write_bg` banner with "Disable"
 **Enable dialog** states what will start (the active profile's settings, listed; never the
 guarded settings below, which it shows as skipped), what happens on
 Disable or exit ("The app leaves manual fan mode and resets fan boost, and says so if it cannot. The previous power mode
-is restored if that setting is on. CPU boost mode is not restored."),
+is restored if that setting is on. CPU boost mode goes back to what it was, unless something else
+changed it."),
 and buttons "Cancel" and "Enable cooling control". Saved preference never enables a domain.
 
 **Two-step editing.** Edits to curves, TCC, XMP, power mode and CPU boost are drafts. **Apply**

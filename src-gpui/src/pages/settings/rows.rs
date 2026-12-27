@@ -62,8 +62,9 @@ pub(super) const MONITORING: &[Row] = &[
     ),
     row(
         "Polling interval",
-        "How often temperatures and fan speeds refresh. 1000 is once a second. A lower number \
-         uses a little more CPU. It does not change how often manual fan control runs.",
+        "Milliseconds, 500 to 60000. How often temperatures and fan speeds refresh. \
+         1000 is once a second. A lower number uses a little more CPU. It does not change how often \
+         manual fan control runs.",
         Need::Nothing,
         Control::Input(Number::PollingMilliseconds),
     )

@@ -1,7 +1,7 @@
 //! Runs an external program directly, never through a shell, with a time
 //! limit and a size limit on its output.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -77,6 +77,8 @@ type Slot = Arc<()>;
 pub(crate) struct ProcessRunner {
     limits: ProcessLimits,
     slot: Slot,
+    /// When set, the program sees these variables and no others.
+    environment: Option<Vec<(&'static str, OsString)>>,
 }
 
 impl ProcessRunner {
@@ -84,6 +86,15 @@ impl ProcessRunner {
         Self {
             limits,
             slot: Arc::new(()),
+            environment: None,
+        }
+    }
+
+    /// Keeps the caller's environment from steering the program.
+    pub fn with_environment(self, variables: Vec<(&'static str, OsString)>) -> Self {
+        Self {
+            environment: Some(variables),
+            ..self
         }
     }
 
@@ -107,7 +118,7 @@ impl ProcessRunner {
         let slot = Arc::clone(&self.slot);
 
         let started = Instant::now();
-        let mut child = spawn(program, args)?;
+        let mut child = spawn(program, args, self.environment.as_deref())?;
         let result = self.collect(&mut child, started, &slot);
         if result.is_err() {
             stop(child, slot);
@@ -159,13 +170,21 @@ impl ProcessRunner {
     }
 }
 
-fn spawn<A: AsRef<OsStr>>(program: &Path, args: &[A]) -> Result<Child, ProcessError> {
+fn spawn<A: AsRef<OsStr>>(
+    program: &Path,
+    args: &[A],
+    environment: Option<&[(&'static str, OsString)]>,
+) -> Result<Child, ProcessError> {
     let mut command = Command::new(program);
     command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if let Some(variables) = environment {
+        command.env_clear();
+        command.envs(variables.iter().map(|(name, value)| (name, value)));
+    }
     hide_console_window(&mut command);
     command.spawn().map_err(|source| ProcessError::Spawn {
         program: program.to_path_buf(),

@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use alien_core::Percent;
 
+mod cpu_boost;
+mod cpu_boost_locks;
 mod disable;
 mod g_mode;
 mod loop_runner;
@@ -180,6 +182,7 @@ struct Rig {
     machine: Arc<Mutex<Machine>>,
     backend: Arc<CliBackend>,
     control: Arc<CoolingControl>,
+    plans: Arc<Mutex<cpu_boost::Plans>>,
 }
 
 /// A machine in the first BIOS mode.
@@ -204,12 +207,14 @@ fn rig(change: impl FnOnce(&mut Machine)) -> Rig {
         machine.run(args)
     };
     let run_rgb = |_: &Path, _: &[&str]| Err(ProcessError::StillRunning);
+    let plans = Arc::default();
     let mut backend = CliBackend::with_runners(
         "fan".into(),
         "rgb".into(),
         Box::new(run_fan),
         Box::new(run_rgb),
         || false,
+        cpu_boost::power_cfg(Arc::clone(&plans)),
     );
     backend.stored_power_stage = stage;
     let backend = Arc::new(backend);
@@ -218,6 +223,7 @@ fn rig(change: impl FnOnce(&mut Machine)) -> Rig {
         machine,
         backend,
         control,
+        plans,
     }
 }
 

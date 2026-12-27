@@ -16,7 +16,6 @@ use alien_core::AppConfig;
 
 const APP_FOLDER: &str = "Alienware Tools";
 const FILE_NAME: &str = "settings.json";
-const TEMPORARY_NAME: &str = "settings.json.tmp";
 const BACKUP_LIMIT: u32 = 1000;
 /// Far above what the app writes. A larger file is not read.
 pub const MAX_FILE_BYTES: u64 = 1024 * 1024;
@@ -123,7 +122,9 @@ impl Store {
 
     fn replace_file(&self, bytes: &[u8]) -> io::Result<()> {
         fs::create_dir_all(&self.folder)?;
-        let temporary = self.folder.join(TEMPORARY_NAME);
+        // Named after the process, so that another copy cannot disturb it.
+        let name = format!("{FILE_NAME}.{}.tmp", std::process::id());
+        let temporary = self.folder.join(name);
         // Left by a save that was cut off.
         match fs::remove_file(&temporary) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),

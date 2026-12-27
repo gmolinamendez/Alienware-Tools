@@ -1,0 +1,123 @@
+//! What the pages share: the latest readings and the saved configuration.
+//!
+//! A page reads it from [`state`], redraws with `cx.observe`, and asks for
+//! things with [`send`]. No read or file access happens on the UI thread.
+//!
+//! ```ignore
+//! let service = crate::service::state(cx);
+//! cx.observe(&service, |_, _, cx| cx.notify()).detach();
+//! let readings = service.read(cx).telemetry();
+//! ```
+
+mod banner;
+mod config;
+pub mod instance;
+mod telemetry;
+#[cfg(test)]
+mod tests;
+
+use std::sync::Arc;
+
+use alien_backend::ReadBackend;
+use alien_core::AppConfig;
+use alien_store::Store;
+use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task, Window};
+
+pub use banner::banner;
+pub use config::ConfigState;
+pub use telemetry::Telemetry;
+
+/// Something a page asks for. The result shows up in [`Service`]. Every check
+/// is made by the service, whoever sends the request.
+#[derive(Debug)]
+pub enum Request {
+    /// Read now, whether or not a read is due.
+    Refresh,
+    /// Replace the configuration in memory. Changed settings are saved by
+    /// themselves. Ignored while it is loading.
+    ChangeConfig(Box<AppConfig>),
+    SaveConfig,
+    /// For a file that cannot be used: keep it under another name and save
+    /// the configuration in memory in its place.
+    KeepOldAndStartNew,
+}
+
+pub struct Service {
+    backend: Arc<dyn ReadBackend>,
+    store: Option<Store>,
+    telemetry: Telemetry,
+    config: ConfigState,
+    window_visible: bool,
+    reading: bool,
+    polling: Task<()>,
+}
+
+struct Handle(Entity<Service>);
+
+impl Global for Handle {}
+
+/// Call once, after [`crate::backend::init`]. Without a store nothing is
+/// loaded or saved.
+pub fn init(store: Option<Store>, cx: &mut App) {
+    let backend = crate::backend::backend(cx);
+    let service = cx.new(|cx| Service::new(backend, store, cx));
+    cx.set_global(Handle(service.clone()));
+    cx.on_app_quit(move |cx| {
+        // In the closure itself: the future is given only a moment.
+        service.update(cx, |service, _| service.flush());
+        std::future::ready(())
+    })
+    .detach();
+}
+
+pub fn state(cx: &App) -> Entity<Service> {
+    cx.global::<Handle>().0.clone()
+}
+
+pub fn send(request: Request, cx: &mut App) {
+    state(cx).update(cx, |service, cx| service.handle(request, cx));
+}
+
+/// Readings pause while the window cannot be seen.
+pub fn watch_window(window: &mut Window, cx: &mut App) {
+    let service = state(cx);
+    window
+        .observe_window_visibility(move |visibility, _, cx| {
+            let visible = visibility.is_visible();
+            service.update(cx, |service, cx| service.set_window_visible(visible, cx));
+        })
+        .detach();
+}
+
+impl Service {
+    fn new(backend: Arc<dyn ReadBackend>, store: Option<Store>, cx: &mut Context<Self>) -> Self {
+        let mut service = Self {
+            backend,
+            config: ConfigState::new(store.is_some()),
+            store,
+            telemetry: Telemetry::default(),
+            window_visible: true,
+            reading: false,
+            polling: Task::ready(()),
+        };
+        service.load_config(cx);
+        service
+    }
+
+    pub fn telemetry(&self) -> &Telemetry {
+        &self.telemetry
+    }
+
+    pub fn config(&self) -> &ConfigState {
+        &self.config
+    }
+
+    fn handle(&mut self, request: Request, cx: &mut Context<Self>) {
+        match request {
+            Request::Refresh => self.read(cx),
+            Request::ChangeConfig(config) => self.change_config(*config, cx),
+            Request::SaveConfig => self.save_config(cx),
+            Request::KeepOldAndStartNew => self.keep_old_and_start_new(cx),
+        }
+    }
+}

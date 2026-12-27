@@ -1,5 +1,8 @@
 //! Window frame: title bar, tabs, the current page and the status bar.
 
+use std::process::ExitCode;
+
+use alien_store::Store;
 use gpui_kit::component::status_bar::StatusBar;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, TitleBar};
@@ -11,6 +14,7 @@ use gpui_kit::{
 
 use crate::components::status_pill::{ControlState, status_pill};
 use crate::pages::PageId;
+use crate::service::instance::{self, Instance};
 use crate::theme::size::*;
 
 actions!(
@@ -27,8 +31,32 @@ actions!(
 const APP_NAME: &str = "Alienware Tools";
 const KEY_CONTEXT: &str = "Shell";
 
-pub fn open(cx: &mut App) {
+/// Runs the app, unless a copy of it is already running.
+pub fn start() -> ExitCode {
+    let store = Store::for_current_user();
+    let path = store.as_ref().map(Store::path);
+    let folder = path.as_deref().and_then(std::path::Path::parent);
+    let guard = match folder.map(instance::claim) {
+        Some(Ok(Instance::Second)) => return ExitCode::SUCCESS,
+        Some(Ok(Instance::First(guard))) => Some(guard),
+        // Still worth opening: nothing is written without being asked.
+        Some(Err(error)) => {
+            eprintln!("Could not check for a running copy: {error}");
+            None
+        }
+        None => None,
+    };
+    crate::window::run(move |cx| {
+        if let Some(guard) = guard {
+            instance::watch(guard, cx);
+        }
+        open(store, cx);
+    })
+}
+
+fn open(store: Option<Store>, cx: &mut App) {
     crate::backend::init(cx);
+    crate::service::init(store, cx);
     bind_tab_keys(cx);
     crate::window::open_or_quit(APP_NAME, cx, |window, cx| {
         cx.new(|cx| Shell::new(window, cx))
@@ -51,6 +79,7 @@ pub struct Shell {
     /// Each page is built the first time it is shown.
     pages: [Option<AnyView>; PageId::ALL.len()],
     _restore_focus: Subscription,
+    _service_changed: Subscription,
 }
 
 impl Shell {
@@ -61,11 +90,14 @@ impl Shell {
         // control leaves the window, for example with its page.
         let restore_focus =
             cx.on_focus_lost(window, |shell, window, cx| shell.focus.focus(window, cx));
+        crate::service::watch_window(window, cx);
+        let service_changed = cx.observe(&crate::service::state(cx), |_, _, cx| cx.notify());
         let mut shell = Self {
             focus,
             selected: PageId::Overview,
             pages: Default::default(),
             _restore_focus: restore_focus,
+            _service_changed: service_changed,
         };
         shell.show(PageId::Overview, window, cx);
         shell
@@ -131,6 +163,7 @@ impl Render for Shell {
             .flex_col()
             .child(title)
             .child(self.tab_bar(cx))
+            .children(crate::service::banner(cx))
             .child(
                 div()
                     .id("page")
@@ -154,6 +187,7 @@ mod tests {
             gpui_kit::init(cx);
             crate::theme::init(cx);
             crate::backend::init(cx);
+            crate::service::init(None, cx);
             bind_tab_keys(cx);
         });
         cx.add_window_view(Shell::new)

@@ -10,6 +10,7 @@ rust-version = "1.101"
 [dependencies]
 alien-backend = { path = "../crates/alien-backend" }
 alien-core = { path = "../crates/alien-core" }
+alien-store = { path = "../crates/alien-store" }
 gpui-kit = "=1.0.0"
 
 [target.'cfg(windows)'.dependencies]

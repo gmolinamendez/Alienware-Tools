@@ -238,6 +238,7 @@ dependencies = [
  "alien-core",
  "gpui-kit",
  "gpui_platform_windows",
+ "windows 0.62.2",
 ]
 
 [[package]]

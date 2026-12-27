@@ -18,6 +18,8 @@ pub(super) struct Plans {
     /// Commands starting with this fail.
     fails: Option<&'static str>,
     hangs: bool,
+    /// How long every run takes.
+    delay: Duration,
     /// Every run, including reads.
     runs: usize,
     writes: Vec<String>,
@@ -32,6 +34,7 @@ impl Default for Plans {
                 .into(),
             fails: None,
             hangs: false,
+            delay: Duration::ZERO,
             runs: 0,
             writes: Vec::new(),
         }
@@ -72,6 +75,7 @@ pub(super) fn power_cfg(plans: Arc<Mutex<Plans>>) -> PowerCfg {
     let run = move |_: &Path, args: &[&str]| {
         let mut plans = plans.lock().unwrap_or_else(PoisonError::into_inner);
         plans.runs += 1;
+        std::thread::sleep(plans.delay);
         if plans.hangs {
             return Err(ProcessError::Timeout(Duration::from_secs(1)));
         }
@@ -221,6 +225,25 @@ fn a_stalled_powercfg_is_run_once_per_restore() -> TestResult {
 
     assert_eq!(result, Err(DisableError::CpuBoostNotRestored));
     assert_eq!(rig.plans().runs, 1);
+    Ok(())
+}
+
+#[test]
+fn a_slow_powercfg_is_cut_off_and_finished_later() -> TestResult {
+    let rig = rig(|_| {});
+    let (permit, _) = rig.control.enable(false)?;
+    set(&rig, &permit)?;
+    rig.plans().delay = Duration::from_millis(800);
+    rig.plans().runs = 0;
+
+    let result = rig.control.disable(true);
+    let runs = rig.plans().runs;
+    rig.plans().delay = Duration::ZERO;
+    rig.control.disable(true)?;
+
+    assert_eq!(result, Err(DisableError::CpuBoostNotRestored));
+    assert_eq!(runs, 2);
+    assert_eq!(rig.values(BALANCED), [5, 2]);
     Ok(())
 }
 

@@ -151,8 +151,11 @@ impl ReadBackend for CliBackend {
     }
 }
 
-pub(crate) fn runner(limits: ProcessLimits) -> Box<Run> {
-    let runner = ProcessRunner::new(limits);
+fn runner(limits: ProcessLimits) -> Box<Run> {
+    run_with(ProcessRunner::new(limits))
+}
+
+pub(crate) fn run_with(runner: ProcessRunner) -> Box<Run> {
     Box::new(move |program, args| {
         let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
         runner.run(program, &args)

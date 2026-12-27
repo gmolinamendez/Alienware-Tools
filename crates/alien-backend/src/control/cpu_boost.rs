@@ -1,11 +1,13 @@
 //! The CPU boost mode: writing it, and putting the old values back.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Instant;
 
 use alien_core::{CpuBoost, CpuBoostMode, Readback};
 
 use super::{CoolingControl, CoolingPermit};
 use crate::BackendError;
+use crate::power_cfg::CALL_TIMEOUT;
 
 /// What one power plan holds. Only this crate can build one.
 #[derive(Debug)]
@@ -131,13 +133,15 @@ impl CoolingControl {
         } = memory;
         let mut failed = false;
         let mut stalled = false;
+        // No call starts after this, so the step ends within one more timeout.
+        let deadline = Instant::now() + CALL_TIMEOUT;
         'plans: for (plan, slots) in plans.iter_mut() {
             for supply in Supply::BOTH {
                 let slot = &mut slots[supply as usize];
                 let Some(original) = slot else {
                     continue;
                 };
-                match self.restore_value(plan, supply, original, unapplied) {
+                match self.restore_value(plan, supply, original, unapplied, deadline) {
                     Ok(restored) => {
                         *left |= !restored;
                         *slot = None;
@@ -155,6 +159,10 @@ impl CoolingControl {
         }
         plans.retain(|_, slots| slots.iter().any(Option::is_some));
         if *unapplied && !stalled {
+            stalled = Instant::now() >= deadline;
+            failed |= stalled;
+        }
+        if *unapplied && !stalled {
             match self.write_plan(PlanAction::Activate) {
                 Ok(()) => *unapplied = false,
                 Err(_) => failed = true,
@@ -170,8 +178,14 @@ impl CoolingControl {
         supply: Supply,
         original: &Original,
         unapplied: &mut bool,
+        deadline: Instant,
     ) -> Result<bool, BackendError> {
-        let read = || self.backend.plan_boost(Some(plan));
+        let in_time = || {
+            (Instant::now() < deadline)
+                .then_some(())
+                .ok_or(BackendError::Busy)
+        };
+        let read = || in_time().and_then(|()| self.backend.plan_boost(Some(plan)));
         let current = supply.of(read()?.boost);
         if current == original.value {
             return Ok(true);
@@ -179,6 +193,7 @@ impl CoolingControl {
         if !original.ours.contains(&current) {
             return Ok(false);
         }
+        in_time()?;
         *unapplied = true;
         self.write_plan(PlanAction::Set {
             plan: plan.to_owned(),

@@ -7,13 +7,14 @@ use std::time::Duration;
 
 use alien_core::CpuBoost;
 
-use crate::cli::{Run, backend_error, runner};
+use crate::cli::{Run, backend_error, run_with};
 use crate::control::{PlanAction, PlanBoost, Supply};
-use crate::{BackendError, ProcessLimits};
+use crate::{BackendError, ProcessLimits, ProcessRunner};
 
+/// Short, because a stop for sleep waits for the CPU step after the fans.
+pub(crate) const CALL_TIMEOUT: Duration = Duration::from_millis(1500);
 const LIMITS: ProcessLimits = ProcessLimits {
-    // Short: restoring the fans may be waiting behind this.
-    timeout: Duration::from_secs(3),
+    timeout: CALL_TIMEOUT,
     max_output_bytes: 64 * 1024,
 };
 const ACTIVE_PLAN: &str = "SCHEME_CURRENT";
@@ -29,11 +30,16 @@ pub(crate) struct PowerCfg {
 }
 
 impl PowerCfg {
-    /// The copy that ships with Windows, found by its full path.
+    /// The copy that ships with Windows. Without a trusted Windows folder
+    /// there is none, and CPU boost mode is not available.
     pub(crate) fn system() -> Self {
-        let program = std::env::var_os("SystemRoot")
-            .map(|root| PathBuf::from(root).join(r"System32\powercfg.exe"));
-        Self::new(program, runner(LIMITS))
+        let root = windows_folder();
+        let environment = root
+            .iter()
+            .flat_map(|root| ["SystemRoot", "windir"].map(|name| (name, root.clone().into())))
+            .collect();
+        let runner = ProcessRunner::new(LIMITS).with_environment(environment);
+        Self::new(root.map(program_in), run_with(runner))
     }
 
     pub(crate) fn new(program: Option<PathBuf>, run: Box<Run>) -> Self {
@@ -75,6 +81,27 @@ impl PowerCfg {
         }
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
+}
+
+fn program_in(windows: PathBuf) -> PathBuf {
+    windows.join(r"System32\powercfg.exe")
+}
+
+/// From the machine's registry, which only administrators can change. The
+/// `SystemRoot` variable is not used: any program can set it for the user, and
+/// this app may run as administrator.
+#[cfg(windows)]
+fn windows_folder() -> Option<PathBuf> {
+    let root = windows_registry::LOCAL_MACHINE
+        .open(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+        .and_then(|key| key.get_string("SystemRoot"))
+        .ok()?;
+    Some(PathBuf::from(root)).filter(|root| root.is_absolute())
+}
+
+#[cfg(not(windows))]
+fn windows_folder() -> Option<PathBuf> {
+    None
 }
 
 /// Reads numbers only: the words depend on the Windows language. The first
@@ -120,6 +147,31 @@ mod tests {
     Index der aktuellen Wechselstromeinstellung: 0x00000005
     Index der aktuellen Gleichstromeinstellung: 0x00000002
 ";
+
+    #[cfg(windows)]
+    #[test]
+    fn a_changed_system_root_variable_has_no_effect() -> std::io::Result<()> {
+        const FAKE: &str = "ALIEN_TEST_FAKE_ROOT";
+        if let Some(fake) = std::env::var_os(FAKE) {
+            assert_eq!(std::env::var_os("SystemRoot"), Some(fake.clone()));
+            let program = windows_folder().map(program_in);
+            assert!(program.is_some_and(|path| path.is_file() && !path.starts_with(fake)));
+            return Ok(());
+        }
+        // Setting a variable in this process is unsafe, so a copy of the test
+        // program runs this test with it already changed.
+        let output = std::process::Command::new(std::env::current_exe()?)
+            .args([
+                "--exact",
+                "power_cfg::tests::a_changed_system_root_variable_has_no_effect",
+            ])
+            .env("SystemRoot", r"C:\fake")
+            .env(FAKE, r"C:\fake")
+            .output()?;
+        let report = String::from_utf8_lossy(&output.stdout);
+        assert!(report.contains("1 passed"), "{report}");
+        Ok(())
+    }
 
     #[test]
     fn reads_the_plan_and_both_values_in_any_language() -> Result<(), BackendError> {

@@ -5,6 +5,7 @@ mod error;
 mod fan_curve;
 mod lighting;
 mod profile;
+mod sensors;
 mod settings;
 mod telemetry;
 mod units;
@@ -23,6 +24,7 @@ pub use profile::{
     MAX_APPLICATIONS, MAX_PATH_CHARACTERS, PowerModes, Profile, ProfileError, ProfileLights,
     Profiles, SavedCurve, TriggerError, Triggers,
 };
+pub use sensors::featured_sensors;
 pub use settings::{
     AppSettings, ApplicationSettings, BatterySettings, CoolingSettings, LightingSettings,
     MonitoringSettings, PollingInterval, RefreshRate, SettingError, ShortcutSettings,

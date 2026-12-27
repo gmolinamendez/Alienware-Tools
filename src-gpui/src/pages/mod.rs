@@ -1,6 +1,6 @@
 //! One file per page. Page authors edit only their own file.
 
-mod fans;
+pub(crate) mod fans;
 mod lighting;
 mod overview;
 mod profiles;

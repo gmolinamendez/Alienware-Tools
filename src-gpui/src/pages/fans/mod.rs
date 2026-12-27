@@ -148,6 +148,10 @@ impl Page {
         .detach();
     }
 
+    pub fn has_curves(&self) -> bool {
+        self.draft.in_use()
+    }
+
     fn poll(&mut self, cx: &mut Context<Self>) {
         if std::mem::take(&mut self.drawn) {
             self.read(cx);

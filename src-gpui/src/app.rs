@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 
 use crate::control_ui::ControlUi;
-use crate::pages::PageId;
+use crate::pages::{PageId, fans};
 use crate::service::instance::{self, Instance};
 use crate::service::options::Options;
 use crate::theme::size::*;
@@ -118,6 +118,12 @@ impl Shell {
         let service_changed = cx.observe(&crate::service::state(cx), |_, _, cx| cx.notify());
         let control = cx.new(|cx| ControlUi::new(window, cx));
         let control_changed = cx.observe(&control, |_, _, cx| cx.notify());
+        let shell = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            shell
+                .update(cx, |shell, cx| shell.may_close(window, cx))
+                .unwrap_or(true)
+        });
         let mut shell = Self {
             focus,
             selected: PageId::Overview,
@@ -129,6 +135,14 @@ impl Shell {
         };
         shell.show(PageId::Overview, window, cx);
         shell
+    }
+
+    fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let fans = self.pages[PageId::Fans as usize].clone();
+        let fans = fans.and_then(|page| page.downcast::<fans::Page>().ok());
+        let curves = fans.is_some_and(|page| page.read(cx).has_curves());
+        self.control
+            .update(cx, |control, cx| control.may_close(curves, window, cx))
     }
 
     pub fn selected(&self) -> PageId {
@@ -216,7 +230,8 @@ impl Render for Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_kit::{Entity, TestAppContext, VisualTestContext};
+    use crate::service::{Phase, Request};
+    use gpui_kit::{TestAppContext, VisualTestContext};
 
     /// The shell in a window, set up the way `open` does it.
     fn shell(cx: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext) {
@@ -253,6 +268,26 @@ mod tests {
         cx.simulate_keystrokes("ctrl-3");
         shell.update(cx, |shell, _| {
             assert_eq!(shell.selected(), PageId::Lighting)
+        });
+    }
+
+    #[gpui_kit::test]
+    fn closing_with_control_on_turns_it_off_first(cx: &mut TestAppContext) {
+        let (_, cx) = shell(cx);
+        cx.update(|_, cx| {
+            crate::service::single_copy_held(cx);
+            crate::service::send(Request::EnableControl, cx);
+        });
+        cx.run_until_parked();
+        let phase = |cx: &App| crate::service::state(cx).read(cx).control().phase();
+        assert_eq!(cx.update(|_, cx| phase(cx)), Phase::On);
+
+        assert!(!cx.simulate_close(), "closed with control still on");
+        cx.run_until_parked();
+
+        cx.cx.update(|cx| {
+            assert_eq!(phase(cx), Phase::Off);
+            assert!(cx.windows().is_empty(), "the window stayed open");
         });
     }
 

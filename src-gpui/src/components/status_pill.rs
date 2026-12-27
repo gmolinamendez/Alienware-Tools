@@ -73,8 +73,7 @@ pub fn status_pill(state: ControlState, cx: &App) -> Button {
         )
     };
     Button::new("control-state")
-        .small()
-        .h(SPACE_6)
+        .xsmall()
         .rounded(SPACE_6)
         .border_1()
         .border_color(cx.theme().input)

@@ -1,6 +1,7 @@
 //! Turning cooling control on and off from the window: the status pill and its
 //! popover, the enable dialog, and the banners above every page.
 
+mod close;
 mod enable;
 mod popover;
 mod text;
@@ -23,6 +24,9 @@ pub struct ControlUi {
     /// The message the user closed. It stays away until it says something else.
     dismissed: Option<String>,
     was_stuck: bool,
+    /// A close is waiting for control to be off. Holds whether curves would
+    /// be lost by it.
+    close_when_off: Option<bool>,
     _service_changed: Subscription,
 }
 
@@ -33,6 +37,7 @@ impl ControlUi {
             window,
             |ui: &mut Self, _, window, cx| {
                 ui.warn_if_stuck(window, cx);
+                ui.close_if_off(window, cx);
                 cx.notify();
             },
         );
@@ -40,6 +45,7 @@ impl ControlUi {
             popover_open: false,
             dismissed: None,
             was_stuck: false,
+            close_when_off: None,
             _service_changed: service_changed,
         }
     }

@@ -30,6 +30,9 @@ struct Machine {
     /// The next write lands or not, and then reports a timeout.
     times_out: Option<bool>,
     busy_once: bool,
+    stays_busy: bool,
+    /// How long a read of the state takes.
+    read_delay: Duration,
     tool_missing: bool,
     /// Another program sets this mode right after that argument is written.
     interference: Option<(&'static str, u8)>,
@@ -129,7 +132,7 @@ impl Machine {
                 source: std::io::ErrorKind::NotFound.into(),
             });
         }
-        if std::mem::take(&mut self.busy_once) {
+        if std::mem::take(&mut self.busy_once) || self.stays_busy {
             return Err(ProcessError::StillRunning);
         }
         let features = if self.bare { "" } else { ", G-Mode, TCC, XMP" };
@@ -157,6 +160,7 @@ impl Machine {
                 }
             }
             _ => {
+                std::thread::sleep(self.read_delay);
                 if self.read_panics > 0 {
                     self.read_panics -= 1;
                     panic!("scripted panic");

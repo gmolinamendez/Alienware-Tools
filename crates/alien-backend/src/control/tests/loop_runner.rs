@@ -2,6 +2,9 @@
 //! by hand. Where a thread is started, its interval is far longer than the
 //! test, so only the first step runs before the stop.
 
+mod stuck;
+mod timing;
+
 use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::Duration;

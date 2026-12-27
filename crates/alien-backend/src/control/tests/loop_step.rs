@@ -1,5 +1,7 @@
 //! The decision alone: no clock, thread or program.
 
+mod limits;
+
 use std::time::Duration;
 
 use alien_core::{

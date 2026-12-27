@@ -7,7 +7,7 @@ use alien_core::{
 };
 
 pub const EFFECTS: [(Effect, &str); 6] = [
-    (Effect::Color, "Color"),
+    (Effect::Color, "Colour"),
     (Effect::Pulse, "Pulse"),
     (Effect::Morph, "Morph"),
     (Effect::Breath, "Breath"),
@@ -41,7 +41,7 @@ pub fn effect_name(effect: Effect) -> &'static str {
     EFFECTS
         .iter()
         .find(|(known, _)| *known == effect)
-        .map_or("Color", |(_, name)| name)
+        .map_or("Colour", |(_, name)| name)
 }
 
 /// A hardware effect chain being edited. It always holds 1 to 9 actions.
@@ -78,6 +78,20 @@ impl ChainDraft {
 
     pub fn select(&mut self, index: usize) {
         self.selected = index.min(self.actions.len().saturating_sub(1));
+    }
+
+    /// What a screen reader says for the button of one action.
+    pub fn action_label(&self, index: usize) -> String {
+        let effect = self
+            .actions
+            .get(index)
+            .map_or_else(|| new_action().effect, |action| action.effect);
+        format!(
+            "Action {} of {}, {}",
+            index + 1,
+            self.len(),
+            effect_name(effect)
+        )
     }
 
     pub fn can_add(&self) -> bool {
@@ -213,6 +227,15 @@ mod tests {
     }
 
     #[test]
+    fn action_buttons_say_their_position_and_effect() {
+        let mut chain = ChainDraft::default();
+        chain.add();
+        chain.edit(|action| action.effect = Effect::Pulse);
+        assert_eq!(chain.action_label(0), "Action 1 of 2, Colour");
+        assert_eq!(chain.action_label(1), "Action 2 of 2, Pulse");
+    }
+
+    #[test]
     fn power_draft_names_both_exact_values() {
         let mut power = PowerDraft::default();
         power.battery.effect = Effect::Pulse;
@@ -225,7 +248,7 @@ mod tests {
         assert_eq!(
             power.changes(),
             [
-                "On AC: unknown → Color #FFFFFF",
+                "On AC: unknown → Colour #FFFFFF",
                 "On battery: unknown → Pulse #0102AB"
             ]
         );

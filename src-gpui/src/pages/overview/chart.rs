@@ -6,7 +6,7 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Bounds, Hsla, PathBuilder, Pixels, Role, Window, canvas, div, point, px};
 
-use super::data::{HISTORY_SAMPLES, History, Sensor, Series};
+use super::data::{HISTORY_SAMPLES, History, SENSOR_SLOTS, Slot};
 use crate::theme::{self, size::*};
 
 const LINE_WIDTH: Pixels = SPACE_1;
@@ -21,39 +21,40 @@ const AXIS_LABELS: [&str; 5] = ["100 °C", "75", "50", "25", "0"];
 /// Samples, colour and dash style of one series.
 type Line = (Vec<Option<f32>>, Hsla, &'static [Pixels]);
 
-/// Dash and gap lengths; solid, dashed, dotted.
-fn dashes(sensor: Sensor) -> &'static [Pixels] {
+/// Dash and gap lengths of each place; solid, dashed, dotted.
+fn dashes(slot: usize) -> &'static [Pixels] {
     const DASHED: [Pixels; 2] = [px(8.), px(4.)];
     const DOTTED: [Pixels; 2] = [px(2.), px(3.)];
-    match sensor {
-        Sensor::Cpu => &[],
-        Sensor::Gpu => &DASHED,
-        Sensor::Board => &DOTTED,
+    match slot {
+        0 => &[],
+        1 => &DASHED,
+        _ => &DOTTED,
     }
 }
 
-fn color(sensor: Sensor, cx: &App) -> Hsla {
+/// The series colour of each place, shared with its tile.
+pub fn slot_color(slot: usize, cx: &App) -> Hsla {
     let tokens = theme::tokens(cx);
-    match sensor {
-        Sensor::Cpu => tokens.series_cpu,
-        Sensor::Gpu => tokens.series_gpu,
-        Sensor::Board => tokens.series_board,
+    match slot {
+        0 => tokens.series_cpu,
+        1 => tokens.series_gpu,
+        _ => tokens.series_board,
     }
 }
 
-fn summary(sensor: Sensor, series: &Series) -> String {
-    let latest = series.samples().last().flatten();
-    match (latest, series.session_max) {
+fn summary(slot: &Slot) -> String {
+    let latest = slot.series.samples().last().flatten();
+    match (latest, slot.series.session_max) {
         (Some(now), Some(max)) => {
-            format!("{} {now:.0} °C, maximum {max:.0} °C", sensor.name())
+            format!("{} {now:.0} °C, maximum {max:.0} °C", slot.name())
         }
-        _ => format!("{} --", sensor.name()),
+        _ => format!("{} --", slot.name()),
     }
 }
 
-/// One line sample and summary per sensor, in `Sensor::ALL` order.
+/// One line sample and summary per sensor, in tile order.
 fn legend(text: Vec<String>, cx: &App) -> impl Iterator<Item = gpui_kit::Div> {
-    let lines = Sensor::ALL.map(|sensor| (color(sensor, cx), dashes(sensor)));
+    let lines: [_; SENSOR_SLOTS] = std::array::from_fn(|slot| (slot_color(slot, cx), dashes(slot)));
     lines.into_iter().zip(text).map(|((color, dash), text)| {
         div()
             .flex()
@@ -79,16 +80,15 @@ pub fn history_chart(
         .read(cx)
         .clone();
     let focused = focus.is_focused(window);
-    let text: Vec<String> = Sensor::ALL
-        .iter()
-        .map(|&sensor| summary(sensor, history.temperature(sensor)))
-        .collect();
+    let text: Vec<String> = history.slots.iter().map(summary).collect();
     let spoken = text.join("; ");
-    let series: Vec<Line> = Sensor::ALL
-        .into_iter()
-        .map(|sensor| {
-            let samples = history.temperature(sensor).samples().collect();
-            (samples, color(sensor, cx), dashes(sensor))
+    let series: Vec<Line> = history
+        .slots
+        .iter()
+        .enumerate()
+        .map(|(index, slot)| {
+            let samples = slot.series.samples().collect();
+            (samples, slot_color(index, cx), dashes(index))
         })
         .collect();
     let enough = series

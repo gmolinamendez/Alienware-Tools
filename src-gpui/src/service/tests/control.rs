@@ -233,6 +233,29 @@ fn slow_end_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
 }
 
 #[gpui_kit::test]
+fn closing_during_a_disable_waits_for_it_and_says_so(cx: &mut TestAppContext) {
+    passes(closing_during_disable_case(cx));
+}
+
+fn closing_during_disable_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    running(cx)?;
+    let window = cx.add_window(|_, _| gpui_kit::Empty);
+    cx.update(|cx| send(Request::DisableControl, cx));
+
+    window.update(cx, |_, window, cx| {
+        state(cx).update(cx, |service, cx| service.should_close(window, cx))
+    })?;
+
+    cx.update(|cx| {
+        let service = state(cx);
+        let service = service.read(cx);
+        assert!(service.closing.turning_off);
+        assert!(service.closing_notice().is_some());
+    });
+    Ok(())
+}
+
+#[gpui_kit::test]
 fn nothing_asked_before_a_sleep_starts_after_it(cx: &mut TestAppContext) {
     let backend = start_writable(cx);
     cx.update(crate::service::single_copy_held);

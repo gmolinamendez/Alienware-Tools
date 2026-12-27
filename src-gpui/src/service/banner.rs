@@ -55,8 +55,15 @@ pub fn banner(cx: &App) -> Option<AnyElement> {
     let service = state(cx);
     let service = service.read(cx);
     // What may leave the fans low outranks what concerns the settings.
-    let (message, action) =
-        messages::contents(service.control()).or_else(|| contents(service.config()))?;
+    let problem = |(message, action)| (BannerKind::Error, message, action);
+    let closing = || {
+        let notice = service.closing_notice()?.to_owned();
+        Some((BannerKind::Info, notice, None))
+    };
+    let (kind, message, action) = messages::contents(service.control())
+        .map(problem)
+        .or_else(closing)
+        .or_else(|| contents(service.config()).map(problem))?;
     let button = action.map(|action| {
         let (id, label) = match action {
             Action::KeepOld => ("keep-old-settings", "Keep it and start new"),
@@ -76,5 +83,5 @@ pub fn banner(cx: &App) -> Option<AnyElement> {
             })
             .into_any_element()
     });
-    Some(strip(BannerKind::Error, message, button, cx).into_any_element())
+    Some(strip(kind, message, button, cx).into_any_element())
 }

@@ -37,7 +37,7 @@ pub(super) struct Closing {
     window: Option<AnyWindowHandle>,
     pub(super) answers: Answers,
     /// Held open until turning control off has ended.
-    turning_off: bool,
+    pub(super) turning_off: bool,
     /// A question is on screen, so no second one is opened over it.
     asking: bool,
 }
@@ -105,7 +105,15 @@ impl Service {
         }
         match step {
             Step::Close => window.remove_window(),
-            Step::Wait => {}
+            Step::Wait => {
+                // A disable already on its way counts as this close's own: if
+                // it fails, the window stays open to say so.
+                if self.control.phase() == Phase::Stopping {
+                    self.closing.answers.tried_off = true;
+                    self.closing.turning_off = true;
+                }
+                cx.notify();
+            }
             Step::TurnOff => {
                 self.closing.answers.tried_off = true;
                 self.closing.turning_off = true;
@@ -116,6 +124,12 @@ impl Service {
             Step::AskSaveFailed(problem) => ask::save_failed(problem, window, cx),
             Step::AskCannotSave => ask::cannot_save(window, cx),
         }
+    }
+
+    /// What to say while a close waits for control to end.
+    pub(super) fn closing_notice(&self) -> Option<&'static str> {
+        let waiting = self.closing.window.is_some() && self.control.phase() == Phase::Stopping;
+        waiting.then_some("Turning cooling control off before closing.")
     }
 
     /// Goes on with a close that was waiting for control or for a save.

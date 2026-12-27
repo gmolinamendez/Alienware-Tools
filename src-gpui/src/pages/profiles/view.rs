@@ -1,0 +1,111 @@
+//! Page layout, the profile list and the states without a profile file.
+
+use alien_core::Profiles;
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Selectable as _};
+use gpui_kit::prelude::*;
+use gpui_kit::{AnyElement, Context, Pixels, Window, div, px};
+
+use super::{Page, Source, edit};
+use crate::components::button::secondary_button;
+use crate::components::card::{CardState, card};
+use crate::theme::size::*;
+
+const RAIL: Pixels = px(280.);
+const WIDE_RAIL: Pixels = px(360.);
+/// Below this window width the page is one column.
+const STACKED_BELOW: Pixels = px(1280.);
+
+impl Render for Page {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let width = window.viewport_size().width;
+        let stacked = width < STACKED_BELOW;
+        let rail = if width >= WIDE_WINDOW {
+            WIDE_RAIL
+        } else {
+            RAIL
+        };
+        let body = match &self.source {
+            Source::Loading => card("Profiles", CardState::Loading, cx).into_any_element(),
+            Source::Failed(message) => {
+                let state = CardState::Empty(message.clone());
+                card("Profiles could not be read", state, cx).into_any_element()
+            }
+            Source::Ready(config) => {
+                let profiles = config.profiles.clone();
+                self.ready(&profiles, rail, stacked, window, cx)
+            }
+        };
+        div().w_full().p(SPACE_4).child(body)
+    }
+}
+
+impl Page {
+    fn ready(
+        &mut self,
+        profiles: &Profiles,
+        rail: Pixels,
+        stacked: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let list = self.list(profiles, cx);
+        let detail = self.detail(stacked, window, cx);
+        div()
+            .flex()
+            .gap(SPACE_3)
+            .when(stacked, |page| page.flex_col())
+            .when(!stacked, |page| page.items_start())
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .when(!stacked, |list| list.w(rail))
+                    .child(list),
+            )
+            .child(div().flex_1().min_w_0().child(detail))
+            .into_any_element()
+    }
+
+    fn list(&self, profiles: &Profiles, cx: &mut Context<Self>) -> impl IntoElement {
+        let rows: Vec<_> = profiles
+            .list()
+            .iter()
+            .enumerate()
+            .map(|(position, profile)| {
+                let name = profile.name.clone();
+                let selected = name == self.selected;
+                let label = if name == profiles.default_name() {
+                    format!("{name} (default)")
+                } else {
+                    name.clone()
+                };
+                secondary_button(("profile", position), label, cx)
+                    .when(selected, |button| button.primary())
+                    .selected(selected)
+                    .on_click(cx.listener(move |page, _, window, cx| {
+                        page.select(name.clone(), window, cx);
+                    }))
+            })
+            .collect();
+        let add = secondary_button("profile-add", "Add copy", cx)
+            .on_click(cx.listener(|page, _, window, cx| page.add_profile(window, cx)));
+        let remove = secondary_button("profile-remove", "Remove", cx)
+            .disabled(!edit::can_remove(profiles, &self.selected))
+            .on_click(cx.listener(|page, _, window, cx| page.ask_to_remove(window, cx)));
+        let muted = cx.theme().muted_foreground;
+        let note = |text: &'static str| div().text_size(TYPE_LABEL).text_color(muted).child(text);
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(SPACE_2)
+            .children(rows)
+            .child(div().flex().gap(SPACE_2).child(add).child(remove))
+            .when(profiles.list().len() == 1, |body| {
+                body.child(note("Add a copy to make a second profile."))
+            })
+            .child(note(
+                "Sample profiles. Changes are not saved yet and are lost when the app closes.",
+            ));
+        card("Profiles", CardState::Ready(body.into_any_element()), cx)
+    }
+}

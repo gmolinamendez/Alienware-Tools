@@ -1,0 +1,87 @@
+use std::sync::Arc;
+
+use alien_backend::{MockBackend, MockScenario};
+use gpui_kit::{Entity, TestAppContext, VisualTestContext};
+
+use super::actions::Group;
+use super::hardware::probe;
+use super::{Page, Source};
+
+fn page(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(cx);
+        crate::backend::init(cx);
+    });
+    let (page, cx) = cx.add_window_view(Page::new);
+    cx.run_until_parked();
+    (page, cx)
+}
+
+#[gpui_kit::test]
+fn a_typed_name_renames_and_a_taken_one_is_refused(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    let mut type_name = |text: &'static str, page: &Entity<Page>| {
+        page.update_in(cx, |page, window, cx| {
+            page.name
+                .update(cx, |input, cx| input.set_value(text, window, cx));
+            page.rename(window, cx);
+        });
+    };
+
+    type_name("Everyday", &page);
+    type_name("Gaming", &page);
+
+    page.update(cx, |page, _| {
+        assert_eq!(page.selected, "Everyday");
+        assert!(page.notice.is_some());
+    });
+}
+
+#[gpui_kit::test]
+fn a_path_that_is_not_local_is_refused(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+
+    page.update_in(cx, |page, window, cx| {
+        page.application.update(cx, |input, cx| {
+            input.set_value("\\\\server\\game.exe", window, cx);
+        });
+        page.add_application(window, cx);
+
+        assert!(page.notice.is_some());
+        let paths = page
+            .profile()
+            .map(|p| p.triggers.applications.paths().len());
+        assert_eq!(paths, Some(0));
+    });
+}
+
+#[gpui_kit::test]
+fn a_read_error_shows_no_profiles(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+
+    page.update_in(cx, |page, window, cx| {
+        page.set_config(Err("The file is damaged.".into()), window, cx);
+        assert!(matches!(page.source, Source::Failed(_)));
+        assert!(page.profile().is_none());
+    });
+}
+
+#[test]
+fn missing_hardware_only_disables_its_own_options() {
+    let no_fans = probe(&MockBackend::new(MockScenario::NoFanDevice));
+    assert!(no_fans.fans.is_some() && no_fans.lights.is_none());
+    let no_lights = probe(Arc::new(MockBackend::new(MockScenario::NoLightDevice)).as_ref());
+    assert!(no_lights.fans.is_none() && no_lights.lights.is_some());
+}
+
+#[test]
+fn resetting_a_group_leaves_the_others() {
+    let config = super::sample::config();
+    let Some(mut gaming) = config.profiles.list().get(1).cloned() else {
+        panic!("the sample lost its second profile");
+    };
+    Group::Fans.reset(&mut gaming);
+    assert!(gaming.fans.is_none());
+    assert!(gaming.priority && gaming.triggers.ac_power);
+}

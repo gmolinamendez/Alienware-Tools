@@ -1,0 +1,150 @@
+//! Profiles page. It edits drafts of the profile list; it saves nothing and
+//! applies nothing.
+
+mod actions;
+mod detail;
+mod edit;
+mod hardware;
+mod sample;
+#[cfg(test)]
+mod tests;
+mod triggers;
+mod view;
+mod words;
+
+use alien_core::{AppConfig, Profile, ProfileError, Profiles};
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::prelude::*;
+use gpui_kit::{Context, Entity, SharedString, Subscription, Task, Window};
+
+use hardware::Hardware;
+
+/// The saved file, as far as the page knows it.
+enum Source {
+    Loading,
+    Ready(AppConfig),
+    Failed(SharedString),
+}
+
+pub struct Page {
+    source: Source,
+    /// Name of the profile shown.
+    selected: String,
+    hardware: Hardware,
+    name: Entity<InputState>,
+    application: Entity<InputState>,
+    /// Why the last edit did nothing.
+    notice: Option<SharedString>,
+    _probe: Task<()>,
+    _subscriptions: [Subscription; 2],
+}
+
+impl Page {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let name = cx.new(|cx| InputState::new(window, cx));
+        let application =
+            cx.new(|cx| InputState::new(window, cx).placeholder("C:\\Games\\game.exe"));
+        let subscriptions = [
+            cx.subscribe_in(&name, window, |page, _, event, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    page.rename(window, cx);
+                }
+            }),
+            cx.subscribe_in(&application, window, |page, _, event, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    page.add_application(window, cx);
+                }
+            }),
+        ];
+        let backend = crate::backend::backend(cx);
+        let probe = cx.background_spawn(async move { hardware::probe(backend.as_ref()) });
+        let probe = cx.spawn(async move |page, cx| {
+            let hardware = probe.await;
+            // Fails only if the page is gone.
+            let _ = page.update(cx, |page, cx| {
+                page.hardware = hardware;
+                cx.notify();
+            });
+        });
+        let mut page = Self {
+            source: Source::Loading,
+            selected: String::new(),
+            hardware: Hardware::default(),
+            name,
+            application,
+            notice: None,
+            _probe: probe,
+            _subscriptions: subscriptions,
+        };
+        page.set_config(Ok(sample::config()), window, cx);
+        page
+    }
+
+    /// Takes the saved file, or why it could not be read.
+    pub fn set_config(
+        &mut self,
+        config: Result<AppConfig, SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.source = match config {
+            Ok(config) => {
+                self.selected = config.profiles.default_name().to_string();
+                Source::Ready(config)
+            }
+            Err(message) => Source::Failed(message),
+        };
+        self.show_selected(window, cx);
+    }
+
+    fn profiles(&self) -> Option<&Profiles> {
+        match &self.source {
+            Source::Ready(config) => Some(&config.profiles),
+            _ => None,
+        }
+    }
+
+    fn profile(&self) -> Option<&Profile> {
+        let mut list = self.profiles()?.list().iter();
+        list.find(|profile| profile.name == self.selected)
+    }
+
+    /// Puts the selected profile's name in the name field.
+    fn show_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.selected.clone();
+        self.name
+            .update(cx, |input, cx| input.set_value(name, window, cx));
+        self.notice = None;
+        cx.notify();
+    }
+
+    fn select(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.selected = name;
+        self.application
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        self.show_selected(window, cx);
+    }
+
+    /// Keeps a changed list, or says why it was refused.
+    fn accept(&mut self, changed: Result<Profiles, ProfileError>, cx: &mut Context<Self>) -> bool {
+        let accepted = changed.is_ok();
+        match (changed, &mut self.source) {
+            (Ok(profiles), Source::Ready(config)) => {
+                config.profiles = profiles;
+                self.notice = None;
+            }
+            (Err(error), _) => self.notice = Some(error.to_string().into()),
+            _ => {}
+        }
+        cx.notify();
+        accepted
+    }
+
+    /// Changes the selected profile.
+    fn change(&mut self, change: impl FnOnce(&mut Profile), cx: &mut Context<Self>) {
+        if let Some(profiles) = self.profiles() {
+            let changed = edit::update(profiles, &self.selected, change);
+            self.accept(changed, cx);
+        }
+    }
+}

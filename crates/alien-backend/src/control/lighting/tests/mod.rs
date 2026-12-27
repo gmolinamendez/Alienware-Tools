@@ -1,6 +1,7 @@
 //! Every run of the tool is scripted. Nothing here starts a program.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use alien_core::{
     DeviceId, Effect, EffectAction, EffectChain, EffectLength, EffectSpeed, LightAddress,
@@ -11,7 +12,7 @@ mod refusals;
 mod sending;
 
 use super::*;
-use crate::{CliBackend, OutputStream, ProcessError, ProcessOutput};
+use crate::{CliBackend, ProcessError, ProcessOutput};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -82,10 +83,7 @@ fn control(status_text: String) -> (LightingControl, Arc<Script>) {
             stdout: text.into_bytes(),
             stderr: Vec::new(),
         })
-        .ok_or(ProcessError::OutputTooLarge {
-            stream: OutputStream::Stdout,
-            limit: 0,
-        })
+        .ok_or(ProcessError::Timeout(Duration::from_secs(1)))
     });
     let run_fan = Box::new(|_: &std::path::Path, _: &[&str]| Err(ProcessError::StillRunning));
     let backend = CliBackend::with_runners("fan".into(), "rgb".into(), run_fan, run_rgb, || true);

@@ -89,7 +89,8 @@ pub(super) fn power_button(
     let (plugged_in, on_battery) = power_colours(write.chain())?;
     let lights = addressed(fresh, write.power_buttons(), |device| {
         match device.api_version {
-            Some(2..=4) => Ok(()),
+            Some(3 | 4) => Ok(()),
+            // Version 2 keeps 4 bits of each channel (`SetMaskAndColor`).
             _ => Err("this device cannot store power-button colours"),
         }
     })?;
@@ -166,32 +167,33 @@ fn supported(
     let untimed = first.speed.0 == 0 && first.length.0 == 0;
     let single_colour = effect == Effect::Color && count == 1;
     let (allowed, reason) = match api_version {
-        Some(4) => (
-            effect != Effect::Color || single_colour,
-            "this device uses only the first action when it is a colour",
-        ),
-        Some(5) => (single_colour, "this device takes one static colour only"),
-        Some(2 | 3) => (
-            effect != Effect::Color && one_effect && count <= 2,
-            "this device takes one or two actions of one effect, and no static colour",
-        ),
-        Some(6) => (
-            first.length.0 == 0
-                && one_effect
+        Some(2) => (false, "this device would get rounded colours"),
+        Some(3) => (
+            one_effect
                 && match effect {
-                    Effect::Color | Effect::Pulse => count == 1,
-                    Effect::Morph => count <= 2,
+                    Effect::Pulse | Effect::Morph => count <= 2,
+                    Effect::Breath => count == 1,
                     _ => false,
                 },
-            "this device takes one colour or pulse, or up to two morph actions, without length",
+            "this device takes one or two pulse or morph actions, or one breath action",
         ),
+        Some(4) => (
+            effect != Effect::Color || (single_colour && untimed),
+            "this device takes a colour only alone, without speed or length",
+        ),
+        Some(5) => (
+            single_colour && untimed,
+            "this device takes one static colour only, without speed or length",
+        ),
+        // `SetAction` passes no light number on to these.
+        Some(6) => (false, "the tool cannot choose a light on this device"),
         Some(7) => (
             untimed && one_effect && (effect != Effect::Color || count == 1),
             "this device takes one effect per chain, without speed or length",
         ),
         Some(8) => (
-            one_effect && count <= 2,
-            "this device takes one or two actions of one effect",
+            one_effect && (effect != Effect::Color || count == 1) && count <= 2,
+            "this device takes one colour, or one or two actions of one effect",
         ),
         _ => (false, "writing to this kind of device is not supported"),
     };

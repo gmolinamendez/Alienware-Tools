@@ -113,10 +113,8 @@ fn a_write_that_did_not_finish_is_not_reported_as_sent() -> TestResult {
 
         let result = control.apply(&permit, &chosen, write);
 
-        assert!(
-            matches!(result, Err(LightWriteError::Failed(_))),
-            "{result:?}"
-        );
+        let message = result.err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(message.contains("may have partly reached"), "{message}");
     }
     Ok(())
 }

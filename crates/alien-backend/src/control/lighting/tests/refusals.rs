@@ -118,24 +118,33 @@ fn a_chain_the_device_would_cut_is_refused() -> TestResult {
     let pulse = action(Effect::Pulse, 0, 0);
     let morph = action(Effect::Morph, 0, 0);
     let breath = action(Effect::Breath, 0, 0);
+    let spectrum = action(Effect::Spectrum, 0, 0);
+    let rainbow = action(Effect::Rainbow, 0, 0);
     let timed = action(Effect::Pulse, 1, 1);
-    let cases: [(&str, &[EffectAction], bool); 18] = [
+    let timed_colour = action(Effect::Color, 1, 1);
+    let cases: [(&str, &[EffectAction], bool); 24] = [
         ("APIv4", &[colour], true),
+        ("APIv4", &[timed_colour], false),
         ("APIv4", &[colour, pulse], false),
         ("APIv4", &[pulse, colour, morph], true),
         ("APIv5", &[colour], true),
+        ("APIv5", &[timed_colour], false),
         ("APIv5", &[pulse], false),
         ("APIv3", &[colour], false),
         ("APIv3", &[pulse, pulse], true),
-        ("APIv2", &[pulse, morph], false),
-        ("APIv2", &[pulse, pulse, pulse], false),
-        ("APIv6", &[morph, morph], true),
-        ("APIv6", &[breath], false),
-        ("APIv6", &[timed], false),
+        ("APIv3", &[breath], true),
+        ("APIv3", &[breath, breath], false),
+        ("APIv3", &[spectrum], false),
+        ("APIv3", &[rainbow], false),
+        ("APIv3", &[pulse, pulse, pulse], false),
+        ("APIv2", &[pulse], false),
+        ("APIv6", &[colour], false),
         ("APIv7", &[breath, breath, breath], true),
         ("APIv7", &[timed], false),
         ("APIv8", &[breath, breath], true),
         ("APIv8", &[breath, breath, breath], false),
+        ("APIv8", &[colour, colour], false),
+        ("APIv8", &[pulse, morph], false),
         ("APIv9", &[colour], false),
         ("APIv0", &[colour], false),
     ];
@@ -161,10 +170,12 @@ fn the_power_button_takes_plain_colours_on_old_protocols_only() -> TestResult {
         assert!(script.writes().is_empty());
     }
 
-    let (control, script) = control(status("not found", "APIv5"));
-    let (permit, chosen) = control.enable()?;
-    let write = power(&chosen, &[BUTTON], &colours())?;
-    assert!(control.apply_power_button(&permit, &chosen, write).is_err());
-    assert!(script.writes().is_empty());
+    for api in ["APIv2", "APIv5"] {
+        let (control, script) = control(status("not found", api));
+        let (permit, chosen) = control.enable()?;
+        let write = power(&chosen, &[BUTTON], &colours())?;
+        assert!(control.apply_power_button(&permit, &chosen, write).is_err());
+        assert!(script.writes().is_empty());
+    }
     Ok(())
 }

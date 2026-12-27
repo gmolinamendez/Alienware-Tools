@@ -151,31 +151,34 @@ Code: `crates/alien-backend/src/control/lighting/` (rules) and `crates/alien-bac
 |---|---|
 | `lowlevel status` | No write. |
 | `lowlevel settempo=<length*50>,<speed> setaction=<dev>,<light>,<name>,r,g,b[,...] ...` | No save command: `SetAction` sends none (`AlienRGB-SDK/AlienRGB_SDK/AlienRGB_SDK.cpp:521-611`), and the command table has no route to `SaveLightsState` (`:613`). Whether APIv5 to APIv8 firmware keeps an effect by itself is not visible in the source. |
-| `lowlevel setpower=<dev>,<light>,r,g,b,r2,g2,b2` | **Yes**, on APIv2 to APIv4 (`SetPowerAction`, `AlienRGB_SDK.cpp:648-730`). Two colours only: the tool builds its own effects, speed and length (`alienrgb-cli/alienrgb-cli.cpp:231-240`). |
+| `lowlevel setpower=<dev>,<light>,r,g,b,r2,g2,b2` | **Yes**, on APIv2 to APIv4 (the app uses 3 and 4) (`SetPowerAction`, `AlienRGB_SDK.cpp:648-730`). Two colours only: the tool builds its own effects, speed and length (`alienrgb-cli/alienrgb-cli.cpp:231-240`). |
 
 Not used: `setall`, `setone`, `setzone`, `setzoneaction`, `setdim`, `setglobal`, `reset`, `probe`, `highlevel`, `loop`.
 
 **Timing.** `settempo`'s first value goes into a byte and is divided by 50 (`alienrgb-cli/alienrgb-cli.cpp:21,241-250`), so it gives a length of 0 to 5. The second value is the speed. Both apply to every action of the command (`:94`). The app refuses a chain with a longer length or with mixed timing.
 
-**Per protocol.** A chain that the SDK would cut or ignore is refused (`AlienRGB_SDK.cpp:521-611`, `AddV8DataBlock` `:364`, `SetMaskAndColor` `:24`):
+**Per protocol.** A chain that the SDK would cut, round or ignore is refused (`AlienRGB_SDK.cpp:521-611`, `SetMaskAndColor` `:24`, `AddV8DataBlock` `:364`):
 
-| API | Accepted |
-|---|---|
-| 2, 3 | 1 or 2 actions of one effect. No static colour: none is sent. |
-| 4 | One colour, or a chain that does not start with a colour. |
-| 5 | One static colour. |
-| 6 | One colour or pulse, or up to 2 morph actions. Length 0. |
-| 7 | One effect per chain (one action if it is a colour). Speed and length 0. |
-| 8 | 1 or 2 actions of one effect. |
-| Other | Refused. |
+| API | Accepted | Why the rest is refused |
+|---|---|---|
+| 2 | Nothing, effects and power button. | Every colour channel is cut to 4 bits (`SetMaskAndColor`, also used by `SavePowerBlock`). |
+| 3 | 1 or 2 pulse or morph actions, or 1 breath action. | No static colour is sent; spectrum and rainbow are sent as morph (`v1OpCodes`, `alienrgb-controls.h:43`); breath drops the second colour. |
+| 4 | One colour with speed and length 0, or a chain that does not start with a colour. | A leading colour drops the other actions and the timing. |
+| 5 | One static colour with speed and length 0. | Nothing else is sent. |
+| 6 | Nothing. | `SetAction` calls `SetMaskAndColor` without the light number (`index = 0`); only `SetMultiColor` passes it. |
+| 7 | One effect per chain (one action if it is a colour), speed and length 0. | No timing is sent. |
+| 8 | One colour, or 1 or 2 actions of one effect. | Only the first effect and the first and last colour are sent. |
+| Other | Nothing. | Not examined. |
 
-A single action that is not a colour gets a black second action from the tool (`alienrgb-cli/alienrgb-cli.cpp:100-101`).
+The power button is written on APIv3 and APIv4 only.
+
+Two things the tool does are accepted: a single action that is not a colour gets a black second action (`alienrgb-cli/alienrgb-cli.cpp:100-101`), and in an APIv4 chain a later colour action's speed is replaced by `0xfa`.
 
 **Before every write** a fresh status must list the same devices the user chose from, all of them connected, and each written light on exactly one device. The device number comes from that status, because `setaction` and `setpower` index `fxdevs` with it.
 
 **Result.** Only "Sent, not confirmed" or an error. When the banner says `Dell API ready`, the result adds that Dell's lighting software is loaded and the change may not show (see section 3.3). A saved profile with values outside these rules is shown and refused, not repaired.
 
-**Time limit.** The runner kills a tool that exceeds its `ProcessLimits`. A power-button write can block for more than 10 s on APIv4, so the app must allow it enough time; killing it interrupts a write to device storage.
+**Time limit.** The runner kills a tool that runs too long. A power-button write can block for more than 10 s on APIv4, so `CliBackend::new` gives the lighting tool at least 60 s. The wait in the SDK has no limit of its own, so a stuck device still ends in a killed write and an error.
 
 ---
 

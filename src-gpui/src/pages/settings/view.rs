@@ -1,0 +1,255 @@
+//! Layout: the section list on the left and the form on the right.
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::input::NumberInput;
+use gpui_kit::component::select::Select;
+use gpui_kit::component::switch::Switch;
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _};
+use gpui_kit::prelude::*;
+use gpui_kit::{AnyElement, Context, FontWeight, KeyDownEvent, Pixels, Window, div, px};
+
+use super::Page;
+use super::catalog::{Control, Row, Section};
+use crate::components::banner::{BannerKind, banner};
+use crate::components::button::secondary_button;
+use crate::theme::size::*;
+
+const LIST_WIDTH: Pixels = px(200.);
+const FORM_WIDTH: Pixels = px(720.);
+const ROW_HEIGHT: Pixels = px(48.);
+const SELECT_WIDTH: Pixels = px(160.);
+const SELECTED_BAR: Pixels = px(2.);
+
+impl Render for Page {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let padding = if window.viewport_size().width >= WIDE_WINDOW {
+            SPACE_5
+        } else {
+            SPACE_4
+        };
+        div()
+            .size_full()
+            .flex()
+            .gap(padding)
+            .p(padding)
+            .bg(cx.theme().background)
+            .child(self.section_list(window, cx))
+            .child(self.form(cx))
+    }
+}
+
+impl Page {
+    fn section_list(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .w(LIST_WIDTH)
+            .flex_shrink_0()
+            .flex()
+            .flex_col()
+            .gap(SPACE_1)
+            // Arrows move inside the list and Tab leaves it.
+            .on_key_down(cx.listener(|page, event: &KeyDownEvent, window, cx| {
+                let step = match event.keystroke.key.as_str() {
+                    "up" => -1,
+                    "down" => 1,
+                    _ => return,
+                };
+                page.step_section(step, window, cx);
+                cx.stop_propagation();
+            }))
+            .children(Section::ALL.map(|section| self.section_item(section, window, cx)))
+    }
+
+    fn section_item(
+        &self,
+        section: Section,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let selected = section == self.section;
+        let focus = self.section_focus[section as usize]
+            .clone()
+            .tab_stop(selected);
+        let focused = focus.is_focused(window);
+        let theme = cx.theme();
+        div()
+            .id(section.title())
+            .track_focus(&focus)
+            .h(CONTROL_HEIGHT)
+            .flex()
+            .items_center()
+            .gap(SPACE_2)
+            .rounded(theme.radius)
+            .border_2()
+            .border_color(if focused {
+                theme.ring
+            } else {
+                gpui_kit::transparent_black()
+            })
+            .when(selected, |item| item.bg(theme.list_active))
+            .hover(|item| item.bg(theme.list_hover))
+            .child(
+                div()
+                    .w(SELECTED_BAR)
+                    .h_full()
+                    .when(selected, |bar| bar.bg(theme.primary)),
+            )
+            .child(section.title())
+            .on_click(cx.listener(move |page, _, window, cx| {
+                page.section_focus[section as usize].focus(window, cx);
+                page.show(section, cx);
+            }))
+    }
+
+    fn form(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let rows = self.section.rows();
+        let failed = rows.iter().any(|row| self.hardware.read_failed(row.need));
+        div()
+            .id(("settings-form", self.section as usize))
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_y_scroll()
+            .child(
+                div()
+                    .max_w(FORM_WIDTH)
+                    .flex()
+                    .flex_col()
+                    .gap(SPACE_2)
+                    .child(self.heading(cx))
+                    .when(failed, |form| form.child(self.read_error(cx)))
+                    .children(rows.iter().map(|row| self.form_row(row, cx))),
+            )
+    }
+
+    fn heading(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .text_size(TYPE_TITLE)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(self.section.title()),
+            )
+            .child(
+                div()
+                    .text_size(TYPE_LABEL)
+                    .text_color(cx.theme().muted_foreground)
+                    .child("Test data. Changes are not saved."),
+            )
+    }
+
+    fn read_error(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let retry = secondary_button("settings-retry", "Retry", cx)
+            .on_click(cx.listener(|page, _, _, cx| page.check_hardware(cx)))
+            .into_any_element();
+        banner(
+            BannerKind::Error,
+            "Hardware could not be read.",
+            Some(retry),
+            cx,
+        )
+    }
+
+    fn form_row(&self, row: &'static Row, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let locked = self.hardware.lock_reason(row.need);
+        let control = self.control(row, locked.is_some(), cx);
+        let theme = cx.theme();
+        div()
+            .min_h(ROW_HEIGHT)
+            .py(SPACE_1)
+            .flex()
+            .items_center()
+            .gap(SPACE_4)
+            .border_b_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(row.label)
+                    .when(!row.help.is_empty(), |text| {
+                        text.child(
+                            div()
+                                .text_size(TYPE_LABEL)
+                                .text_color(theme.muted_foreground)
+                                .child(row.help),
+                        )
+                    })
+                    // Why it is locked is always visible, not only on hover.
+                    .when_some(locked, |text, reason| {
+                        text.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(SPACE_1)
+                                .text_size(TYPE_LABEL)
+                                .text_color(theme.warning)
+                                .child(Icon::new(IconName::Lock).size(SPACE_3))
+                                .child(div().flex_1().min_w_0().child(reason)),
+                        )
+                    }),
+            )
+            .child(div().flex_shrink_0().child(control))
+    }
+
+    fn control(&self, row: &'static Row, locked: bool, cx: &mut Context<Self>) -> AnyElement {
+        match row.control {
+            Control::Switch(toggle) => {
+                let mut draft = self.draft.clone();
+                let on = *toggle.value_mut(&mut draft);
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(SPACE_2)
+                    .child(div().text_color(cx.theme().muted_foreground).child(if on {
+                        "On"
+                    } else {
+                        "Off"
+                    }))
+                    .child(
+                        Switch::new(row.label)
+                            .checked(on)
+                            .disabled(locked)
+                            .accessibility_label(row.label)
+                            .on_click(cx.listener(move |page, on: &bool, _, cx| {
+                                page.set_toggle(toggle, *on, cx)
+                            })),
+                    )
+                    .into_any_element()
+            }
+            Control::Select(choice) => div()
+                .w(SELECT_WIDTH)
+                .child(
+                    Select::new(self.fields.select(choice))
+                        .accessibility_label(row.label)
+                        .disabled(locked),
+                )
+                .into_any_element(),
+            // A locked number is shown as text: there is nothing to edit.
+            Control::Input(number) if locked => {
+                let mut draft = self.draft.clone();
+                div()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(number.value_mut(&mut draft).to_string())
+                    .into_any_element()
+            }
+            // The input ignores a width of its own.
+            Control::Input(number) => div()
+                .w(NUMBER_INPUT_WIDTH)
+                .child(
+                    NumberInput::new(self.fields.input(number))
+                        .stepper(false)
+                        .large()
+                        .h(CONTROL_HEIGHT),
+                )
+                .into_any_element(),
+            Control::Text(text) => div()
+                .text_color(cx.theme().muted_foreground)
+                .child(text)
+                .into_any_element(),
+        }
+    }
+}

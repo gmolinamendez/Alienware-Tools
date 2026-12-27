@@ -1,6 +1,7 @@
 # AI control: design
 
-An AI agent (Claude, Gemini or another) asks the running app to change fans and power modes:
+An AI agent (Claude, Gemini or another) asks the running app to change fans, power modes and the
+CPU boost mode:
 "make a quiet plan", "speed up the fans". This is a design. Nothing here is built.
 
 ## Question for the owner
@@ -28,8 +29,9 @@ R4 is read strictly: the decision says these are confirmed by the owner in the a
 agent. This design has no request for them at all, so an agent cannot even raise the dialog. The
 owner does them in the app as today.
 
-AI control also does not include CPU boost mode (it cannot be read back or restored, see
-`ui-design-system.md` section 6), lighting, the display refresh rate, or any system setting.
+AI control also does not include lighting, the display refresh rate, or any system setting. It
+does include the CPU boost mode, which `feat/cpu-controls` (not merged yet) reads and writes through
+the Windows power plan and puts back when control is turned off.
 
 ## 2. How an agent connects
 
@@ -90,10 +92,11 @@ A change with several parts answers for each part. Asking for what is already in
 
 | Command | Needs AI control | Input limits | Refused when | Agent gets |
 |---|---|---|---|---|
-| `status` | No | none | never | The app's latest readings **and their age**, power modes by raw code with whether each can be chosen, cooling and AI state. It never starts a hardware read |
+| `status` | No | none | never | The app's latest readings **and their age**, power modes by raw code with whether each can be chosen, CPU boost values, cooling and AI state. It never starts a hardware read |
 | `profiles list`, `profile show <name>` | No | name up to 64 characters | unknown name | Names, power modes, curves. No application paths or triggers |
 | `draft set` | No | name up to 40 letters, digits, spaces, `-`, `_`; at most 10 drafts; per curve 2 to 16 points; one curve per fan and sensor | a limit is broken, unknown fan or sensor | The stored draft and why it could not be applied now, if so |
 | `apply <draft or profile>` | Yes | name as above | see below | One result for the power mode, one for the curves, and a list of skipped parts |
+| `boost set <plugged in> <on battery>` | Yes | two codes, 0 to 4 | a code outside 0 to 4, plan unreadable | Result and both values read back |
 | `mode set <raw code>` | Yes | a code from `status` | Manual, G-Mode, G-Mode currently on, code not yet chosen in the app | Result and the mode read back |
 | `curve set` | Yes | as for `draft set` | see section 5.1, or no normal mode chosen in the app yet | Result after the first boost write is read back |
 | `off` | No | none | never | What disable reports |
@@ -114,6 +117,8 @@ Notes:
 - **Drafts** hold a name, power modes and curves: no triggers, applications, lights or paths, so
   automatic profile switching can never apply an agent's work. They stay in memory, are shown as
   "Proposed by AI", and only the owner saves one. An agent cannot change a saved profile.
+- **CPU boost mode** is set in the active Windows power plan, for plugged in and battery. An error
+  after the first value was stored answers `sent, not confirmed`, never `refused`.
 - **`off`** turns cooling control off through the existing disable path, which also ends AI
   control.
 
@@ -123,20 +128,30 @@ Notes:
 
 Checked when applied, and enforced while the curve runs:
 
-1. Every fan has a curve, and each fan's curves include the CPU and the GPU sensor.
-2. No curve falls as temperature rises (`FanCurve::boost_drops`).
-3. While an agent's curve runs, every fan is at least at this boost for the **hottest readable
-   sensor**, whatever the curve says:
+1. Every fan has a curve. A plan that leaves fans out is refused and names them ("CPU fan 2, GPU
+   fan 4").
+2. Each fan's curves include the CPU and the GPU sensor, when both are recognised.
+3. No curve falls as temperature rises (`FanCurve::boost_drops`).
+4. While an agent's curve runs, every fan is at least at this boost, whatever the curve says:
 
-   | Hottest sensor | under 60 °C | 60 °C | 70 °C | 80 °C | 90 °C and up |
+   | Temperature | under 60 °C | 60 °C | 70 °C | 80 °C | 90 °C and up |
    |---|---|---|---|---|---|
    | Least boost | 0 % | 30 % | 50 % | 75 % | 100 % |
 
-4. The existing rules stay: every fan goes to full at 90 °C, and an unread sensor in the plan can
+   **Below 80 °C** the table is read with the hotter of the CPU and GPU sensors. **From 80 °C** it
+   is read with the hottest of every readable sensor. Some other sensors run warm at light use (on
+   the owner's PC one reads 64 °C with the CPU at 59 °C), and would spoil every quiet plan.
+5. The existing rules stay: every fan goes to full at 90 °C, and an unread sensor in the plan can
    raise a fan but never lower it (`control/fan_loop/step.rs`).
 
-The numbers are proposals and are **not tested on hardware**. Rule 3 belongs in the control loop,
-next to the 90 °C rule, not only in the input check.
+**Which sensors are the CPU and GPU** comes from `featured_sensors`
+(`crates/alien-core/src/sensors.rs`), which reads names the user can change. If either is not
+recognised, the table uses every readable sensor at all temperatures, rule 2 cannot apply, no fan
+is lowered while any sensor is unread, and the app and the answer say why. A sensor wrongly named
+"CPU" by the user would be believed below 80 °C.
+
+The numbers are proposals until measured: none is tested on hardware. Rules 4 and 5 belong in the
+control loop, not only in the input check.
 
 ### 5.2 Speed and number of changes
 
@@ -155,11 +170,13 @@ A refusal for speed says how many seconds to wait.
   button **"Stop AI and restore"**.
 - A list shows each change: time, program, request and result, including refusals. It is kept in
   memory. Text from an agent is shown as plain text, shortened, and marked as the agent's.
-- **Baseline:** the power mode and curves in effect when AI control was switched on. A change by
-  the owner while it is on becomes the new baseline, so Stop never undoes the owner.
+- **Baseline:** the power mode, curves and CPU boost values (with their power plan) in effect when
+  AI control was switched on. A change by the owner while it is on becomes the new baseline, so
+  Stop never undoes the owner.
 - **Stop** switches AI control off first, drops queued requests, then puts the baseline back. If
   the baseline cannot be restored and read back, it turns cooling control off through disable,
-  which already handles every failure and leaves the fans at full if it must.
+  which already handles every failure and leaves the fans at full if it must. This also covers a
+  boost value outside 0 to 4, which only disable can put back.
 - AI control ends by itself when cooling control goes off for any reason: the owner, `off`, the
   end of the fan loop (failed reads or writes, another program changing the mode, G-Mode), sleep,
   battery pause or app exit. Turning cooling control on again does not turn AI control on.
@@ -172,7 +189,8 @@ returns can carry such instructions too, so agents should treat them as data.
 
 | Worst it can try | What stops it | What is left |
 |---|---|---|
-| Fans low while hot | 5.1: CPU and GPU in every plan, the least-boost table, full at 90 °C | In a BIOS mode the BIOS controls the fans, not this app |
+| Fans low while hot | 5.1: a curve for every fan, the least-boost table, full at 90 °C | In a BIOS mode the BIOS controls the fans, not this app |
+| CPU boost off during heavy work, or aggressive boost all day | Codes 0 to 4 only; the BIOS and CPU limits stay; Stop puts the values back | Lower performance, or more heat and noise |
 | Quiet or slow mode during heavy work | Only BIOS modes the owner has used; the BIOS still protects the machine | Lower performance until changed back |
 | Loud, fast fans | Nothing needed for safety | Noise |
 | Switch modes over and over | 5.2 | 6 changes in 10 minutes |
@@ -186,7 +204,7 @@ remove it.
 
 ## 8. What the control service must provide
 
-Today's control code cannot do the first two:
+Today's code cannot do the first two:
 
 1. **Replace the plan of a running loop.** `FanLoop` takes the plan at `start` and `stop` turns
    control off (`control/fan_loop/runner.rs:110-177,323-331`).
@@ -194,12 +212,16 @@ Today's control code cannot do the first two:
    ends it with `ModeChanged` (`control/fan_loop/step.rs:85-87`).
 3. An origin on each request, so an agent's mode change leaves `return_mode` and `known_modes`
    alone.
-4. The least-boost rule of 5.1 as an option of the loop.
+4. The least-boost rule of 5.1 as an option of the loop, and `featured_sensors` must say whether
+   the CPU and GPU were recognised by name: today it fills an unrecognised place with another
+   sensor without saying so.
 5. One queue for owner and agent writes. AI state is checked when a request runs, not when it
    arrives. Owner actions go first.
 6. AI state that starts off, is never saved, and ends on the events of section 6.
 7. The baseline, the change list and the limits of 5.2.
-8. Cached readings with their age, and an event for the first confirmed write of a new plan.
+8. Cached readings and CPU boost values with their age, and an event for the first confirmed write
+   of a new plan.
+9. From the CPU boost control: whether anything was stored before an error.
 
 **Code and dependencies.** The workspace denies `unsafe`, and a pipe with its own security
 descriptor needs Windows calls. Candidates, to be approved before use: `interprocess`
@@ -223,8 +245,11 @@ All with `MockBackend`, a scripted writer or a test pipe. No vendor tool.
 | R6 | With AI control off, `status` and `draft set` work and the writer records nothing |
 | Cached reads | 100 `status` calls start no backend read |
 | Return mode | After an agent mode change, disable returns to the owner's mode |
+| Missing fans | A plan without a curve for every fan is refused and names them |
 | Cold sensor | A plan without the CPU or GPU sensor is refused |
-| Least boost | A plan of zeros at 85 °C writes at least 75 %; at 90 °C writes 100 % |
+| Least boost | A plan of zeros: CPU 59 °C with another sensor at 64 °C writes 0 %; another sensor at 85 °C writes 75 %; 90 °C writes 100 % |
+| Unrecognised names | With no CPU sensor by name, the table uses every sensor and the answer says why |
+| CPU boost | Code 5 is refused; Stop puts both values back; a change counts in the limits |
 | Edited profile | A saved profile with Manual, or a falling curve, is refused when applied |
 | Rate limit | A second change within 10 s is refused, also from a new connection; `off` is not |
 | Stale request | A request queued before Stop does not run after it |

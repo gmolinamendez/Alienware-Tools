@@ -62,7 +62,8 @@ pub fn start() -> ExitCode {
 }
 
 /// Says why the app will not start. A release build has no console, so it
-/// opens a window; scripts run debug builds, which end at once.
+/// also opens a window and waits for it to be closed. A debug build ends at
+/// once, so scripted runs use that.
 fn refuse(reason: &str) {
     let message = format!("Not started: {reason}");
     eprintln!("{message}");

@@ -168,6 +168,20 @@ fn kills_a_program_that_runs_too_long() -> TestResult {
     Ok(())
 }
 
+/// Fails, rather than waits for ever, if nobody connects.
+fn connection_within(listener: &TcpListener, limit: Duration) -> io::Result<TcpStream> {
+    listener.set_nonblocking(true)?;
+    let asked = Instant::now();
+    loop {
+        match listener.accept() {
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock && asked.elapsed() < limit => {
+                thread::sleep(Duration::from_millis(20));
+            }
+            accepted => return accepted.map(|(connection, _)| connection),
+        }
+    }
+}
+
 #[test]
 fn starts_nothing_new_while_a_grandchild_keeps_the_pipes_open() -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0")?;
@@ -181,11 +195,11 @@ fn starts_nothing_new_while_a_grandchild_keeps_the_pipes_open() -> TestResult {
     let started = Instant::now();
 
     let first = run_with(&runner, &orphan, &[&address])?;
+    assert!(matches!(first, Err(ProcessError::Timeout(_))));
     // The grandchild is running, and stays until this connection is closed.
-    let (connection, _) = listener.accept()?;
+    let connection = connection_within(&listener, ORPHAN_TIMEOUT)?;
     let second = run_with(&runner, &echo, &[])?;
 
-    assert!(matches!(first, Err(ProcessError::Timeout(_))));
     assert!(matches!(second, Err(ProcessError::StillRunning)));
     // Neither call waited for the grandchild.
     assert!(started.elapsed() < ORPHAN_LIFE);

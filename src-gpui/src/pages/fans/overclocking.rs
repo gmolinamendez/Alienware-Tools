@@ -7,7 +7,7 @@ use gpui_kit::component::select::Select;
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, Entity, Subscription, Window, div};
 
-use super::processor::{Menu, READ_ONLY};
+use super::processor::{HOW_TO_APPLY, Menu, READ_ONLY};
 use super::{Data, Page};
 use crate::components::card::{CardState, card};
 use crate::components::locked::locked_control;
@@ -157,7 +157,8 @@ impl Page {
             .flex_col()
             .gap(SPACE_4)
             .child(limit)
-            .child(profile);
+            .child(profile)
+            .child(muted(HOW_TO_APPLY, cx));
         card(
             "Overclocking",
             CardState::Ready(body.into_any_element()),

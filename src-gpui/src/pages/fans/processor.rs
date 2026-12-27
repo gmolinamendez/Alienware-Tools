@@ -14,7 +14,9 @@ use crate::theme::size::*;
 
 const COLUMN_WIDTH: Pixels = px(244.);
 const WIDE_COLUMN_WIDTH: Pixels = px(312.);
-pub(super) const READ_ONLY: &str = "Read-only. Enable control to apply.";
+// The hint sits beside the button, so it stays short enough for the narrow column.
+pub(super) const READ_ONLY: &str = "Read-only";
+pub(super) const HOW_TO_APPLY: &str = "Enable control to apply.";
 const OFF_WARNING: &str = "Off while plugged in makes the PC much slower under load.";
 
 pub(super) type Options = SearchableVec<SharedString>;
@@ -203,6 +205,7 @@ impl Page {
                     .block("apply-boost-row", window, cx)
                     .child(apply),
             )
+            .child(note(HOW_TO_APPLY.to_owned()))
             .into_any_element()
     }
 }

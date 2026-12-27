@@ -2,79 +2,111 @@
 //! the vendor tools beside it, so it must be a folder that only an
 //! administrator can change: its own folder under Program Files.
 
+use std::ffi::OsStr;
 use std::fmt;
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 const FOLDER: &str = "Alienware Tools";
 
 #[derive(Debug)]
 pub enum PlaceError {
+    /// Windows did not say where Program Files is.
+    NoProgramFiles(String),
     /// Not directly in the app's folder under Program Files.
     NotInstalled(PathBuf),
-    /// A link or junction on the way, or a part that cannot be looked at.
-    Unsafe(alien_store::FolderError),
+    /// A link or junction on the way.
+    Link(alien_store::FolderError),
+    /// The app's folder cannot be looked at.
+    Unreadable(io::Error),
 }
 
 impl fmt::Display for PlaceError {
     fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::NoProgramFiles(reason) => write!(
+                to,
+                "the hardware is not used, because the Program Files folder is unknown: {reason}"
+            ),
             Self::NotInstalled(folder) => write!(
                 to,
                 "this program only starts from \"{}\". Run install.ps1 from the package.",
                 folder.display()
             ),
-            Self::Unsafe(error) => write!(to, "the program's folder cannot be trusted: {error}"),
+            Self::Link(error) => write!(to, "the program's folder cannot be trusted: {error}"),
+            Self::Unreadable(error) => {
+                write!(to, "the program's folder could not be checked: {error}")
+            }
         }
     }
 }
 
 impl std::error::Error for PlaceError {}
 
-/// `program_files` must come from Windows itself, never from an environment
-/// variable, which a normal program can set.
-pub fn check(app: &Path, program_files: &Path) -> Result<(), PlaceError> {
-    let expected = program_files.join(FOLDER);
-    let inside = app
-        .parent()
-        .is_some_and(|folder| same_path(folder, &expected));
-    if !inside {
-        return Err(PlaceError::NotInstalled(expected));
-    }
-    alien_store::refuse_links(app).map_err(PlaceError::Unsafe)
+/// The Program Files folder as Windows has it in the registry of the machine,
+/// which only an administrator can change. An environment variable or the
+/// user's part of the registry could be set by any program.
+#[cfg(windows)]
+pub fn program_files() -> Result<PathBuf, PlaceError> {
+    use windows_registry::LOCAL_MACHINE;
+
+    /// The 64-bit view, also for a 32-bit process.
+    const KEY_WOW64_64KEY: u32 = 0x0100;
+
+    let value = LOCAL_MACHINE
+        .options()
+        .read()
+        .access(KEY_WOW64_64KEY)
+        .open(r"SOFTWARE\Microsoft\Windows\CurrentVersion")
+        .and_then(|key| key.get_string("ProgramFilesDir"))
+        .map_err(|error| PlaceError::NoProgramFiles(error.to_string()))?;
+    usable(PathBuf::from(value))
 }
 
-/// Windows paths differ in letter case only by accident. A `..` never matches.
-fn same_path(one: &Path, other: &Path) -> bool {
-    let lower = |path: &Path| path.to_string_lossy().to_lowercase();
-    lower(one) == lower(other)
+#[cfg(not(windows))]
+pub fn program_files() -> Result<PathBuf, PlaceError> {
+    Err(PlaceError::NoProgramFiles("not Windows".to_owned()))
+}
+
+/// An absolute path to a folder that is there.
+fn usable(folder: PathBuf) -> Result<PathBuf, PlaceError> {
+    if folder.is_absolute() && folder.is_dir() {
+        Ok(folder)
+    } else {
+        Err(PlaceError::NoProgramFiles(format!(
+            "\"{}\" is not a folder",
+            folder.display()
+        )))
+    }
+}
+
+/// `program_files` must come from [`program_files`].
+pub fn check(app: &Path, program_files: &Path) -> Result<(), PlaceError> {
+    let expected = program_files.join(FOLDER);
+    let refused = || PlaceError::NotInstalled(expected.clone());
+    alien_store::refuse_links(app).map_err(PlaceError::Link)?;
+    // Resolved, so that short names and `..` compare as the folders they are.
+    let folder = app.parent().ok_or_else(refused)?;
+    let folder = fs::canonicalize(folder).map_err(PlaceError::Unreadable)?;
+    let files = fs::canonicalize(program_files).map_err(PlaceError::Unreadable)?;
+    // Whole path parts, so that "Program Files Fake" never passes.
+    let mut wanted = parts(&files);
+    wanted.push(FOLDER.to_lowercase());
+    if parts(&folder) == wanted {
+        Ok(())
+    } else {
+        Err(refused())
+    }
+}
+
+/// Windows paths differ in letter case only by accident.
+fn parts(path: &Path) -> Vec<String> {
+    let lower = |part: &OsStr| part.to_string_lossy().to_lowercase();
+    path.components()
+        .map(|part| lower(part.as_os_str()))
+        .collect()
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_the_apps_own_folder_under_program_files_is_accepted() {
-        let files = std::env::temp_dir().join("alien-place-test");
-        let at = |parts: &[&str]| {
-            parts
-                .iter()
-                .fold(files.clone(), |path, part| path.join(part))
-        };
-
-        assert!(check(&at(&[FOLDER, "alienware-tools.exe"]), &files).is_ok());
-        assert!(check(&at(&["alienware tools", "alienware-tools.exe"]), &files).is_ok());
-        for elsewhere in [
-            at(&["alienware-tools.exe"]),
-            at(&["Other", "alienware-tools.exe"]),
-            at(&[FOLDER, "sub", "alienware-tools.exe"]),
-            at(&[FOLDER, "..", "alienware-tools.exe"]),
-        ] {
-            assert!(
-                matches!(check(&elsewhere, &files), Err(PlaceError::NotInstalled(_))),
-                "{}",
-                elsewhere.display()
-            );
-        }
-    }
-}
+mod tests;

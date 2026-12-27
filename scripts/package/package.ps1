@@ -43,21 +43,31 @@ function Copy-VendorTools([string]$archive) {
 }
 
 function Find-ManifestTool {
-    $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
-    $found = @(Get-ChildItem -Path (Join-Path $kits '10.*\x64\mt.exe') | Sort-Object FullName)
+    $kits = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Windows Kits\10\bin'
+    $found = @(Get-ChildItem -Path (Join-Path $kits '10.*\x64\mt.exe') | Sort-Object { [version]$_.Directory.Parent.Name })
     if ($found.Count -eq 0) { throw 'mt.exe of the Windows SDK was not found.' }
     return $found[-1].FullName
 }
 
-# mt.exe only rewrites the resources of the program. It does not start it.
+function Read-Manifest([string]$mt, [string]$program) {
+    $file = Join-Path $work 'read.manifest'
+    Invoke-Checked 'mt (read)' { & $mt -nologo "-inputresource:$program;#1" "-out:$file" }
+    return Get-Content -Raw -Encoding UTF8 -LiteralPath $file
+}
+
+# The GUI library's manifest stays, with its display scaling and common controls entries. Only the
+# rights it asks for change. mt.exe rewrites the resources of the program and does not start it.
 function Set-AdminManifest([string]$program) {
     $mt = Find-ManifestTool
-    $manifest = Join-Path $root 'src-gpui\resources\app.manifest'
-    Invoke-Checked 'mt (write)' { & $mt -nologo -manifest $manifest "-outputresource:$program;#1" }
-    $written = Join-Path $work 'written.manifest'
-    Invoke-Checked 'mt (read)' { & $mt -nologo "-inputresource:$program;#1" "-out:$written" }
-    if ((Get-Content -Raw -LiteralPath $written) -notmatch 'level="requireAdministrator"') {
-        throw 'the program does not ask for administrator rights.'
+    $manifest = Read-Manifest $mt $program
+    if ($manifest -notmatch 'level="asInvoker"') { throw 'the manifest of the build is not the expected one.' }
+    $changed = Join-Path $work 'admin.manifest'
+    Set-Content -LiteralPath $changed -Value ($manifest -replace 'level="asInvoker"', 'level="requireAdministrator"') -Encoding UTF8
+    Invoke-Checked 'mt (write)' { & $mt -nologo -manifest $changed "-outputresource:$program;#1" }
+
+    $written = Read-Manifest $mt $program
+    foreach ($entry in 'level="requireAdministrator"', 'PerMonitorV2', 'Microsoft.Windows.Common-Controls') {
+        if ($written -notmatch [regex]::Escape($entry)) { throw "the program's manifest lacks $entry." }
     }
 }
 

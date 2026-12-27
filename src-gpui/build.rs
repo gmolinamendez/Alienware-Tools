@@ -1,7 +1,6 @@
 //! Gives the release package its icon and version details. Other builds get
-//! nothing. The administrator manifest is set by `scripts/package/package.ps1`,
-//! because the GUI library embeds a manifest of its own that cannot be
-//! switched off.
+//! nothing. `scripts/package/package.ps1` then changes the GUI library's
+//! manifest to ask for administrator rights.
 
 use std::env;
 use std::error::Error;

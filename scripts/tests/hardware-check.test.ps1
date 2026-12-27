@@ -1,0 +1,66 @@
+# Runs hardware-check.ps1 against a stand-in for the tool. Touches no hardware.
+# Run:  powershell -ExecutionPolicy Bypass -File scripts\tests\hardware-check.test.ps1
+
+$ErrorActionPreference = 'Stop'
+$script = Join-Path $PSScriptRoot '..\hardware-check.ps1'
+$shell = (Get-Process -Id $PID).Path
+$folder = Join-Path ([IO.Path]::GetTempPath()) ('hardware-check-test-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $folder | Out-Null
+
+# The stand-in notes what it was asked, and answers as the variables say.
+$standIn = Join-Path $folder 'stand-in.cmd'
+Set-Content -LiteralPath $standIn -Encoding ASCII -Value @'
+@echo off
+echo %*>> "%~dp0calls.txt"
+echo AlienFan-CLI v10.2.0
+echo Supported hardware (1) detected, %STANDIN_FANS% fans, 2 sensors, 5 power states, G-Mode, TCC, XMP.
+echo Fan CPU 0 RPM: 2400
+echo CPU Internal Thermistor: %STANDIN_DEGREES%
+echo Power mode: %STANDIN_MODE%
+echo G-mode is Off
+'@
+$stream = [IO.File]::OpenRead($standIn)
+$hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($stream)).Replace('-', '')
+$stream.Dispose()
+
+$failures = 0
+function Test-Case([string]$name, [string]$mode, [int]$degrees, [int]$fans, [string]$expected, [int]$expectedExit, [string]$givenHash = $hash) {
+    $env:STANDIN_MODE = $mode
+    $env:STANDIN_DEGREES = $degrees
+    $env:STANDIN_FANS = $fans
+    $calls = Join-Path $folder 'calls.txt'
+    Remove-Item -LiteralPath $calls -ErrorAction SilentlyContinue
+    Get-ChildItem -LiteralPath $folder -Filter 'alien-hardware-check-*.txt' | Remove-Item
+    & $shell -NoProfile -ExecutionPolicy Bypass -File $script -Rehearsal -ToolPath $standIn -StandInSha256 $givenHash -OutputFolder $folder *> $null
+    $exit = $LASTEXITCODE
+    $report = Get-Content -Raw -LiteralPath (Get-ChildItem -LiteralPath $folder -Filter 'alien-hardware-check-*.txt').FullName
+    $sent = @()
+    if (Test-Path -LiteralPath $calls) { $sent = @(Get-Content -LiteralPath $calls) }
+    $written = @($sent -split ' ' | Where-Object { $_ -match '^(set|unlock|toggle|dump)' })
+    $private = $report -match [regex]::Escape($env:USERNAME)
+    $passed = $exit -eq $expectedExit -and $report -match [regex]::Escape($expected) -and
+        $report -match 'Open the old AlienFan app again now\.' -and $report -match 'tick "Restore power mode"' -and $written.Count -eq 0 -and -not $private
+    if ($passed) { Write-Host "ok   $name" }
+    else {
+        Write-Host "FAIL $name (exit $exit, $($sent.Count) calls)"
+        Write-Host $report
+        $script:failures++
+    }
+    return , $sent
+}
+
+$sent = Test-Case 'a normal computer finishes' 'Level 160 (a0)' 54 4 'All read-only checks finished.' 0
+if ($sent[0] -ne 'getpower') { Write-Host "FAIL the first call was '$($sent[0])'"; $failures++ } else { Write-Host 'ok   getpower comes first' }
+
+$sent = Test-Case 'Manual mode stops at once' 'Manual (0)' 54 4 'Manual mode' 1
+if ($sent.Count -ne 1) { Write-Host "FAIL $($sent.Count) calls in Manual mode"; $failures++ } else { Write-Host 'ok   nothing follows the first call' }
+
+$null = Test-Case 'an unreadable mode stops' 'broken' 54 4 'the power mode could not be read' 1
+$null = Test-Case '85 degrees stops' 'Level 160 (a0)' 85 4 'a temperature reached 85 C' 1
+$null = Test-Case 'two fans stop' 'Level 160 (a0)' 54 2 'does not report 4 fans' 1
+$sent = Test-Case 'a tool with another hash is not run' 'Level 160 (a0)' 54 4 'runs only the stand-in' 1 'AAAA'
+if ($sent.Count -ne 0) { Write-Host 'FAIL a tool with the wrong hash ran'; $failures++ } else { Write-Host 'ok   it was never started' }
+
+Remove-Item -LiteralPath $folder -Recurse -Force
+if ($failures) { Write-Host "$failures failed"; exit 1 }
+Write-Host 'all passed'

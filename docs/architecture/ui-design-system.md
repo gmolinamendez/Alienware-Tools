@@ -89,7 +89,7 @@ home in the five tabs; the placement given is a proposal.
 | Software effects master switch | Settings, Lighting | on |
 | On battery: lights off, dim, pause fan control, pause effects | Settings, Battery | all off |
 | Display refresh rate on battery (`dcFreq`) | Settings, Battery. **Flag** | Keep (default), 60, 90, 120, 144, 165, 240, 300, 360 Hz |
-| Enable fan control and monitoring | Settings, Monitoring | on; needs administrator |
+| Read temperatures and fan speeds | Settings, Monitoring | on; needs administrator |
 | Disable AWCC service while running | Settings, System. **Flag** | off; needs administrator |
 | Save configuration | Title bar Save button, `Ctrl+S` | |
 | Manual update check, help, about, homepage | Settings, About. **Flag** | |
@@ -349,18 +349,21 @@ still reports control.
 
 ```
 | tile CPU | tile GPU | tile Board | tile Fans |        row A
-| temperature history (8 cols)   | cooling summary |    row B
-| lighting summary               | (4 cols)        |    row C
+| power modes                                  |        row B
+| temperature history (8 cols)   | cooling summary |    row C
+| lighting summary               | (4 cols)        |    row D
 ```
 
 | | 1280 x 720 | 1920 x 1080 |
 |---|---|---|
 | Row A | 4 tiles 303 x 132 | 4 tiles 456 x 176 |
-| Row B and C left | width 828; heights 284 and 136 | width 1240; heights 500 and 212 |
-| Right column | 408 x 432 | 616 x 728 |
+| Row C and D left | width 828 | width 1240 |
+| Right column | 408 wide | 616 wide |
 
-Cooling summary: power mode, G-Mode, each fan with RPM and meter. Lighting summary: lights
-on/off, effective brightness, active effect types, device count. Both link to their tab.
+The power modes come second because they matter most; the page scrolls.
+
+Cooling summary: power mode, G-Mode, each fan with RPM and meter. Lighting summary: device
+count; lights on/off, brightness and effects once they can be read. Both link to their tab.
 
 ### 4.2 Fans
 
@@ -471,15 +474,18 @@ A 200 wide section list (Application, Monitoring, Cooling, Lighting, Battery, Sh
 About) and one scrolling form column, maximum 720 wide, at both sizes. Each row is 48 high:
 label and help text left, control right.
 
+A row that nothing acts on yet is not shown, and a section without rows is not listed. The page
+shows the saved settings; while they load, or when the file cannot be used, it says so and changes nothing.
+
 ### 4.6 States
 
 Tabs are never hidden. A missing capability shows an empty state in place.
 
 | State | Overview | Fans | Lighting | Profiles | Settings |
 |---|---|---|---|---|---|
-| Loading (probing) | skeleton tiles | skeleton lists and plot | skeleton grid | skeleton list | renders at once |
+| Loading (probing) | skeleton tiles; "Monitoring is off" if it is off | skeleton lists and plot | skeleton grid | skeleton list | renders at once |
 | Empty | "No history yet" | No curve: "Select a sensor to create a curve" | No zones: "Add a zone" | only Default: hint to add one | n/a |
-| Read error | tile "--" plus Retry | banner, last values marked stale | banner, preview frozen | inline error | row error |
+| Read error | last values with their age, a gap in the chart; "--" plus Retry before the first reading | banner, last values marked stale | banner, preview frozen | inline error | row error |
 | Backend unavailable | banner "Hardware tool not found" | read and write disabled | same | profiles still editable | hardware rows disabled |
 | No fan device | cooling card: "No supported fan hardware" | full-page empty state | normal | fan options disabled with reason | Cooling disabled |
 | No light device | lighting card: "No lights found" plus Detect | normal | full-page empty state plus Detect | lighting options disabled | Lighting disabled |
@@ -750,7 +756,7 @@ override every other rule in this document, including the pause-when-hidden rule
 "Fan curves cannot be applied yet." and enabling control reports "Skipped: fan curve." Editing and
 saving drafts still work.
 
-**Turning off "Enable fan control and monitoring"** (Settings) while cooling control is enabled
+**Turning off "Read temperatures and fan speeds"** (Settings) while cooling control is enabled
 first turns control off through disable. Monitoring stops only after the computer has left manual
 mode. If disable fails, the setting stays on and the 6.3 result shows.
 

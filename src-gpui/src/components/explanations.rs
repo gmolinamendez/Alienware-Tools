@@ -8,12 +8,10 @@
 use alien_core::PowerMode;
 
 pub mod overview {
-    pub const CPU_TEMPERATURE: &str =
-        "How hot the processor is now. A rising line means it is heating up.";
-    pub const GPU_TEMPERATURE: &str =
-        "How hot the graphics chip is now. A rising line means it is heating up.";
-    pub const BOARD_TEMPERATURE: &str =
-        "A temperature from another sensor in the computer. A rising line means more heat.";
+    /// One text for all three tiles: the sensor in a place is not always the
+    /// processor or graphics card.
+    pub const TEMPERATURE: &str =
+        "The temperature of the sensor named here. A rising line means it is heating up.";
     pub const FASTEST_FAN: &str =
         "The speed of the fastest fan, in turns per minute. Faster fans are usually louder.";
     pub const TEMPERATURE_HISTORY: &str =
@@ -61,7 +59,8 @@ pub mod fans {
         "Picks how the computer balances speed, heat and fan noise. Apply it to take effect.";
     pub const POWER_MODE_ON_BATTERY: &str = "The power mode used while running on battery.";
     pub const G_MODE: &str = super::overview::G_MODE;
-    pub const RENAME_POWER_MODE: &str = "Gives this power mode your own name. Only the name changes.";
+    pub const RENAME_POWER_MODE: &str =
+        "Gives this power mode your own name. Only the name changes.";
     pub const FAN_LIST: &str = "Picks which fan you are editing.";
     pub const SENSOR_DRIVES_FAN: &str =
         "Lets this temperature control the fan. With several, the highest boost wins.";

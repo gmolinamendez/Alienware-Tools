@@ -13,8 +13,8 @@ use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{ActiveTheme as _, ElementExt as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Anchor, AnyElement, App, Bounds, Context, ElementId, Entity, Pixels, Role, SharedString,
-    Window, anchored, deferred, div,
+    Anchor, AnyElement, App, Bounds, Context, Deferred, ElementId, Entity, Pixels, Role,
+    SharedString, Window, anchored, deferred, div,
 };
 
 use crate::theme::size::*;
@@ -75,7 +75,7 @@ fn description(text: &str, then: Option<&str>) -> SharedString {
     }
 }
 
-#[derive(IntoElement)]
+#[derive(gpui_kit::IntoElement)]
 pub struct Explain {
     id: ElementId,
     label: SharedString,
@@ -222,7 +222,7 @@ fn popup(
     text: SharedString,
     window: &mut Window,
     cx: &mut App,
-) -> impl IntoElement {
+) -> Deferred {
     let (corner, own_corner) = if above {
         (Anchor::TopLeft, Anchor::BottomLeft)
     } else {
@@ -231,6 +231,7 @@ fn popup(
     let tooltip = Tooltip::new(text)
         .max_w(EXPLANATION_WIDTH)
         .build(window, cx);
+    let tooltip = div().debug_selector(|| "explanation".into()).child(tooltip);
     deferred(
         anchored()
             .attach(area, corner)

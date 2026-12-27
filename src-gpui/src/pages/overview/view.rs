@@ -5,8 +5,8 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Context, Div, Pixels, Window, div, px};
 
 use super::Page;
-use super::chart::history_chart;
-use super::data::{Problem, Sensor, Thermal, fan_name, listed_modes};
+use super::chart::{history_chart, slot_color};
+use super::data::{Problem, SENSOR_SLOTS, Thermal, fan_summary, listed_modes};
 use crate::components::banner::{BannerKind, banner};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
@@ -112,7 +112,7 @@ impl Page {
 
     fn problem_banner(&self, cx: &App) -> Option<AnyElement> {
         let message = match self.thermal()? {
-            Err(Problem::Unavailable) => "Hardware service not running",
+            Err(Problem::Unavailable) => "Hardware tool not found",
             Err(Problem::NotAdministrator) => NEEDS_ADMINISTRATOR,
             _ => return None,
         };
@@ -152,20 +152,21 @@ impl Page {
     fn tiles(&self, height: Pixels, gap: Pixels, cx: &App) -> impl IntoElement {
         let row = div().flex().gap(gap);
         if self.reading.is_none() {
-            return row.children(["CPU", "GPU", "Board", "Fans"].map(|title| {
-                filled(height)
-                    .flex_1()
-                    .child(card(title, CardState::Loading, cx))
-            }));
+            return row.children(["Temperature", "Temperature", "Temperature", "Fans"].map(
+                |title| {
+                    filled(height)
+                        .flex_1()
+                        .child(card(title, CardState::Loading, cx))
+                },
+            ));
         }
-        let metrics = Sensor::ALL
-            .into_iter()
-            .map(|sensor| self.temperature_metric(sensor, cx))
+        let metrics = (0..SENSOR_SLOTS)
+            .map(|slot| self.temperature_metric(slot, cx))
             .chain([self.fan_metric(cx)]);
         let explanations = [
-            texts::CPU_TEMPERATURE,
-            texts::GPU_TEMPERATURE,
-            texts::BOARD_TEMPERATURE,
+            texts::TEMPERATURE,
+            texts::TEMPERATURE,
+            texts::TEMPERATURE,
             texts::FASTEST_FAN,
         ];
         let tiles = metrics.zip(explanations).enumerate();
@@ -179,21 +180,17 @@ impl Page {
         }))
     }
 
-    fn temperature_metric(&self, sensor: Sensor, cx: &App) -> Metric {
-        let tokens = theme::tokens(cx);
-        let series = self.history.temperature(sensor);
+    fn temperature_metric(&self, slot: usize, cx: &App) -> Metric {
+        let place = &self.history.slots[slot];
+        let series = &place.series;
         let value = series.samples().last().flatten();
         let detail = match (value, series.session_max) {
             (Some(_), Some(max)) => format!("Maximum {max:.0} °C"),
             _ => "No reading".to_owned(),
         };
         Metric {
-            label: format!("{} temperature", sensor.name()).into(),
-            series: match sensor {
-                Sensor::Cpu => tokens.series_cpu,
-                Sensor::Gpu => tokens.series_gpu,
-                Sensor::Board => tokens.series_board,
-            },
+            label: place.name().to_owned().into(),
+            series: slot_color(slot, cx),
             value: value.map(|degrees| format!("{degrees:.0}").into()),
             unit: "°C".into(),
             detail: detail.into(),
@@ -207,25 +204,12 @@ impl Page {
             _ => &[],
         };
         let fastest = fans.iter().filter_map(|fan| fan.rpm).max();
-        let detail: Vec<String> = fans
-            .iter()
-            .map(|fan| {
-                let rpm = fan
-                    .rpm
-                    .map_or_else(|| "--".to_owned(), |rpm| rpm.get().to_string());
-                format!("{} {rpm}", fan_name(fan))
-            })
-            .collect();
         Metric {
             label: "Fastest fan".into(),
             series: theme::tokens(cx).series_memory,
             value: fastest.map(|rpm| rpm.get().to_string().into()),
             unit: "RPM".into(),
-            detail: if detail.is_empty() {
-                "No reading".into()
-            } else {
-                detail.join(" · ").into()
-            },
+            detail: fan_summary(fans).into(),
             history: self.history.fans.known(),
         }
     }
@@ -233,9 +217,11 @@ impl Page {
     fn history_card(&self, plot: Pixels, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = match self.thermal() {
             None => CardState::Loading,
-            _ if Sensor::ALL
+            _ if self
+                .history
+                .slots
                 .iter()
-                .all(|&sensor| self.history.temperature(sensor).known().is_empty()) =>
+                .all(|slot| slot.series.known().is_empty()) =>
             {
                 CardState::Empty("No history yet".into())
             }

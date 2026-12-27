@@ -7,7 +7,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{Action, AnyElement, App, Context, SharedString, div};
 
 use super::Page;
-use super::data::{Problem, Thermal, fan_name, fan_text};
+use super::data::{Problem, Thermal, fan_text};
 use crate::app::{ShowFans, ShowLighting};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
@@ -71,8 +71,8 @@ fn cooling_summary(read: &Thermal, cx: &mut App) -> AnyElement {
         (true, None) => "--",
     };
     let fans = snapshot.fans.iter().map(|fan| {
-        let name = fan_name(fan);
-        let id = ("explain-fan", usize::from(fan.index));
+        let name = fan.name();
+        let id = ("explain-fan", fan.index);
         let label = name.clone();
         let row = match fan.percent_of_max() {
             Some(percent) => meter(
@@ -93,20 +93,20 @@ fn cooling_summary(read: &Thermal, cx: &mut App) -> AnyElement {
         .flex_col()
         .gap(SPACE_3)
         .child(explained_fact("Power mode", mode, texts::POWER_MODE, cx))
-        .child(explained_fact("G-Mode", g_mode.to_owned(), texts::G_MODE, cx))
+        .child(explained_fact(
+            "G-Mode",
+            g_mode.to_owned(),
+            texts::G_MODE,
+            cx,
+        ))
         .children(fans.collect::<Vec<_>>())
-        .child(
-            div()
-                .flex()
-                .justify_end()
-                .child(tab_link(
-                    "open-fans",
-                    "Open Fans",
-                    texts::OPEN_FANS,
-                    ShowFans,
-                    cx,
-                )),
-        )
+        .child(div().flex().justify_end().child(tab_link(
+            "open-fans",
+            "Open Fans",
+            texts::OPEN_FANS,
+            ShowFans,
+            cx,
+        )))
         .into_any_element()
 }
 

@@ -210,10 +210,7 @@ fn rating_rows(ratings: &Ratings) -> Option<[RatingRow; 3]> {
 
 /// Modes in a grid of four columns, so eight fit the minimum window. `selected` is the index of the current mode, if the
 /// machine reported one.
-pub fn power_mode_picker(
-    modes: &[PowerModeOption],
-    selected: Option<usize>,
-) -> impl IntoElement {
+pub fn power_mode_picker(modes: &[PowerModeOption], selected: Option<usize>) -> impl IntoElement {
     div()
         .grid()
         .grid_cols(COLUMNS)
@@ -227,7 +224,7 @@ pub fn power_mode_picker(
         }))
 }
 
-#[derive(IntoElement)]
+#[derive(gpui_kit::IntoElement)]
 struct ModeCard {
     index: usize,
     mode: PowerModeOption,
@@ -246,7 +243,7 @@ impl RenderOnce for ModeCard {
 }
 
 /// The name and description, which explain the mode.
-fn card_intro(index: usize, mode: &PowerModeOption, current: bool, cx: &App) -> Div {
+fn card_intro(mode: &PowerModeOption, current: bool, cx: &App) -> Div {
     div()
         .flex()
         .flex_col()
@@ -266,7 +263,7 @@ fn mode_card(
     current: bool,
     area: Area,
     cx: &App,
-) -> impl IntoElement {
+) -> impl IntoElement + use<> {
     let theme = cx.theme();
     let faint = theme::tokens(cx).text_faint;
     let body = match rating_rows(&mode.ratings) {
@@ -297,7 +294,7 @@ fn mode_card(
                 ("explain-mode", index),
                 mode.plain_name.clone(),
                 explanations::power_mode(mode.raw),
-                card_intro(index, mode, current, cx),
+                card_intro(mode, current, cx),
             )
             .tab_stop()
             .above()
@@ -377,7 +374,13 @@ fn estimated_rows(
                         .value(row.percent)
                         .accessibility_label(spoken.clone()),
                 );
-            explain((ElementId::from(id), "explain"), spoken, row.explanation, bar).tab_stop()
+            explain(
+                (ElementId::from(id), "explain"),
+                spoken,
+                row.explanation,
+                bar,
+            )
+            .tab_stop()
         }))
 }
 

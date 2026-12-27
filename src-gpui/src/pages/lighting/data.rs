@@ -9,7 +9,8 @@ pub enum Status {
     Loading,
     Ready,
     NoDevice,
-    /// Reading could change the lights, so it is not tried again.
+    /// Reading could change the lights, so the page does not retry by itself.
+    /// Refresh still reads again.
     Unsafe,
     Unavailable,
     Failed(SharedString),

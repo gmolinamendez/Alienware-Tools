@@ -53,19 +53,19 @@ impl Controls {
                     page.edit_zone(cx, |draft| draft.gauge = index.row);
                 }
             }),
-            cx.subscribe_in(&colour, window, |page, _, event, _, cx| {
-                if let Some(colour) = picked(event) {
+            cx.subscribe_in(&colour, window, |page, picker, event, window, cx| {
+                if let Some(colour) = picked(picker, event, window, cx) {
                     page.edit_action(cx, |action| action.colour = colour);
                 }
             }),
-            cx.subscribe_in(&power_ac, window, |page, _, event, _, cx| {
-                if let Some(colour) = picked(event) {
+            cx.subscribe_in(&power_ac, window, |page, picker, event, window, cx| {
+                if let Some(colour) = picked(picker, event, window, cx) {
                     page.power.ac.colour = colour;
                     cx.notify();
                 }
             }),
-            cx.subscribe_in(&power_battery, window, |page, _, event, _, cx| {
-                if let Some(colour) = picked(event) {
+            cx.subscribe_in(&power_battery, window, |page, picker, event, window, cx| {
+                if let Some(colour) = picked(picker, event, window, cx) {
                     page.power.battery.colour = colour;
                     cx.notify();
                 }
@@ -140,9 +140,21 @@ impl Page {
     }
 }
 
-fn picked(event: &ColorPickerEvent) -> Option<Rgb> {
+/// The picked colour. The lights have no transparency, so the picker is made
+/// opaque too: its swatch must show what would be sent.
+fn picked(
+    picker: &Entity<ColorPickerState>,
+    event: &ColorPickerEvent,
+    window: &mut Window,
+    cx: &mut Context<Page>,
+) -> Option<Rgb> {
     let ColorPickerEvent::Change(colour) = event;
-    colour.map(to_rgb)
+    let colour = (*colour)?;
+    if colour.a < 1. {
+        let opaque = Hsla { a: 1., ..colour };
+        picker.update(cx, |picker, cx| picker.set_value(opaque, window, cx));
+    }
+    Some(to_rgb(colour))
 }
 
 fn byte(value: i32) -> u8 {

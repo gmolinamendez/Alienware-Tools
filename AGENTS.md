@@ -42,6 +42,7 @@ settings on a real computer.
 | `src-gpui` | The app (`alien-gpui`): window, theme, `components/`, one file or folder per page in `pages/` |
 | `docs/architecture/backend-contract.md` | What the C++ tools do, with source references |
 | `docs/architecture/ui-design-system.md` | Look, layouts, user-facing text and safety behaviour of the app |
+| `docs/architecture/power-modes.md` | BIOS power modes, G-Mode, the "Max" plan, and the power-mode test plan |
 | `.github/workflows/ci.yml` | Checks for pull requests to `dev` |
 | `alienfan-tools`, `alienrgb-cli`, `alienrgb-gui`, `AlienRGB-SDK`, `alien-LFX`, `alien-mon`, `Common`, `LightFX`, `RegHelperLib` | Original C++ code. **Read only**: CI fails if a pull request changes it |
 

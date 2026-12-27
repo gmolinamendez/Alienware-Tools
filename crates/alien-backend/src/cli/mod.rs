@@ -14,9 +14,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
 
-use alien_core::{Capabilities, LightingInventory, ThermalSnapshot};
+use alien_core::{Capabilities, CpuBoost, LightingInventory, ThermalSnapshot};
 use registry::{registry_lists_light_device, stored_power_stage};
 
+use crate::power_cfg::PowerCfg;
 use crate::{BackendError, ProcessError, ProcessLimits, ProcessOutput, ProcessRunner, ReadBackend};
 
 /// Windows `ERROR_ELEVATION_REQUIRED`.
@@ -53,6 +54,7 @@ pub struct CliBackend {
     registry_lists_light_device: fn() -> bool,
     /// How long one run of a tool may take.
     process_timeout: Duration,
+    pub(crate) power_cfg: PowerCfg,
     pub(crate) stored_power_stage: fn() -> u8,
 }
 
@@ -68,6 +70,7 @@ impl CliBackend {
             runner(limits),
             runner(lighting_limits),
             registry_lists_light_device,
+            PowerCfg::system(),
         );
         backend.process_timeout = limits.timeout;
         backend
@@ -79,6 +82,7 @@ impl CliBackend {
         run_fan: Box<Run>,
         run_rgb: Box<Run>,
         registry_lists_light_device: fn() -> bool,
+        power_cfg: PowerCfg,
     ) -> Self {
         Self {
             fan_cli,
@@ -89,6 +93,7 @@ impl CliBackend {
             lighting: Mutex::new(()),
             registry_lists_light_device,
             process_timeout: Duration::ZERO,
+            power_cfg,
             stored_power_stage,
         }
     }
@@ -115,6 +120,10 @@ impl CliBackend {
 }
 
 impl ReadBackend for CliBackend {
+    fn cpu_boost(&self) -> Result<CpuBoost, BackendError> {
+        Ok(self.power_cfg.read(None)?.boost)
+    }
+
     fn capabilities(&self) -> Result<Capabilities, BackendError> {
         let mut cached = lock(&self.fans)?;
         *cached = None;
@@ -151,7 +160,10 @@ impl ReadBackend for CliBackend {
 }
 
 fn runner(limits: ProcessLimits) -> Box<Run> {
-    let runner = ProcessRunner::new(limits);
+    run_with(ProcessRunner::new(limits))
+}
+
+pub(crate) fn run_with(runner: ProcessRunner) -> Box<Run> {
     Box::new(move |program, args| {
         let args: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
         runner.run(program, &args)
@@ -178,7 +190,7 @@ fn read(run: &Run, program: &Path, args: &[&str]) -> Result<String, BackendError
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-fn backend_error(error: ProcessError) -> BackendError {
+pub(crate) fn backend_error(error: ProcessError) -> BackendError {
     match &error {
         ProcessError::Spawn { source, .. } if source.raw_os_error() == Some(ELEVATION_REQUIRED) => {
             BackendError::NotAdministrator

@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use alien_core::{PowerMode, Readback};
 
-use super::ending::{Claim, disable_session, retry_disable};
+use super::ending::{Claim, disable_session, finish_disable, retry_disable};
 use super::step::{Decision, LoopState};
 use super::{FanPlan, LoopExit};
 use crate::BackendError;
@@ -208,7 +208,7 @@ fn abandon(
         Restore::AlreadyDisabled => cause,
         restore => StartError::Undone {
             cause: Box::new(cause),
-            restore,
+            restore: finish_disable(control, restore),
         },
     }
 }
@@ -290,6 +290,7 @@ impl Engine {
         }
         let closing = matches!(exit, LoopExit::Requested(_));
         let restore = self.keep_trying(restore, closing, pause, stopped, events);
+        let restore = finish_disable(&self.control, restore);
         LoopReport { exit, restore }
     }
 

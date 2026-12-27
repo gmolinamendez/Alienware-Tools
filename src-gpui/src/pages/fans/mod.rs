@@ -101,6 +101,7 @@ impl Page {
             let busy = service.read(cx).control().in_flight();
             // Something was just applied or put back.
             if std::mem::replace(&mut page.control_busy, busy) && !busy {
+                page.read(cx);
                 page.read_boost(cx);
             }
             cx.notify();
@@ -146,10 +147,6 @@ impl Page {
             });
         })
         .detach();
-    }
-
-    pub fn has_curves(&self) -> bool {
-        self.draft.in_use()
     }
 
     fn poll(&mut self, cx: &mut Context<Self>) {

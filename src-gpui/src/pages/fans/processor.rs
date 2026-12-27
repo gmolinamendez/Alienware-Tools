@@ -9,7 +9,7 @@ use gpui_kit::{App, Context, Entity, Pixels, SharedString, Subscription, Window,
 
 use std::rc::Rc;
 
-use super::apply::{Change, apply_button, write_line};
+use super::apply::{Change, pending_apply_button, write_line};
 use super::{Data, Page};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
@@ -244,7 +244,7 @@ impl Page {
             .filter_map(|row| boost_change(SUPPLIES[row], current[row], picked[row]))
             .map(Into::into)
             .collect();
-        let apply = apply_button(
+        let apply = pending_apply_button(
             "apply-boost",
             "Apply",
             boost_request(current, picked, changes.clone()),
@@ -261,6 +261,7 @@ impl Page {
                 self.reveal
                     .block("apply-boost-row", window, cx)
                     .flex()
+                    .flex_wrap()
                     .gap(SPACE_2)
                     .child(apply)
                     .child(refresh(cx)),

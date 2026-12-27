@@ -106,11 +106,6 @@ impl Draft {
             .map(|(&(_, sensor), curve)| (sensor, curve.editor.curve()))
     }
 
-    /// Whether any sensor drives a fan, which closing the app would lose.
-    pub fn in_use(&self) -> bool {
-        self.curves.values().any(|curve| curve.active)
-    }
-
     /// Every curve in use, as the fan loop is asked to follow it.
     pub fn saved(&self, sensors: &[TemperatureReading]) -> Vec<SavedCurve> {
         self.curves

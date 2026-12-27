@@ -98,6 +98,21 @@ fn ask(change: &Change, window: &mut Window, cx: &mut App) {
     );
 }
 
+/// For the settings the service does not write yet: locked, so that nobody
+/// confirms a change that goes nowhere.
+pub(super) fn pending_apply_button(
+    id: &'static str,
+    label: &'static str,
+    change: Option<Change>,
+    window: &mut Window,
+    cx: &mut Context<Page>,
+) -> AnyElement {
+    if cooling(cx).on {
+        return locked_control(id, label, "Not ready yet", window, cx).into_any_element();
+    }
+    apply_button(id, label, change, window, cx)
+}
+
 /// How the latest write of `setting` went, to show beside its control.
 pub(super) fn write_line(setting: Setting, cx: &App) -> Option<AnyElement> {
     let service = service::state(cx);
@@ -144,5 +159,72 @@ impl Page {
             request: Rc::new(move || Request::ApplyCurves(curves.clone())),
         });
         apply_button("apply-curve", "Apply", change, window, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui_kit::{Empty, KeyUpEvent, Keystroke, TestAppContext, VisualTestContext};
+
+    struct Host;
+
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            Empty
+        }
+    }
+
+    /// Control on, then the dialog for another power mode, answered with `keys`.
+    fn mode_after(keys: &'static str, cx: &mut TestAppContext) -> Option<bool> {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::theme::init(cx);
+            crate::backend::init(cx);
+            service::init(None, cx);
+        });
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            let host = cx.new(|_| Host);
+            gpui_kit::component::Root::new(host, window, cx)
+        });
+        cx.update(|_, cx| {
+            service::single_copy_held(cx);
+            service::send(Request::EnableControl, cx);
+        });
+        cx.run_until_parked();
+        let change = Change {
+            action: "Apply power mode",
+            lines: vec!["Power mode: Balanced → Power state 2".into()],
+            request: Rc::new(|| Request::ApplyPowerMode { index: 2 }),
+        };
+        cx.update(|window, cx| ask(&change, window, cx));
+        press(keys, cx);
+        cx.update(|_, cx| {
+            let service = service::state(cx);
+            let write = service.read(cx).control().last_write();
+            write.map(|write| matches!(write.outcome, WriteOutcome::Confirmed))
+        })
+    }
+
+    fn press(keys: &'static str, cx: &mut VisualTestContext) {
+        cx.run_until_parked();
+        // A focused button clicks on key up, so each press needs both halves.
+        for key in keys.split(' ') {
+            cx.simulate_keystrokes(key);
+            if let Ok(keystroke) = Keystroke::parse(key) {
+                cx.simulate_event(KeyUpEvent { keystroke });
+            }
+        }
+        cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn cancel_sends_nothing(cx: &mut TestAppContext) {
+        assert_eq!(mode_after("enter", cx), None);
+    }
+
+    #[gpui_kit::test]
+    fn the_action_button_sends_the_change(cx: &mut TestAppContext) {
+        assert_eq!(mode_after("tab enter", cx), Some(true));
     }
 }

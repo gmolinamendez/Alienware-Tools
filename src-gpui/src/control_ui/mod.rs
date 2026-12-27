@@ -1,10 +1,9 @@
 //! Turning cooling control on and off from the window: the status pill and its
-//! popover, the enable dialog, and the banners above every page.
+//! popover, the enable dialog, and the warning when manual mode will not go.
+//! The banners and the closing questions are the service's.
 
-mod close;
 mod enable;
 mod popover;
-mod text;
 mod written;
 
 use gpui_kit::prelude::*;
@@ -15,18 +14,15 @@ use crate::components::button::secondary_button;
 use crate::components::confirm::{Confirmation, confirm};
 use crate::service::{self, Phase, Request};
 
-use text::{Facts, Notice, Offer};
-
 pub(crate) use written::written;
+
+const STUCK: &str = "The computer is, or may be, in manual fan mode.";
+const WHAT_NOW: &str = "Try again, or use the G-Mode key on the keyboard.";
 
 pub struct ControlUi {
     popover_open: bool,
-    /// The message the user closed. It stays away until it says something else.
-    dismissed: Option<String>,
     was_stuck: bool,
-    /// A close is waiting for control to be off. Holds whether curves would
-    /// be lost by it.
-    close_when_off: Option<bool>,
+    had_start_problem: bool,
     _service_changed: Subscription,
 }
 
@@ -37,15 +33,14 @@ impl ControlUi {
             window,
             |ui: &mut Self, _, window, cx| {
                 ui.warn_if_stuck(window, cx);
-                ui.close_if_off(window, cx);
+                ui.show_start_problem(cx);
                 cx.notify();
             },
         );
         Self {
             popover_open: false,
-            dismissed: None,
             was_stuck: false,
-            close_when_off: None,
+            had_start_problem: false,
             _service_changed: service_changed,
         }
     }
@@ -55,53 +50,47 @@ impl ControlUi {
         cx.notify();
     }
 
+    /// The reason control did not start is in the popover, which the request
+    /// closed. It opens again so the reason is seen.
+    fn show_start_problem(&mut self, cx: &mut Context<Self>) {
+        let problem = service::state(cx)
+            .read(cx)
+            .control()
+            .start_problem()
+            .is_some();
+        if problem && !std::mem::replace(&mut self.had_start_problem, true) {
+            self.popover_open = true;
+        }
+        self.had_start_problem = problem;
+    }
+
     /// A banner can be overlooked, so getting stuck also opens a dialog, once.
     fn warn_if_stuck(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let phase = service::state(cx).read(cx).control().phase();
-        let stuck = matches!(phase, Phase::StuckInManual { .. });
-        if stuck && !std::mem::replace(&mut self.was_stuck, true) {
-            let at_full = phase
-                == Phase::StuckInManual {
-                    fans_at_full: Some(true),
-                };
-            let warning = Confirmation {
-                title: "Manual fan mode is still on".into(),
-                changes: vec![text::stuck(at_full).into()],
-                action: "Try again".into(),
-                destructive: true,
-            };
-            confirm(
-                warning,
-                |_, cx| service::send(Request::DisableControl, cx),
-                window,
-                cx,
-            );
-        }
-        self.was_stuck = stuck;
-    }
-
-    /// The banner shown above every page, if there is something to say.
-    pub fn notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let service = service::state(cx);
-        let Notice { message, offer } = text::notice(Facts::from(service.read(cx).control()))?;
-        if self.dismissed.as_ref() == Some(&message) {
-            return None;
-        }
-        let action = match offer {
-            Offer::Retry => secondary_button("retry-disable", "Try again", cx)
-                .on_click(|_, _, cx| service::send(Request::DisableControl, cx)),
-            Offer::Dismiss => {
-                let closed = message.clone();
-                secondary_button("dismiss-control", "Dismiss", cx).on_click(cx.listener(
-                    move |ui, _, _, cx| {
-                        ui.dismissed = Some(closed.clone());
-                        cx.notify();
-                    },
-                ))
-            }
+        let Phase::StuckInManual { fans_at_full } = phase else {
+            self.was_stuck = false;
+            return;
         };
-        let action = Some(action.into_any_element());
-        Some(banner(BannerKind::Error, message, action, cx).into_any_element())
+        if std::mem::replace(&mut self.was_stuck, true) {
+            return;
+        }
+        let fans = if fans_at_full == Some(true) {
+            "The fans are set to full."
+        } else {
+            "The fans may be low. Watch the temperatures."
+        };
+        let warning = Confirmation {
+            title: "Manual fan mode is still on".into(),
+            changes: vec![STUCK.into(), fans.into(), WHAT_NOW.into()],
+            action: "Try again".into(),
+            destructive: true,
+        };
+        confirm(
+            warning,
+            |_, cx| service::send(Request::DisableControl, cx),
+            window,
+            cx,
+        );
     }
 
     /// The strip on the tab of a domain that is enabled.

@@ -13,9 +13,9 @@ use gpui_kit::{
 };
 
 use crate::control_ui::ControlUi;
-use crate::pages::{PageId, fans};
+use crate::pages::PageId;
 use crate::service::instance::{self, Instance};
-use crate::service::options::Options;
+use crate::service::options::{Options, Tools};
 use crate::theme::size::*;
 
 actions!(
@@ -34,8 +34,11 @@ const KEY_CONTEXT: &str = "Shell";
 
 /// Runs the app, unless a copy of it is already running on the same data.
 pub fn start() -> ExitCode {
-    let store = match Options::read(std::env::args_os().skip(1)) {
-        Ok(options) => options.store(),
+    let app = std::env::current_exe().ok();
+    let read = Options::read(std::env::args_os().skip(1))
+        .and_then(|options| Ok((options.tools(app.as_deref())?, options.store())));
+    let (tools, store) = match read {
+        Ok(read) => read,
         Err(error) => {
             refuse(&error.to_string());
             return ExitCode::FAILURE;
@@ -58,7 +61,7 @@ pub fn start() -> ExitCode {
         if let Some(guard) = guard {
             instance::watch(guard, cx);
         }
-        open(store, cx);
+        open(store, tools, cx);
         if single_copy {
             crate::service::single_copy_held(cx);
         }
@@ -76,8 +79,11 @@ fn refuse(reason: &str) {
     }
 }
 
-fn open(store: Option<Store>, cx: &mut App) {
-    crate::backend::init(cx);
+fn open(store: Option<Store>, tools: Option<Tools>, cx: &mut App) {
+    match tools {
+        Some(tools) => crate::backend::init_hardware(tools, cx),
+        None => crate::backend::init(cx),
+    }
     crate::service::init(store, cx);
     bind_tab_keys(cx);
     crate::window::open_or_quit(APP_NAME, cx, |window, cx| {
@@ -118,12 +124,6 @@ impl Shell {
         let service_changed = cx.observe(&crate::service::state(cx), |_, _, cx| cx.notify());
         let control = cx.new(|cx| ControlUi::new(window, cx));
         let control_changed = cx.observe(&control, |_, _, cx| cx.notify());
-        let shell = cx.weak_entity();
-        window.on_window_should_close(cx, move |window, cx| {
-            shell
-                .update(cx, |shell, cx| shell.may_close(window, cx))
-                .unwrap_or(true)
-        });
         let mut shell = Self {
             focus,
             selected: PageId::Overview,
@@ -135,14 +135,6 @@ impl Shell {
         };
         shell.show(PageId::Overview, window, cx);
         shell
-    }
-
-    fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let fans = self.pages[PageId::Fans as usize].clone();
-        let fans = fans.and_then(|page| page.downcast::<fans::Page>().ok());
-        let curves = fans.is_some_and(|page| page.read(cx).has_curves());
-        self.control
-            .update(cx, |control, cx| control.may_close(curves, window, cx))
     }
 
     pub fn selected(&self) -> PageId {
@@ -179,12 +171,11 @@ impl Render for Shell {
             .h(STATUS_BAR_HEIGHT)
             .text_size(TYPE_LABEL)
             .text_color(cx.theme().muted_foreground)
-            .left("Mock backend: no hardware is read")
+            .left(crate::backend::description(cx))
             .right(
                 self.control
                     .update(cx, |ui, cx| ui.pill(cx).into_any_element()),
             );
-        let notice = self.control.update(cx, |ui, cx| ui.notice(cx));
         let strip = (self.selected == PageId::Fans)
             .then(|| self.control.update(cx, |ui, cx| ui.enabled_strip(cx)))
             .flatten();
@@ -212,7 +203,6 @@ impl Render for Shell {
             .flex_col()
             .child(title)
             .child(self.tab_bar(cx))
-            .children(notice)
             .children(crate::service::banner(cx))
             .children(strip)
             .child(
@@ -230,7 +220,6 @@ impl Render for Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::service::{Phase, Request};
     use gpui_kit::{TestAppContext, VisualTestContext};
 
     /// The shell in a window, set up the way `open` does it.
@@ -268,26 +257,6 @@ mod tests {
         cx.simulate_keystrokes("ctrl-3");
         shell.update(cx, |shell, _| {
             assert_eq!(shell.selected(), PageId::Lighting)
-        });
-    }
-
-    #[gpui_kit::test]
-    fn closing_with_control_on_turns_it_off_first(cx: &mut TestAppContext) {
-        let (_, cx) = shell(cx);
-        cx.update(|_, cx| {
-            crate::service::single_copy_held(cx);
-            crate::service::send(Request::EnableControl, cx);
-        });
-        cx.run_until_parked();
-        let phase = |cx: &App| crate::service::state(cx).read(cx).control().phase();
-        assert_eq!(cx.update(|_, cx| phase(cx)), Phase::On);
-
-        assert!(!cx.simulate_close(), "closed with control still on");
-        cx.run_until_parked();
-
-        cx.cx.update(|cx| {
-            assert_eq!(phase(cx), Phase::Off);
-            assert!(cx.windows().is_empty(), "the window stayed open");
         });
     }
 

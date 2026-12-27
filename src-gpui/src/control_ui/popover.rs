@@ -5,13 +5,26 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{Anchor, Context, IntoElement, div, px};
 
-use super::{ControlUi, enable, text};
+use super::{ControlUi, enable};
 use crate::components::button::secondary_button;
-use crate::components::status_pill::status_pill;
+use crate::components::status_pill::{ControlState, Domains, status_pill};
 use crate::service::{self, Phase, Request};
 use crate::theme::size::*;
 
 const WIDTH: gpui_kit::Pixels = px(280.);
+
+fn pill_state(phase: Phase) -> ControlState {
+    match phase {
+        Phase::Off => ControlState::ReadOnly,
+        Phase::Starting => ControlState::Starting,
+        Phase::On => ControlState::Enabled(Domains {
+            cooling: true,
+            ..Domains::default()
+        }),
+        Phase::Stopping => ControlState::Stopping,
+        Phase::StuckInManual { .. } => ControlState::Stuck,
+    }
+}
 
 impl ControlUi {
     pub fn pill(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -24,7 +37,7 @@ impl ControlUi {
             .on_open_change(move |open, _, cx| {
                 toggled.update(cx, |ui, cx| ui.set_popover(*open, cx));
             })
-            .trigger(status_pill(text::pill(phase), cx))
+            .trigger(status_pill(pill_state(phase), cx))
             .content(move |_, _, cx| ui.update(cx, |ui, cx| ui.popover(cx).into_any_element()))
     }
 
@@ -57,7 +70,6 @@ impl ControlUi {
                     secondary_button("enable-cooling", "Enable cooling control", cx)
                         .disabled(busy)
                         .on_click(cx.listener(|ui, _, window, cx| {
-                            ui.dismissed = None;
                             ui.set_popover(false, cx);
                             enable::open(window, cx);
                         })),

@@ -13,6 +13,7 @@ use super::apply::{Change, apply_button, cooling, write_line};
 use super::{Data, Page, series_color};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
+use crate::components::locked::locked_control;
 use crate::components::power_mode::{PowerModeOption, Ratings};
 use crate::service::{Request, Setting};
 use crate::theme::size::*;
@@ -54,12 +55,23 @@ impl Page {
         };
         // Manual mode needs a normal mode to go back to.
         let manual_locked = self.chosen_state == Some(0) && !cooling(cx).has_return_mode;
+        let stops = cooling(cx)
+            .curves_running
+            .then(|| "The fan curves stop.".into());
         let change = (self.chosen_state.filter(|_| !manual_locked)).map(|index| Change {
             action: "Apply power mode",
-            lines: vec![format!("Power mode: {current} → {}", state_label(index)).into()],
+            lines: [format!("Power mode: {current} → {}", state_label(index)).into()]
+                .into_iter()
+                .chain(stops)
+                .collect(),
             request: Rc::new(move || Request::ApplyPowerMode { index }),
         });
-        let apply = apply_button("apply-mode", "Apply mode", change, window, cx);
+        let apply = if manual_locked && cooling(cx).on {
+            let why = "Choose a normal power mode first.";
+            locked_control("apply-mode", "Apply mode", why, window, cx).into_any_element()
+        } else {
+            apply_button("apply-mode", "Apply mode", change, window, cx)
+        };
         let states = (0..data.capabilities.power_state_count).map(|index| {
             secondary_button(("power-state", index), state_label(index), cx)
                 .selected(self.chosen_state == Some(index))

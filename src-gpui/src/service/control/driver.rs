@@ -18,9 +18,6 @@ use crate::service::Service;
 
 /// How often what a running loop reports is taken in.
 const LOOP_REPORTS_EVERY: Duration = Duration::from_millis(200);
-/// How long the UI thread waits for control to end before sleeping or
-/// quitting. Windows gives little more. It goes on in the background.
-const END_WAIT: Duration = Duration::from_millis(1500);
 
 const NOT_AVAILABLE: &str = "Cooling control is not available.";
 const OTHER_COPY: &str = "Another copy of the app may be running, so control stays off.";
@@ -145,6 +142,7 @@ impl Service {
                     service.control.settle();
                 }
                 service.run_next(cx);
+                service.continue_closing(cx);
                 cx.notify();
             });
         })
@@ -265,8 +263,8 @@ impl Service {
     }
 
     /// Ends control now, for sleep and quit. This is the one place where the
-    /// UI thread waits, and not for long.
-    pub(in crate::service) fn end_now(&mut self, cx: &mut Context<Self>) {
+    /// UI thread waits, and for no longer than `wait`.
+    pub(in crate::service) fn end_now(&mut self, wait: Duration, cx: &mut Context<Self>) {
         self.driver.sleeps.fetch_add(1, Ordering::SeqCst);
         self.driver.queue.clear();
         let Some(session) = self.driver.session.clone() else {
@@ -288,7 +286,7 @@ impl Service {
             // Fails only if the app is gone.
             let _ = done.send(report);
         });
-        match received.recv_timeout(END_WAIT) {
+        match received.recv_timeout(wait) {
             Ok(report) => self.take_in(report, cx),
             Err(_) => {
                 self.driver.late = Some(received);
@@ -296,6 +294,23 @@ impl Service {
             }
         }
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+impl Service {
+    /// Holds the session as a slow vendor tool would.
+    pub(in crate::service) fn keep_session_busy(&self, time: Duration) {
+        let Some(session) = self.driver.session.clone() else {
+            return;
+        };
+        let (held, holding) = mpsc::channel();
+        thread::spawn(move || {
+            let _session = locked(&session);
+            let _ = held.send(());
+            thread::sleep(time);
+        });
+        let _ = holding.recv();
     }
 }
 

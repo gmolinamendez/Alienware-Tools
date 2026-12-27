@@ -1,19 +1,29 @@
 //! The CPU boost mode waits until the fan tries are over.
 
-use std::sync::mpsc;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
-use super::stuck::next;
 use super::*;
 use crate::control::tests::cpu_boost::set;
 
+const DEADLINE: Duration = Duration::from_secs(20);
 const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
 
 const QUICK: LoopSettings = LoopSettings {
     interval: Duration::from_millis(1),
     ..SETTINGS
 };
+
+/// The next event that is not a step's reading.
+fn next(received: &Receiver<LoopEvent>) -> Result<LoopEvent, RecvTimeoutError> {
+    loop {
+        match received.recv_timeout(DEADLINE)? {
+            LoopEvent::Tick { .. } => {}
+            event => return Ok(event),
+        }
+    }
+}
 
 /// A loop that changed the boost mode and can no longer leave manual mode.
 /// `recovers` says whether the tool comes back before the stop.

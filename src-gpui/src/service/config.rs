@@ -75,6 +75,37 @@ impl ConfigState {
             || self.config.shared_fans != self.saved.shared_fans
     }
 
+    /// Anything, settings too, differs from the file.
+    pub(super) fn unsaved_at_all(&self) -> bool {
+        self.config != self.saved
+    }
+
+    /// Whether a save could work: not while loading, without a folder, or
+    /// over a file that cannot be used.
+    pub(super) fn can_save(&self) -> bool {
+        self.has_store && !self.loading && self.load_problem.is_none()
+    }
+
+    pub(super) fn saving(&self) -> bool {
+        self.saving.is_some()
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_unsaved_profiles() -> Self {
+        let mut state = Self::new(true);
+        state.loading = false;
+        let changed = vec![alien_core::Profile::new("Loud")];
+        if let Ok(profiles) = Profiles::new(changed, "Loud".to_owned()) {
+            state.config.profiles = profiles;
+        }
+        state
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_save_problem_for_test(&mut self, problem: &str) {
+        self.save_problem = Some(problem.to_owned());
+    }
+
     /// The saved file cannot be used. It is left as it is, and saving is
     /// refused until [`KeepOldAndStartNew`](super::Request).
     pub fn load_problem(&self) -> Option<&Arc<LoadError>> {
@@ -276,6 +307,7 @@ impl Service {
         if let Some(scope) = state.save_next.take() {
             self.save(scope, cx);
         }
+        self.continue_closing(cx);
         cx.notify();
     }
 

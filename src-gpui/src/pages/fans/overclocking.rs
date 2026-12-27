@@ -9,7 +9,7 @@ use gpui_kit::component::select::Select;
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, Entity, Subscription, Window, div};
 
-use super::apply::{Change, apply_button, cooling, write_line};
+use super::apply::{Change, cooling, pending_apply_button, write_line};
 use super::processor::Menu;
 use super::{Data, Page};
 use crate::components::card::{CardState, card};
@@ -198,7 +198,7 @@ impl Page {
                 lines: vec![line.into()],
                 request: Rc::new(move || Request::ApplyTcc { celsius }),
             });
-        let apply = apply_button("apply-limit", "Apply limit", request, window, cx);
+        let apply = pending_apply_button("apply-limit", "Apply limit", request, window, cx);
         let field = self
             .reveal
             .block("limit", window, cx)
@@ -252,7 +252,7 @@ impl Page {
             .gap(SPACE_1)
             .child(label)
             .child(Select::new(&menu.state).accessibility_label(label));
-        let apply = apply_button("apply-profile", "Apply profile", request, window, cx);
+        let apply = pending_apply_button("apply-profile", "Apply profile", request, window, cx);
         let apply = self
             .reveal
             .block("apply-profile-row", window, cx)

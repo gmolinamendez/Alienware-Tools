@@ -7,7 +7,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{Action, AnyElement, App, Context, SharedString, div};
 
 use super::Page;
-use super::data::{Problem, Thermal, fan_name, fan_text};
+use super::data::{Problem, Thermal, fan_text};
 use crate::app::{ShowFans, ShowLighting};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
@@ -69,7 +69,7 @@ fn cooling_summary(read: &Thermal, cx: &mut App) -> AnyElement {
         (true, None) => "--",
     };
     let fans = snapshot.fans.iter().map(|fan| {
-        let name = fan_name(fan);
+        let name = fan.name();
         match fan.percent_of_max() {
             Some(percent) => meter(
                 SharedString::from(format!("overview-fan-{}", fan.index)),

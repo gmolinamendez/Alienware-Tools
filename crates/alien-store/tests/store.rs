@@ -245,6 +245,27 @@ fn a_half_written_temporary_file_is_ignored() -> TestResult {
 }
 
 #[test]
+fn saves_at_the_same_time_do_not_disturb_each_other() -> TestResult {
+    let folder = Folder::new()?;
+    let config = config()?;
+    let save_often = || {
+        let store = alien_store::Store::new(&folder.path);
+        (0..50).try_for_each(|_| store.save(&config))
+    };
+
+    let (first, second) = std::thread::scope(|scope| {
+        let first = scope.spawn(save_often);
+        let second = scope.spawn(save_often);
+        (first.join(), second.join())
+    });
+
+    first.map_err(|_| "a save panicked")??;
+    second.map_err(|_| "a save panicked")??;
+    assert_eq!(folder.store.load()?, Some(config));
+    Ok(())
+}
+
+#[test]
 fn a_save_that_fails_leaves_the_old_file() -> TestResult {
     let folder = Folder::new()?;
     folder.store.save(&config()?)?;

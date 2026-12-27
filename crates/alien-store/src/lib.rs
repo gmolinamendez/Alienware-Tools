@@ -10,6 +10,7 @@ use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use alien_core::AppConfig;
 
@@ -19,6 +20,15 @@ const TEMPORARY_NAME: &str = "settings.json.tmp";
 const BACKUP_LIMIT: u32 = 1000;
 /// Far above what the app writes. A larger file is not read.
 pub const MAX_FILE_BYTES: u64 = 1024 * 1024;
+
+/// Saves share one temporary file name, so only one may run at a time. This
+/// covers one process, not two running copies of the app.
+static WRITING: Mutex<()> = Mutex::new(());
+
+fn one_writer() -> MutexGuard<'static, ()> {
+    // It guards no data, so a panic while it was held leaves nothing wrong.
+    WRITING.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {
@@ -86,6 +96,7 @@ impl Store {
     /// Writes a temporary file and then puts it in place of the old one, so
     /// that the file is never half written.
     pub fn save(&self, config: &AppConfig) -> Result<(), SaveError> {
+        let _writer = one_writer();
         self.load().map_err(SaveError::ExistingFile)?;
         let bytes = format::encode(config).map_err(|error| SaveError::Write(error.into()))?;
         if bytes.len() as u64 > MAX_FILE_BYTES {
@@ -97,6 +108,7 @@ impl Store {
     /// Renames the settings file to a free backup name, which it returns. The
     /// next save then starts a new file.
     pub fn set_aside(&self) -> io::Result<PathBuf> {
+        let _writer = one_writer();
         for number in 1..=BACKUP_LIMIT {
             let backup = self.folder.join(format!("{FILE_NAME}.kept-{number}"));
             // Renaming would replace a file of that name.

@@ -9,6 +9,8 @@ use crate::{CurveError, CurvePoint, FanCurve};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CurveData {
     Usable(FanCurve),
+    /// Show the design's text for the reason, and these points. The error's
+    /// own message can name a clamped point, such as 0 for a saved -5.
     Refused {
         /// Temperature and boost.
         points: Vec<(i64, i64)>,

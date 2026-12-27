@@ -7,6 +7,10 @@ use alien_core::{Effect, EffectChain};
 const SAME_EFFECT: &str = "use the same effect in every step.";
 const ONE_COLOUR: &str = "this device shows one colour only. Remove the other steps.";
 const NO_TIMING: &str = "this device has no speed or length here. Set both to 0.";
+const UNTIMED_COLOUR: &str = "a plain colour has no speed or length. Set both to 0.";
+const COLOUR_FIRST: &str =
+    "with several steps, step 1 cannot be Colour. Change step 1, or remove the other steps.";
+pub const NO_POWER_COLOURS: &str = "this device cannot save power button colours.";
 
 pub fn advice(refusal: LightRefusal, chain: &EffectChain) -> &'static str {
     let actions = chain.actions();
@@ -27,13 +31,13 @@ pub fn advice(refusal: LightRefusal, chain: &EffectChain) -> &'static str {
         LightRefusal::UpToThreeOrOneColour if count > 3 => {
             "this device takes up to 3 steps. Remove the extra steps."
         }
-        LightRefusal::UpToThreeOrOneColour if count > 1 => ONE_COLOUR,
-        LightRefusal::UpToThreeOrOneColour => NO_TIMING,
+        LightRefusal::UpToThreeOrOneColour if count > 1 => COLOUR_FIRST,
+        LightRefusal::UpToThreeOrOneColour => UNTIMED_COLOUR,
         LightRefusal::StaticColourOnly if count > 1 => ONE_COLOUR,
         LightRefusal::StaticColourOnly if first != Effect::Color => {
             "this device shows a plain colour only. Set the effect to Colour."
         }
-        LightRefusal::StaticColourOnly => NO_TIMING,
+        LightRefusal::StaticColourOnly => UNTIMED_COLOUR,
         LightRefusal::OneEffectUntimed | LightRefusal::OneColourOrTwoActions if !one_effect => {
             SAME_EFFECT
         }
@@ -52,7 +56,7 @@ pub fn advice(refusal: LightRefusal, chain: &EffectChain) -> &'static str {
         LightRefusal::CannotChooseLight => {
             "single lights cannot be chosen on this device, so it cannot be changed here."
         }
-        LightRefusal::NoPowerColours => "this device cannot save power button colours.",
+        LightRefusal::NoPowerColours => NO_POWER_COLOURS,
         LightRefusal::UnsupportedDevice => "this device cannot be changed here yet.",
         LightRefusal::MixedTiming | LightRefusal::LengthTooLong | LightRefusal::NoAction => {
             "these settings cannot be sent. Change the speed or length."

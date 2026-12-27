@@ -7,7 +7,7 @@ use alien_core::{
     LightWrite, LightingInventory, Rgb,
 };
 
-use super::advice::advice;
+use super::advice::{NO_POWER_COLOURS, advice};
 
 pub const EFFECTS: [(Effect, &str); 6] = [
     (Effect::Color, "Colour"),
@@ -184,7 +184,7 @@ pub fn power_button_devices(inventory: &LightingInventory) -> Vec<&DetectedDevic
 
 pub fn power_refusal(devices: &[&DetectedDevice]) -> Option<String> {
     first_refusal(devices.iter().copied(), |version| {
-        power_button_refusal(version).map(|_| "this device cannot save power button colours.")
+        power_button_refusal(version).map(|_| NO_POWER_COLOURS)
     })
 }
 

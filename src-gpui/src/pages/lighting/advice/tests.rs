@@ -24,7 +24,8 @@ fn the_advice_names_what_to_change() -> Result<(), LightingError> {
     use Effect::{Breath, Color, Morph, Pulse, Spectrum};
 
     assert_eq!(said(5, &[Color, Color])?, Some(ONE_COLOUR));
-    assert_eq!(said(4, &[Color, Pulse])?, Some(ONE_COLOUR));
+    assert_eq!(said(4, &[Color, Pulse])?, Some(COLOUR_FIRST));
+    assert_eq!(said(4, &[Pulse, Color, Morph])?, None);
     assert_eq!(said(8, &[Pulse, Morph])?, Some(SAME_EFFECT));
     assert_eq!(said(3, &[Breath, Pulse])?, Some(SAME_EFFECT));
     assert_eq!(

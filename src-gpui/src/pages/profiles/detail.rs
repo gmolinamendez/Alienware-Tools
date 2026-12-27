@@ -60,17 +60,34 @@ impl Page {
         self.menus.sync(&profile, window, cx);
         let notice = self.notice.clone();
         let warning = cx.theme().warning;
+        let naming = self.naming(&profile, window, cx);
+        let power = self.power(&profile, cx);
+        let lighting = self.lighting(&profile, cx);
+        let screen = self.screen(cx);
+        let operations = self.operations(cx);
+        let fans = self.fans(&profile, cx);
+        let automatic = self.automatic(&profile, window, cx);
+        let cards = [
+            ("name-card", naming),
+            ("power-card", power),
+            ("lights-card", lighting),
+            ("screen-card", screen),
+            ("reset-card", operations),
+        ];
+        let reveal = self.reveal.clone();
+        let mut cards = cards
+            .map(|(id, card)| reveal.block(id, window, cx).child(card))
+            .into_iter();
         column()
             .gap(SPACE_3)
             .max_w(DETAIL_WIDTH)
             .children(notice.map(|notice| div().text_color(warning).child(notice)))
-            .child(self.naming(&profile, window, cx))
-            .child(self.power(&profile, cx))
-            .children(self.fans(&profile, cx))
-            .child(self.lighting(&profile, cx))
-            .child(self.screen(cx))
-            .child(self.automatic(&profile, cx))
-            .child(self.operations(cx))
+            .children(cards.by_ref().take(2))
+            .children(fans)
+            .children(cards.by_ref().take(2))
+            // Reveals its own parts: open, it can be taller than the window.
+            .child(automatic)
+            .children(cards)
             .into_any_element()
     }
 

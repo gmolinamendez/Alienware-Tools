@@ -5,7 +5,7 @@ use alien_core::{Profile, Triggers};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::input::Input;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Context, div};
+use gpui_kit::{AnyElement, Context, Window, div};
 
 use super::detail::{column, explained, note, row, section};
 use super::menus::Menu;
@@ -14,7 +14,12 @@ use crate::components::button::secondary_button;
 use crate::theme::size::SPACE_1;
 
 impl Page {
-    pub(super) fn automatic(&self, profile: &Profile, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn automatic(
+        &self,
+        profile: &Profile,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let open = self.automatic_open;
         let label = if open { "Hide options" } else { "Show options" };
         let toggle =
@@ -24,13 +29,21 @@ impl Page {
             }));
         let summary = words::triggers(&profile.triggers);
         let header = row().child(toggle).child(note(summary, cx));
-        let body = column()
-            .child(header)
-            .when(open, |body| body.child(self.triggers(profile, cx)));
+        let header = self
+            .reveal
+            .block("automatic-header", window, cx)
+            .child(header);
+        let triggers = open.then(|| self.triggers(profile, window, cx));
+        let body = column().child(header).children(triggers);
         section("Switch to this profile automatically", body, cx)
     }
 
-    fn triggers(&self, profile: &Profile, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn triggers(
+        &self,
+        profile: &Profile,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let triggers = &profile.triggers;
         let plugged_in = self.switch(
             "on-ac",
@@ -53,16 +66,26 @@ impl Page {
             |profile, on| profile.triggers.lock_screen = on,
             cx,
         );
+        let switches = column().child(plugged_in).child(battery).child(lock);
+        let switches = self
+            .reveal
+            .block("automatic-power", window, cx)
+            .child(switches);
+        let programs = self.programs(profile, cx);
+        let programs = self
+            .reveal
+            .block("automatic-programs", window, cx)
+            .child(programs);
+        let key = self.menu("With a shortcut key", Menu::Key, false);
+        let key = self.reveal.block("automatic-key", window, cx).child(key);
         column()
             .child(note(
                 "Works when \"Switch profiles automatically\" is on in Settings.",
                 cx,
             ))
-            .child(plugged_in)
-            .child(battery)
-            .child(lock)
-            .child(self.programs(profile, cx))
-            .child(self.menu("With a shortcut key", Menu::Key, false))
+            .child(switches)
+            .child(programs)
+            .child(key)
     }
 
     fn programs(&self, profile: &Profile, cx: &mut Context<Self>) -> impl IntoElement + use<> {

@@ -22,6 +22,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, Entity, SharedString, Subscription, Task, Window};
 
+use crate::components::reveal::Reveal;
 use hardware::Hardware;
 use menus::{Menu, Menus};
 
@@ -40,6 +41,8 @@ pub struct Page {
     name: Entity<InputState>,
     application: Entity<InputState>,
     menus: Menus,
+    /// Scrolls the page to the control the keyboard moved to.
+    reveal: Reveal,
     /// Whether the automatic switching options are shown.
     automatic_open: bool,
     /// Why the typed program was not added.
@@ -84,6 +87,7 @@ impl Page {
             name,
             application,
             menus: Menus::new(window, cx),
+            reveal: Reveal::default(),
             automatic_open: false,
             path_error: None,
             notice: None,

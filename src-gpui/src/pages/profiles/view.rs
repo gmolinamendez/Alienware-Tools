@@ -36,8 +36,8 @@ impl Render for Page {
                 self.ready(&profiles, rail, stacked, window, cx)
             }
         };
-        div()
-            .w_full()
+        let content = div()
+            .flex_shrink_0()
             .p(SPACE_4)
             .flex()
             .flex_col()
@@ -46,7 +46,15 @@ impl Render for Page {
                 "A profile is a saved set of power, fan, light and screen settings that you can \
                  switch to in one step.",
             )
-            .child(body)
+            .child(body);
+        div()
+            .id("profiles-page")
+            .track_scroll(&self.reveal.scroll)
+            .overflow_y_scroll()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(content)
     }
 }
 
@@ -60,6 +68,7 @@ impl Page {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let list = self.list(profiles, stacked, cx);
+        let list = self.reveal.block("profile-list", window, cx).child(list);
         let detail = self.detail(window, cx);
         div()
             .flex()

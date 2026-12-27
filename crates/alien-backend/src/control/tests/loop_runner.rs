@@ -440,3 +440,39 @@ fn a_failed_restore_is_tried_again_and_reported() -> TestResult {
     assert_eq!(state_of(&rig), (0, [100, 100]));
     Ok(())
 }
+
+/// The mode from before control was G-mode, and its index is known, because a
+/// power mode write once ended in it. It is still not written first.
+#[test]
+fn a_sleep_stop_never_applies_g_mode_first() -> TestResult {
+    let rig = rig(|machine| {
+        machine.temperatures = vec![50, 60];
+        machine.mode = G_MODE;
+    });
+    let (permit, _) = rig.control.enable(false)?;
+    rig.machine().mode = 0xa0;
+    rig.machine().power_lands_in_g_mode = true;
+    rig.control.set_power_mode(&permit, 1)?;
+    rig.machine().power_lands_in_g_mode = false;
+    rig.machine().mode = 0xa0;
+    rig.control.set_power_mode(&permit, 2)?;
+    rig.control.set_manual_mode(&permit)?;
+    let plan = plan()?;
+    let mut engine = Engine {
+        _claim: Claim::take(&rig.control, &permit, &plan)?,
+        control: Arc::clone(&rig.control),
+        permit,
+        plan,
+        state: LoopState::new(SETTINGS.max_reading_gap),
+        last_reading: std::time::Instant::now(),
+        restore_previous_mode: true,
+    };
+    assert_eq!(engine.tick(), None);
+    rig.machine().launches.clear();
+
+    finish(engine, LoopExit::Requested(StopRequest::Sleep));
+
+    let launches = rig.machine().launches.clone();
+    assert_ne!(launches.first().map(String::as_str), Some("setpower=1"));
+    Ok(())
+}

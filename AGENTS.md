@@ -48,6 +48,7 @@ settings on a real computer.
 | `docs/architecture/backend-contract.md` | What the C++ tools do, with source references |
 | `docs/architecture/ui-design-system.md` | Look, layouts, user-facing text and safety behaviour of the app |
 | `docs/architecture/power-modes.md` | BIOS power modes, G-Mode, the "Max" plan, and the power-mode test plan |
+| `docs/architecture/ai-control.md` | Design for letting an AI agent change fans and power modes. Not built yet |
 | `.github/workflows/ci.yml` | Checks for pull requests to `dev` |
 | `alienfan-tools`, `alienrgb-cli`, `alienrgb-gui`, `AlienRGB-SDK`, `alien-LFX`, `alien-mon`, `Common`, `LightFX`, `RegHelperLib` | Original C++ code. **Read only**: CI fails if a pull request changes it |
 
@@ -74,7 +75,8 @@ cargo run -p alien-gpui -- --data-folder "$PWD/target/app-data"
 **Agents always start the app with their own `--data-folder`, never without.** Without it the app
 uses the owner's real settings, and only one copy can run on them. The path must be absolute and
 have no `..` or link in it; the line above works in PowerShell and Git Bash from the top of your
-worktree. Each folder has its own settings and its own single running copy.
+worktree. Each folder has its own settings and its own single running copy. Run scripts with a
+debug build: a release build that refuses its options waits in a message window.
 
 Component gallery: `cargo run -p alien-gpui --example gallery`.
 

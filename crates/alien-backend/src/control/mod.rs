@@ -1,9 +1,10 @@
-//! Thermal and power writes. Nothing here runs unless the user enables
-//! cooling control: see [`CoolingControl`].
+//! Writes. Nothing here runs unless the user enables them: thermal and power
+//! through [`CoolingControl`], lights through [`LightingControl`].
 
 mod cpu_boost;
 mod fan_loop;
 mod g_mode;
+mod lighting;
 mod permit;
 mod restore;
 mod session;
@@ -21,6 +22,11 @@ pub use cpu_boost::{PlanBoost, PlanWrite};
 pub use fan_loop::{
     FanLoop, FanPlan, LoopEvent, LoopExit, LoopReport, LoopSettings, Restore, SensorCurve,
     StartError, StopRequest,
+};
+pub(crate) use lighting::Steps;
+pub use lighting::{
+    LightCommand, LightWriteError, LightingControl, LightingDisabled, LightingPermit,
+    LightingState, LightingWriter, LightsSent, power_button_warning,
 };
 pub use permit::{CoolingPermit, OverclockingConfirmer, TccConfirmation, XmpConfirmation};
 pub use restore::{DisableError, DisableReport, ModeSource};

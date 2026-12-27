@@ -1,6 +1,7 @@
 //! Access through `alienfan-cli` and `alienrgb-cli`.
 
 mod fan_output;
+mod lighting_write;
 mod registry;
 mod rgb_output;
 #[cfg(test)]
@@ -34,6 +35,9 @@ const SNAPSHOT_ARGS: [&str; 6] = [
     "getpower",
 ];
 const LIGHTING_ARGS: [&str; 2] = ["lowlevel", "status"];
+/// The least time a run of the lighting tool gets. A power-button write can
+/// block for over 10 s, and killing it interrupts a write to device storage.
+const LIGHTING_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub(crate) type Run = dyn Fn(&Path, &[&str]) -> Result<ProcessOutput, ProcessError> + Send + Sync;
 
@@ -56,11 +60,15 @@ pub struct CliBackend {
 
 impl CliBackend {
     pub fn new(fan_cli: PathBuf, rgb_cli: PathBuf, limits: ProcessLimits) -> Self {
+        let lighting_limits = ProcessLimits {
+            timeout: limits.timeout.max(LIGHTING_TIMEOUT),
+            ..limits
+        };
         let mut backend = Self::with_runners(
             fan_cli,
             rgb_cli,
             runner(limits),
-            runner(limits),
+            runner(lighting_limits),
             registry_lists_light_device,
             PowerCfg::system(),
         );

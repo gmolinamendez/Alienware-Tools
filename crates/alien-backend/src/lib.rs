@@ -2,7 +2,7 @@
 //!
 //! [`MockBackend`] is the default. [`CliBackend`] has to be chosen explicitly.
 //! Reading goes through [`ReadBackend`]. Writing is possible only through
-//! [`CoolingControl`], which nothing enables by itself.
+//! [`CoolingControl`] and [`LightingControl`], which nothing enables by itself.
 
 mod backend;
 mod cli;
@@ -15,9 +15,10 @@ pub use backend::{BackendError, ReadBackend};
 pub use cli::CliBackend;
 pub use control::{
     Command, CoolingControl, CoolingPermit, DisableError, DisableReport, EnableError, FanLoop,
-    FanPlan, LoopEvent, LoopExit, LoopReport, LoopSettings, ModeSource, OverclockingConfirmer,
-    PlanBoost, PlanWrite, Restore, SensorCurve, StartError, StopRequest, TccConfirmation,
-    ThermalWriter, Written, XmpConfirmation,
+    FanPlan, LightCommand, LightWriteError, LightingControl, LightingDisabled, LightingPermit,
+    LightingState, LightingWriter, LightsSent, LoopEvent, LoopExit, LoopReport, LoopSettings,
+    ModeSource, OverclockingConfirmer, PlanBoost, PlanWrite, Restore, SensorCurve, StartError,
+    StopRequest, TccConfirmation, ThermalWriter, Written, XmpConfirmation, power_button_warning,
 };
 pub use mock::{MockBackend, MockScenario};
 pub use process::{OutputStream, ProcessError, ProcessLimits};

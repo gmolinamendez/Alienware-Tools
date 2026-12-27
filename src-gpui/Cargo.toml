@@ -14,6 +14,8 @@ gpui-kit = "=1.0.0"
 
 [target.'cfg(windows)'.dependencies]
 gpui_platform_windows = { version = "=0.3.0", default-features = false, features = ["d3d11"] }
+# Reads the Windows animation setting. Same version as GPUI's platform crate.
+windows = { version = "=0.62.2", features = ["UI_ViewManagement"] }
 
 [dev-dependencies]
 gpui-kit = { version = "=1.0.0", features = ["test-support"] }

@@ -42,6 +42,7 @@ pub fn run(open: impl FnOnce(&mut App) + 'static) -> ExitCode {
         .run(move |cx| {
             gpui_kit::init(cx);
             theme::init(cx);
+            follow_motion_setting(cx);
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();
@@ -51,6 +52,24 @@ pub fn run(open: impl FnOnce(&mut App) + 'static) -> ExitCode {
             open(cx);
         });
     ExitCode::SUCCESS
+}
+
+/// Turns animations off when Windows says so. Read once, at startup.
+#[cfg(windows)]
+fn follow_motion_setting(cx: &mut App) {
+    use windows::UI::ViewManagement::UISettings;
+
+    let animations = UISettings::new().and_then(|settings| settings.AnimationsEnabled());
+    apply_motion_setting(animations, cx);
+}
+
+/// If the setting cannot be read, animations stay on and the app starts.
+#[cfg(windows)]
+fn apply_motion_setting(animations: windows::core::Result<bool>, cx: &mut App) {
+    match animations {
+        Ok(enabled) => cx.set_reduce_motion(!enabled),
+        Err(error) => eprintln!("Could not read the Windows animation setting: {error}"),
+    }
 }
 
 #[cfg(not(windows))]
@@ -83,6 +102,20 @@ mod tests {
     use gpui_kit::assets::IconName;
 
     use super::*;
+
+    #[cfg(windows)]
+    #[gpui_kit::test]
+    fn motion_follows_the_setting_and_survives_a_failed_read(cx: &mut gpui_kit::TestAppContext) {
+        cx.update(|cx| {
+            let failed = windows::core::Error::from_hresult(windows::core::HRESULT(-1));
+            apply_motion_setting(Err(failed), cx);
+            assert!(!cx.reduce_motion());
+            apply_motion_setting(Ok(false), cx);
+            assert!(cx.reduce_motion());
+            apply_motion_setting(Ok(true), cx);
+            assert!(!cx.reduce_motion());
+        });
+    }
 
     #[test]
     fn icons_used_by_the_shell_are_embedded() {

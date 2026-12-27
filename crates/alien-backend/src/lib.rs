@@ -7,6 +7,7 @@
 mod backend;
 mod cli;
 mod control;
+mod known_models;
 mod mock;
 mod power_cfg;
 mod process;

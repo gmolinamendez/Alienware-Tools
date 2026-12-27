@@ -259,6 +259,7 @@ mod tests {
         let inventory = |api_version| LightingInventory {
             devices: vec![device(api_version)],
             zones: Vec::new(),
+            keyboard_not_found: false,
         };
 
         let offered = power_buttons(&inventory(Some(4)));

@@ -4,7 +4,7 @@ use std::sync::{MutexGuard, PoisonError};
 
 use alien_core::{Effect, EffectAction, Rgb};
 
-use super::{CliBackend, LIGHTING_ARGS, read, rgb_output};
+use super::{CliBackend, LIGHTING_ARGS, read};
 use crate::BackendError;
 use crate::control::{LightCommand, LightingState, LightingWriter, Steps};
 
@@ -13,7 +13,7 @@ impl LightingWriter for CliBackend {
         let _running = self.wait_for_lighting()?;
         let text = read(&*self.run_rgb, &self.rgb_cli, &LIGHTING_ARGS)?;
         Ok(LightingState {
-            inventory: rgb_output::parse_status(&text)?,
+            inventory: self.inventory(&text)?,
             dell_software_loaded: text.lines().any(|line| line.starts_with("Dell API ready")),
         })
     }

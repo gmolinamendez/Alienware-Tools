@@ -1,6 +1,6 @@
 //! The zone rail and the lights of every device.
 
-use alien_core::{DetectedDevice, DetectedLight};
+use alien_core::{DetectedDevice, DetectedLight, DetectedZone};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::skeleton::Skeleton;
@@ -107,6 +107,15 @@ impl Page {
     pub(super) fn light_grid(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let devices = self.lights.inventory.iter().flat_map(|i| &i.devices);
         let devices: Vec<_> = devices.map(|device| device_lights(device, cx)).collect();
+        let inventory = self.lights.inventory.as_ref();
+        let keyboard_not_found = inventory.is_some_and(|i| i.keyboard_not_found);
+        let own_group =
+            inventory.is_some_and(|i| i.zones.iter().any(|z| z.id == DetectedZone::ALL_LIGHTS));
+        let about_zones = if own_group {
+            "All lights means every light here but the power button. Colours are not reported."
+        } else {
+            "The device does not report which lights a zone holds, or their colours."
+        };
         panel(cx)
             .id("light-grid")
             .flex_1()
@@ -116,11 +125,21 @@ impl Page {
             .flex_col()
             .gap(SPACE_3)
             .children(devices)
-            .child(note(
-                "The device does not report which lights a zone holds, or their colours.",
-                cx,
-            ))
+            .when(keyboard_not_found, |grid| grid.child(missing_keyboard(cx)))
+            .child(note(about_zones, cx))
     }
+}
+
+/// One item with no number: a guess could write to some other light.
+fn missing_keyboard(cx: &App) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .child(div().child("Keyboard: not found yet"))
+        .child(note(
+            "Its light number is not known on this model, so the app does not guess one.",
+            cx,
+        ))
 }
 
 fn device_lights(device: &DetectedDevice, cx: &App) -> impl IntoElement {
@@ -159,14 +178,15 @@ fn cell(light: &DetectedLight, cx: &App) -> impl IntoElement {
         .border_color(theme.input)
         .text_size(TYPE_LABEL)
         .when(light.power_button, |cell| {
+            // The word is left out where the name already says it.
             cell.child(Icon::new(IconName::Lock).size(SPACE_3))
-                .child("Power")
+                .when(!light.name.starts_with("Power"), |cell| cell.child("Power"))
         })
         .child(
             div()
                 .w_full()
                 .text_center()
-                .truncate()
+                .line_clamp(2)
                 .child(light.name.clone()),
         )
 }

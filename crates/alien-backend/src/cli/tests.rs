@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use alien_core::{Capabilities, FanRole, Rpm};
 
 use super::*;
-use crate::control::ThermalWriter;
+use crate::control::{LightingWriter, ThermalWriter};
 use crate::power_cfg::PowerCfg;
 
 const PROBE: &str = "AlienFan-CLI v10.2.0
@@ -223,6 +223,27 @@ fn reads_the_lighting_inventory_through_the_low_level_path() -> Result<(), Backe
         inventory.zones.first().map(|zone| zone.light_count),
         Some(2)
     );
+    Ok(())
+}
+
+#[test]
+fn a_known_model_is_completed_for_the_page_and_before_a_write() -> Result<(), BackendError> {
+    const STATUS: &str = "USB Device selected\n\
+        Device #0 - Alienware AW-ELC, VID#6268, PID#1361, APIv4, 1 lights\n  \
+        Light ID#0 - \n\
+        Done.\n";
+    let (run_fan, _) = scripted(0, "", "");
+    let (run_rgb, _) = scripted(0, "", STATUS);
+    let mut backend = backend(run_fan, run_rgb, || true);
+    backend.system_model = || Some("Alienware m16 R1".to_owned());
+
+    let shown = backend.lighting_inventory()?;
+
+    assert_eq!(
+        shown.devices.first().map(|device| device.lights.len()),
+        Some(4)
+    );
+    assert_eq!(backend.state_for_write()?.inventory, shown);
     Ok(())
 }
 

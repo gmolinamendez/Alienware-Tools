@@ -37,7 +37,7 @@ pub fn start() -> ExitCode {
     let store = match Options::read(std::env::args_os().skip(1)) {
         Ok(options) => options.store(),
         Err(error) => {
-            eprintln!("Not started: {error}");
+            refuse(&error.to_string());
             return ExitCode::FAILURE;
         }
     };
@@ -59,6 +59,17 @@ pub fn start() -> ExitCode {
         }
         open(store, cx);
     })
+}
+
+/// Says why the app will not start. A release build has no console, so it
+/// also opens a window and waits for it to be closed. A debug build ends at
+/// once, so scripted runs use that.
+fn refuse(reason: &str) {
+    let message = format!("Not started: {reason}");
+    eprintln!("{message}");
+    if !cfg!(debug_assertions) {
+        crate::window::show_message(APP_NAME, message);
+    }
 }
 
 fn open(store: Option<Store>, cx: &mut App) {

@@ -14,8 +14,10 @@ use super::*;
 const MODE_PREFIX: &str = "mode=";
 const HELPER_ARGS: [&str; 3] = ["process::tests::helper", "--exact", "--nocapture"];
 const HELPER_SLEEP: Duration = Duration::from_secs(10);
-const ORPHAN_NAP: Duration = Duration::from_secs(3);
-const SHORT_TIMEOUT: Duration = Duration::from_millis(500);
+/// How long the grandchild lives if the test never lets it go.
+const ORPHAN_LIFE: Duration = Duration::from_secs(60);
+/// Time for the helper to start its grandchild, also on a busy machine.
+const ORPHAN_TIMEOUT: Duration = Duration::from_secs(5);
 /// Far above the timeout but below the sleep, so a slow machine does not fail.
 const RETURNED_EARLY: Duration = Duration::from_secs(8);
 const LARGE: usize = 1 << 20;
@@ -44,7 +46,13 @@ fn helper() -> TestResult {
             std::process::exit(3);
         }
         "sleep" => thread::sleep(HELPER_SLEEP),
-        "nap" => thread::sleep(ORPHAN_NAP),
+        "wait" => {
+            let address = args.last().ok_or("missing address")?;
+            let mut until_closed = TcpStream::connect(address)?;
+            until_closed.set_read_timeout(Some(ORPHAN_LIFE))?;
+            // Ends when the test closes its end, or has not for too long.
+            let _ = until_closed.read(&mut [0]);
+        }
         "flood" => {
             let block = vec![b'x'; LARGE];
             io::stdout().write_all(&block)?;
@@ -59,7 +67,8 @@ fn helper() -> TestResult {
             // The child inherits the output pipes and outlives this process.
             Command::new(std::env::current_exe()?)
                 .args(HELPER_ARGS)
-                .args(["--", "mode=nap"])
+                .args(["--", "mode=wait"])
+                .args(args.last())
                 .spawn()?;
         }
         other => return Err(format!("unknown helper mode {other}").into()),
@@ -133,11 +142,6 @@ fn rejects_output_over_the_limit() -> TestResult {
     Ok(())
 }
 
-const SHORT: ProcessLimits = ProcessLimits {
-    timeout: SHORT_TIMEOUT,
-    ..GENEROUS
-};
-
 #[test]
 fn kills_a_program_that_runs_too_long() -> TestResult {
     let listener = TcpListener::bind("127.0.0.1:0")?;
@@ -164,22 +168,49 @@ fn kills_a_program_that_runs_too_long() -> TestResult {
     Ok(())
 }
 
+/// Fails, rather than waits for ever, if nobody connects.
+fn connection_within(listener: &TcpListener, limit: Duration) -> io::Result<TcpStream> {
+    listener.set_nonblocking(true)?;
+    let asked = Instant::now();
+    loop {
+        match listener.accept() {
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock && asked.elapsed() < limit => {
+                thread::sleep(Duration::from_millis(20));
+            }
+            accepted => return accepted.map(|(connection, _)| connection),
+        }
+    }
+}
+
 #[test]
 fn starts_nothing_new_while_a_grandchild_keeps_the_pipes_open() -> TestResult {
-    let runner = ProcessRunner::new(SHORT);
-    let mode = format!("{MODE_PREFIX}orphan");
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = listener.local_addr()?.to_string();
+    let runner = ProcessRunner::new(ProcessLimits {
+        timeout: ORPHAN_TIMEOUT,
+        ..GENEROUS
+    });
+    let orphan = format!("{MODE_PREFIX}orphan");
+    let echo = format!("{MODE_PREFIX}echo");
     let started = Instant::now();
 
-    let first = run_with(&runner, &mode, &[])?;
-    let second = run_with(&runner, &mode, &[])?;
-
+    let first = run_with(&runner, &orphan, &[&address])?;
     assert!(matches!(first, Err(ProcessError::Timeout(_))));
+    // The grandchild is running, and stays until this connection is closed.
+    let connection = connection_within(&listener, ORPHAN_TIMEOUT)?;
+    let second = run_with(&runner, &echo, &[])?;
+
     assert!(matches!(second, Err(ProcessError::StillRunning)));
-    assert!(started.elapsed() < ORPHAN_NAP);
+    // Neither call waited for the grandchild.
+    assert!(started.elapsed() < ORPHAN_LIFE);
     // Once the grandchild exits, the runner works again.
-    thread::sleep(ORPHAN_NAP);
-    let echo = format!("{MODE_PREFIX}echo");
-    let third = run_with(&runner, &echo, &[])?;
+    drop(connection);
+    let released = Instant::now();
+    let mut third = run_with(&runner, &echo, &[])?;
+    while matches!(third, Err(ProcessError::StillRunning)) && released.elapsed() < ORPHAN_LIFE / 2 {
+        thread::sleep(Duration::from_millis(20));
+        third = run_with(&runner, &echo, &[])?;
+    }
     assert!(!matches!(third, Err(ProcessError::StillRunning)));
     Ok(())
 }

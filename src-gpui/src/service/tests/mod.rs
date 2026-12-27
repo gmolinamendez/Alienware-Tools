@@ -1,6 +1,7 @@
 //! The service against a counting backend and a store in a temporary folder.
 
 mod config;
+mod problems;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -89,6 +90,22 @@ impl Drop for Folder {
 
 type BoxError = Box<dyn std::error::Error>;
 
+/// Sends a change of the settings, as the Settings page would.
+fn change_settings(config: &AppConfig, cx: &mut gpui_kit::App) {
+    send(
+        Request::ChangeSettings(Box::new(config.settings.clone())),
+        cx,
+    );
+}
+
+fn change_profiles(config: &AppConfig, cx: &mut gpui_kit::App) {
+    let request = Request::ChangeProfiles {
+        profiles: Box::new(config.profiles.clone()),
+        shared_fans: Box::new(config.shared_fans.clone()),
+    };
+    send(request, cx);
+}
+
 const INTERVAL: Duration = Duration::from_secs(5);
 
 #[gpui_kit::test]
@@ -98,7 +115,7 @@ fn the_interval_from_the_file_is_held_within_limits(cx: &mut TestAppContext) {
         let mut config = AppConfig::default();
         let interval = milliseconds.try_into().unwrap_or_default();
         config.settings.monitoring.polling_interval = interval;
-        cx.update(|cx| send(Request::ChangeConfig(Box::new(config)), cx));
+        cx.update(|cx| change_settings(&config, cx));
         cx.run_until_parked();
         reads(&backend)
     };
@@ -157,7 +174,7 @@ fn nothing_is_read_while_monitoring_is_off(cx: &mut TestAppContext) {
     let backend = start(None, cx);
     let mut off = AppConfig::default();
     off.settings.monitoring.enabled = false;
-    cx.update(|cx| send(Request::ChangeConfig(Box::new(off)), cx));
+    cx.update(|cx| change_settings(&off, cx));
     cx.run_until_parked();
 
     pass(INTERVAL * 3, cx);

@@ -9,7 +9,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use alien_core::AppConfig;
+use alien_core::{AppConfig, AppSettings, FanSettings, Profiles};
 use alien_store::{LoadError, SaveError, Store};
 use gpui_kit::{AppContext as _, Context, Task};
 
@@ -33,6 +33,7 @@ pub struct ConfigState {
     /// What the file holds, as far as is known.
     saved: AppConfig,
     loading: bool,
+    has_store: bool,
     load_problem: Option<Arc<LoadError>>,
     save_problem: Option<String>,
     saving: Option<Scope>,
@@ -46,6 +47,7 @@ impl ConfigState {
             config: AppConfig::default(),
             saved: AppConfig::default(),
             loading: has_store,
+            has_store,
             load_problem: None,
             save_problem: (!has_store).then(|| NO_FOLDER.to_owned()),
             saving: None,
@@ -73,6 +75,11 @@ impl ConfigState {
     /// refused until [`KeepOldAndStartNew`](super::Request).
     pub fn load_problem(&self) -> Option<&Arc<LoadError>> {
         self.load_problem.as_ref()
+    }
+
+    /// Whether there is anywhere to save to.
+    pub fn has_store(&self) -> bool {
+        self.has_store
     }
 
     /// Whether [`KeepOldAndStartNew`](super::Request) applies: the file is at
@@ -143,7 +150,29 @@ impl Service {
         }
     }
 
-    pub(super) fn change_config(&mut self, config: AppConfig, cx: &mut Context<Self>) {
+    pub(super) fn change_settings(&mut self, settings: AppSettings, cx: &mut Context<Self>) {
+        let config = AppConfig {
+            settings,
+            ..self.config.config.clone()
+        };
+        self.change_config(config, cx);
+    }
+
+    pub(super) fn change_profiles(
+        &mut self,
+        profiles: Profiles,
+        shared_fans: FanSettings,
+        cx: &mut Context<Self>,
+    ) {
+        let config = AppConfig {
+            profiles,
+            shared_fans,
+            ..self.config.config.clone()
+        };
+        self.change_config(config, cx);
+    }
+
+    fn change_config(&mut self, config: AppConfig, cx: &mut Context<Self>) {
         // What is loading would replace the change.
         if self.config.loading || self.config.config == config {
             return;
@@ -258,6 +287,7 @@ impl Service {
         match moved {
             Ok(_) => {
                 self.config.load_problem = None;
+                self.config.save_problem = None;
                 self.save(Scope::All, cx);
             }
             Err(error) => {

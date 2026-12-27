@@ -19,7 +19,7 @@ mod tests;
 use std::sync::Arc;
 
 use alien_backend::ReadBackend;
-use alien_core::AppConfig;
+use alien_core::{AppSettings, FanSettings, Profiles};
 use alien_store::Store;
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task, Window};
 
@@ -33,9 +33,16 @@ pub use telemetry::Telemetry;
 pub enum Request {
     /// Read now, whether or not a read is due.
     Refresh,
-    /// Replace the configuration in memory. Changed settings are saved by
-    /// themselves. Ignored while it is loading.
-    ChangeConfig(Box<AppConfig>),
+    /// Replace the settings in memory. They are saved by themselves. Ignored
+    /// while loading, as is the next request.
+    ChangeSettings(Box<AppSettings>),
+    /// Replace the profiles and shared fan settings in memory, which wait for
+    /// [`SaveConfig`](Self::SaveConfig). Apart from the settings, so that a
+    /// page with an old copy of one cannot undo a change to the other.
+    ChangeProfiles {
+        profiles: Box<Profiles>,
+        shared_fans: Box<FanSettings>,
+    },
     SaveConfig,
     /// For a file that cannot be used: keep it under another name and save
     /// the configuration in memory in its place.
@@ -115,7 +122,11 @@ impl Service {
     fn handle(&mut self, request: Request, cx: &mut Context<Self>) {
         match request {
             Request::Refresh => self.read(cx),
-            Request::ChangeConfig(config) => self.change_config(*config, cx),
+            Request::ChangeSettings(settings) => self.change_settings(*settings, cx),
+            Request::ChangeProfiles {
+                profiles,
+                shared_fans,
+            } => self.change_profiles(*profiles, *shared_fans, cx),
             Request::SaveConfig => self.save_config(cx),
             Request::KeepOldAndStartNew => self.keep_old_and_start_new(cx),
         }

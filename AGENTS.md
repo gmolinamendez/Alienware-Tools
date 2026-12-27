@@ -33,7 +33,8 @@ settings on a real computer.
   say "unknown" when it cannot be read.
 - The owner may have other fan or light tools running. Do not stop them.
 - The settings file can be edited by a normal program while the app runs as administrator. Never
-  act on a saved value by itself; it needs a click in the app during that session.
+  change Windows or the hardware because of a saved value alone; it needs a click in the app
+  during that session.
 
 ## Layout
 

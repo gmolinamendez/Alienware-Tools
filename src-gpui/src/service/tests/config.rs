@@ -4,7 +4,7 @@ use super::*;
 use crate::service::config::AUTOSAVE_DELAY;
 
 /// GPUI tests return nothing, so the `?` of a case ends up here.
-fn passes(result: Result<(), BoxError>) {
+pub(super) fn passes(result: Result<(), BoxError>) {
     assert_eq!(result.map_err(|error| error.to_string()), Ok(()));
 }
 
@@ -13,20 +13,22 @@ fn changed_both(cx: &mut TestAppContext) -> Result<AppConfig, BoxError> {
     let mut config = changed(5);
     let renamed = vec![alien_core::Profile::new("Loud")];
     config.profiles = alien_core::Profiles::new(renamed, "Loud".to_owned())?;
-    let sent = Box::new(config.clone());
-    cx.update(|cx| send(Request::ChangeConfig(sent), cx));
+    cx.update(|cx| {
+        change_settings(&config, cx);
+        change_profiles(&config, cx);
+    });
     Ok(config)
 }
 
-fn changed(dim_level: u8) -> AppConfig {
+pub(super) fn changed(dim_level: u8) -> AppConfig {
     let mut config = AppConfig::default();
     config.settings.lighting.dim_level = dim_level;
     config
 }
 
-fn change_and_save(dim_level: u8, cx: &mut TestAppContext) {
+pub(super) fn change_and_save(dim_level: u8, cx: &mut TestAppContext) {
     cx.update(|cx| {
-        send(Request::ChangeConfig(Box::new(changed(dim_level))), cx);
+        change_settings(&changed(dim_level), cx);
         send(Request::SaveConfig, cx);
     });
 }
@@ -61,7 +63,7 @@ fn nothing_is_saved_until_asked_and_the_newest_wins_case(
 ) -> Result<(), BoxError> {
     let folder = Folder::new()?;
     start(Some(folder.store()), cx);
-    cx.update(|cx| send(Request::ChangeConfig(Box::new(changed(1))), cx));
+    cx.update(|cx| change_settings(&changed(1), cx));
     cx.run_until_parked();
     assert_eq!(folder.store().load()?, None);
 
@@ -116,7 +118,7 @@ fn a_change_made_while_loading_is_ignored_case(cx: &mut TestAppContext) -> Resul
         crate::backend::init(cx);
         super::super::init(Some(folder.store()), cx);
         assert!(state(cx).read(cx).config().loading());
-        send(Request::ChangeConfig(Box::new(changed(9))), cx);
+        change_settings(&changed(9), cx);
     });
     cx.run_until_parked();
 
@@ -163,5 +165,26 @@ fn quitting_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     cx.update(|cx| state(cx).update(cx, |service, _| service.flush()));
 
     assert_eq!(folder.store().load()?, Some(changed(5)));
+    Ok(())
+}
+
+/// Each request carries only its own part, so an old copy of the rest cannot
+/// come along.
+#[gpui_kit::test]
+fn a_change_of_one_part_keeps_the_other(cx: &mut TestAppContext) {
+    passes(one_part_case(cx));
+}
+
+fn one_part_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    start(None, cx);
+    let both = changed_both(cx)?;
+    let now =
+        |cx: &mut TestAppContext| cx.update(|cx| state(cx).read(cx).config().config().clone());
+
+    cx.update(|cx| change_settings(&changed(8), cx));
+    assert_eq!(now(cx).profiles, both.profiles);
+
+    cx.update(|cx| change_profiles(&AppConfig::default(), cx));
+    assert_eq!(now(cx).settings, changed(8).settings);
     Ok(())
 }

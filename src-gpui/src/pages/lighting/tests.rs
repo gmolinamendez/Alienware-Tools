@@ -1,4 +1,7 @@
-use gpui_kit::{Entity, TestAppContext, VisualTestContext};
+use alien_core::{DetectedZone, Effect, EffectSpeed};
+use gpui_kit::component::IndexPath;
+use gpui_kit::component::select::{SelectEvent, SelectState};
+use gpui_kit::{App, Entity, SharedString, TestAppContext, VisualTestContext};
 
 use super::*;
 
@@ -7,6 +10,7 @@ fn page(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
         gpui_kit::init(cx);
         crate::theme::init(cx);
         crate::backend::init(cx);
+        crate::service::init(None, cx);
     });
     let (page, cx) = cx.add_window_view(Page::new);
     cx.run_until_parked();
@@ -51,22 +55,100 @@ fn a_translucent_pick_is_made_opaque_in_the_picker(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn edits_stay_with_their_action(cx: &mut TestAppContext) {
+fn each_step_keeps_its_effect_and_the_menu_follows(cx: &mut TestAppContext) {
     let (page, cx) = page(cx);
 
     page.update_in(cx, |page, window, cx| {
-        page.edit_zone(cx, |draft| draft.chain.edit(|action| action.speed.0 = 7));
-        page.edit_zone(cx, |draft| {
-            draft.chain.add();
-            draft.chain.edit(|action| action.speed.0 = 9);
+        page.edit_zone(cx, |chain| {
+            chain.add();
+            chain.edit(|action| action.effect = Effect::Pulse);
+            chain.set_speed(EffectSpeed(9));
+            chain.select(0);
         });
-        page.edit_zone(cx, |draft| draft.chain.select(0));
         page.sync_controls(window, cx);
     });
     cx.run_until_parked();
 
     page.update(cx, |page, cx| {
-        assert_eq!(page.controls.speed.read(cx).value(), 7);
-        assert_eq!(page.zone_draft().map(|draft| draft.chain.len()), Some(2));
+        assert_eq!(selected_row(&page.controls.action, cx), Some(0));
+        assert_eq!(selected_row(&page.controls.effect, cx), Some(0));
+        assert_eq!(page.controls.speed.read(cx).value(), 9);
     });
+}
+
+#[gpui_kit::test]
+fn choosing_in_the_step_menu_edits_that_step(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    let menu = page.update_in(cx, |page, window, cx| {
+        page.edit_zone(cx, |chain| {
+            chain.add();
+            chain.edit(|action| action.effect = Effect::Pulse);
+            chain.select(0);
+        });
+        page.sync_controls(window, cx);
+        page.controls.action.clone()
+    });
+
+    menu.update_in(cx, |state, window, cx| {
+        state.set_selected_index(Some(IndexPath::new(1)), window, cx);
+        cx.emit(SelectEvent::<Vec<SharedString>>::Confirm(None));
+    });
+    cx.run_until_parked();
+
+    page.update(cx, |page, cx| {
+        let draft = page.zone_draft();
+        assert_eq!(draft.map(|chain| chain.selected_index()), Some(1));
+        assert_eq!(selected_row(&page.controls.effect, cx), Some(1));
+    });
+}
+
+fn selected_row(state: &Entity<SelectState<Vec<SharedString>>>, cx: &App) -> Option<usize> {
+    state.read(cx).selected_index(cx).map(|index| index.row)
+}
+
+#[gpui_kit::test]
+fn tab_keeps_each_zone_row_in_view_when_the_page_is_stacked(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    cx.simulate_resize(gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(480.)));
+    page.update_in(cx, |page, window, cx| {
+        window.activate_window();
+        let zone = |id| DetectedZone {
+            id,
+            name: format!("Zone {id}"),
+            light_count: 1,
+        };
+        if let Some(inventory) = page.lights.inventory.as_mut() {
+            inventory.zones = (1..=30).map(zone).collect();
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // A key press makes the focus changes keyboard ones.
+    cx.simulate_keystrokes("a");
+
+    let mut seen = 0;
+    for step in 0..40 {
+        page.update(cx, |page, _| page.reveals.stack.focused_block.set(None));
+        cx.update(|window, cx| window.focus_next(cx));
+        cx.run_until_parked();
+        // Draw again, at the position the page scrolled to.
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+
+        let (block, view) = page.update(cx, |page, _| {
+            let reveal = &page.reveals.stack;
+            (reveal.focused_block.get(), reveal.scroll.bounds())
+        });
+        // Not every stop on this page sits in a block that scrolls it.
+        let Some(block) = block else {
+            continue;
+        };
+        seen += 1;
+        assert!(
+            block.top() >= view.top() - gpui_kit::px(1.)
+                && block.bottom() <= view.bottom() + gpui_kit::px(1.),
+            "step {step}: {block:?} is outside {view:?}"
+        );
+    }
+    assert!(seen >= 30, "only {seen} stops were in a block");
 }

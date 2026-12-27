@@ -1,6 +1,7 @@
-//! Lighting page, Colour mode. It reads the lights and edits drafts; it has no
+//! Lighting page: colours and effects. It reads the lights and edits drafts; it has no
 //! way to write them.
 
+mod advice;
 mod canvas;
 mod controls;
 mod data;
@@ -11,20 +12,18 @@ mod sizes;
 
 use std::collections::HashMap;
 
-use gpui_kit::component::button::Button;
-use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Context, Pixels, Task, Window, div};
+use gpui_kit::{AnyElement, Context, Pixels, Subscription, Window, div};
 
 use crate::components::banner::{BannerKind, banner};
 use crate::components::button::secondary_button;
 use crate::components::empty::empty_state;
 use crate::components::reveal::Reveal;
+use crate::service::Request;
 use crate::theme::size::*;
 use controls::Controls;
 use data::{Lights, Status};
-use draft::{PowerDraft, ZoneDraft};
+use draft::{ChainDraft, PowerDraft};
 
 /// One per part of the page that scrolls.
 #[derive(Default)]
@@ -39,12 +38,12 @@ struct Reveals {
 pub struct Page {
     lights: Lights,
     /// Drafts by zone id. A zone gets one when it is first edited.
-    drafts: HashMap<u32, ZoneDraft>,
+    drafts: HashMap<u32, ChainDraft>,
     zone: Option<u32>,
     power: PowerDraft,
     controls: Controls,
     reveals: Reveals,
-    read: Task<()>,
+    _service: Subscription,
 }
 
 /// The widths and spacing for the current window.
@@ -78,6 +77,10 @@ impl Layout {
 
 impl Page {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let service = crate::service::state(cx);
+        let watch = cx.observe_in(&service, window, |page, _, window, cx| {
+            page.follow(window, cx);
+        });
         let mut page = Self {
             lights: Lights::default(),
             drafts: HashMap::new(),
@@ -85,27 +88,33 @@ impl Page {
             power: PowerDraft::default(),
             controls: Controls::new(window, cx),
             reveals: Reveals::default(),
-            read: Task::ready(()),
+            _service: watch,
         };
-        page.refresh(window, cx);
+        page.refresh(cx);
+        page.follow(window, cx);
         page
     }
 
-    /// Reads the lights off the UI thread. A newer read replaces an older one.
-    fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let backend = crate::backend::backend(cx);
-        self.lights.status = Status::Loading;
-        let read = cx.background_spawn(async move { backend.lighting_inventory() });
-        self.read = cx.spawn_in(window, async move |page, cx| {
-            let result = read.await;
-            // Fails only if the page is gone.
-            let _ = page.update_in(cx, |page, window, cx| {
-                page.lights.accept(result);
-                page.keep_zone_valid();
-                page.sync_controls(window, cx);
-                cx.notify();
-            });
-        });
+    /// Asks the service to read the lights again.
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        crate::service::send(Request::ReadLighting, cx);
+    }
+
+    /// Takes over what the service last read. The service also reports fan and
+    /// sensor readings, which must not reset the controls here.
+    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let lighting = crate::service::state(cx).read(cx).lighting();
+        let lights = Lights::new(
+            lighting.loading(),
+            lighting.inventory(),
+            lighting.error().map(|error| error.as_ref()),
+        );
+        if lights == self.lights {
+            return;
+        }
+        self.lights = lights;
+        self.keep_zone_valid();
+        self.sync_controls(window, cx);
         cx.notify();
     }
 
@@ -117,46 +126,23 @@ impl Page {
         }
     }
 
-    fn zone_draft(&self) -> Option<ZoneDraft> {
+    fn zone_draft(&self) -> Option<ChainDraft> {
         let zone = self.zone?;
         Some(self.drafts.get(&zone).cloned().unwrap_or_default())
     }
 
     fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let modes = TabBar::new("lighting-modes")
-            .segmented()
-            .selected_index(0)
-            .child(Tab::new().label("Colour"))
-            .children(
-                ["Events", "Ambient", "Haptics", "Grid"]
-                    .map(|mode| Tab::new().label(mode).disabled(true)),
-            );
         let loading = self.lights.status == Status::Loading;
         div()
             .h(sizes::HEADER_HEIGHT)
             .flex_none()
             .flex()
             .items_center()
-            .gap(SPACE_2)
-            .child(modes)
-            .child(
-                div()
-                    .flex_1()
-                    .text_size(TYPE_LABEL)
-                    .text_color(cx.theme().muted_foreground)
-                    .child("Only Colour mode is available for now."),
-            )
-            .child(
-                Button::new("lighting-devices")
-                    .label("Devices")
-                    .large()
-                    .h(CONTROL_HEIGHT)
-                    .disabled(true),
-            )
+            .justify_end()
             .child(
                 secondary_button("lighting-refresh", "Refresh", cx)
                     .loading(loading)
-                    .on_click(cx.listener(|page, _, window, cx| page.refresh(window, cx))),
+                    .on_click(cx.listener(|page, _, _, cx| page.refresh(cx))),
             )
     }
 
@@ -167,7 +153,7 @@ impl Page {
             _ => return None,
         };
         let retry = secondary_button("lighting-retry", "Retry", cx)
-            .on_click(cx.listener(|page, _, window, cx| page.refresh(window, cx)))
+            .on_click(cx.listener(|page, _, _, cx| page.refresh(cx)))
             .into_any_element();
         Some(banner(BannerKind::Error, message, Some(retry), cx).into_any_element())
     }
@@ -191,7 +177,7 @@ impl Page {
                     )))
                     .child(
                         secondary_button("lighting-detect", "Detect", cx)
-                            .on_click(cx.listener(|page, _, window, cx| page.refresh(window, cx))),
+                            .on_click(cx.listener(|page, _, _, cx| page.refresh(cx))),
                     )
                     .into_any_element(),
             ),
@@ -226,12 +212,6 @@ impl Page {
             };
         }
         let rail = self.zone_rail(layout, window, cx).into_any_element();
-        let rail = if layout.stacked {
-            let block = self.reveals.stack.block("reveal-rail", window, cx);
-            block.flex().flex_none().child(rail).into_any_element()
-        } else {
-            rail
-        };
         let grid = self.light_grid(cx).into_any_element();
         let strip = self.strip(layout, window, cx).into_any_element();
         let strip = if layout.stacked {
@@ -240,7 +220,7 @@ impl Page {
         } else {
             strip
         };
-        let inspector = self.inspector(layout, window, cx).into_any_element();
+        let inspector = self.inspector(layout, window, cx);
         let main = div()
             .flex_1()
             .min_w_0()
@@ -260,10 +240,10 @@ impl Page {
                 .flex_col()
                 .gap(layout.gap)
                 .child(columns.flex_none())
-                .child(div().flex_none().child(inspector))
+                .children(inspector.map(|panel| div().flex_none().child(panel)))
                 .into_any_element()
         } else {
-            columns.h_full().child(inspector).into_any_element()
+            columns.h_full().children(inspector).into_any_element()
         }
     }
 }

@@ -1,5 +1,8 @@
 //! A store in its own temporary folder. Never the real app data folder.
 
+// Each test file uses its own part of this.
+#![allow(dead_code)]
+
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};

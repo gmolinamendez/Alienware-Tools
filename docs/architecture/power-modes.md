@@ -37,7 +37,7 @@ come from the kernel driver.
 
 | Raw ID | Name (Kernel) | Notes |
 |---|---|---|
-| `0x00` | Manual (tool) / Custom (Kernel) | The only mode where this tool controls the fans. Fixed first entry (`alienfan-SDK_v2/alienfan-SDK.cpp:179`) |
+| `0x00` | Manual (tool) / Custom (Kernel) | The app reads "Manual"; "Custom" is the kernel's own name. The only mode where this tool controls the fans. Fixed first entry (`alienfan-SDK_v2/alienfan-SDK.cpp:179`) |
 | `0xA0` | Balanced | Default-style mode. The tool also uses `0xA0` as the mode it returns to when leaving G-Mode (`MonHelper.cpp:105`) |
 | `0xA1` | Balanced Performance | |
 | `0xA2` | Cool | |
@@ -159,5 +159,5 @@ logged; T4 result recorded as "obeyed", "ignored" or "unclear", never guessed.
 ## 6. Follow-ups
 
 - Run the plan, then update the ratings and tags in section 3.
-- Backend: map known raw IDs to the kernel names for display; keep `Level N (hex)` for unknown IDs.
+- Backend: map known raw IDs to the kernel names for display; keep `Level N` for unknown IDs.
 - UI: show the BIOS mode list as read, hide modes the BIOS does not list.

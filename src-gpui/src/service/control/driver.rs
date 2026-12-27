@@ -15,6 +15,7 @@ use gpui_kit::{AppContext as _, Context, Task};
 use super::session::{Disabled, Operation, Report, Session};
 use super::{LastWrite, Setting, WriteOutcome, plan};
 use crate::service::Service;
+use crate::service::processes::Processes;
 
 /// How often what a running loop reports is taken in.
 const LOOP_REPORTS_EVERY: Duration = Duration::from_millis(200);
@@ -40,10 +41,13 @@ pub(in crate::service) struct Driver {
 }
 
 impl Driver {
-    pub(in crate::service) fn new(backend: Option<Arc<dyn ThermalWriter>>) -> Self {
+    pub(in crate::service) fn new(
+        backend: Option<Arc<dyn ThermalWriter>>,
+        processes: Processes,
+    ) -> Self {
         let sleeps = Arc::<AtomicU64>::default();
         let session = backend.map(|backend| {
-            let session = Session::new(backend, sleeps.clone());
+            let session = Session::new(backend, processes, sleeps.clone());
             Arc::new(Mutex::new(session))
         });
         Self {
@@ -164,6 +168,7 @@ impl Service {
             control.return_mode = Some(mode);
             control.stuck = None;
         }
+        control.old_app_running |= report.old_app_running;
         // A new loop, or new curves for the running one.
         let pending = report.curves_running && report.write.is_none();
         self.driver.curves_pending |= pending;
@@ -249,6 +254,7 @@ impl Service {
 
     fn loop_ended(&mut self, report: LoopReport, cx: &mut Context<Self>) {
         self.control.curves_running = false;
+        self.control.old_app_running = false;
         self.driver.events = None;
         self.driver.curves_pending = false;
         if let Restore::Disabled(result) | Restore::DisabledAfterPanic(result) = report.restore {

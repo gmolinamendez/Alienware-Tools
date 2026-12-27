@@ -674,6 +674,8 @@ and writes nothing else.
 | Reason | Text |
 |---|---|
 | Control off | "Cooling control is off." |
+| Old AlienFan app running (checked when control or curves start, with real hardware) | "Close the old AlienFan app first. Two programs would fight over the fans." |
+| Running programs could not be listed | "The running programs could not be checked, so control stays off." |
 | G-Mode on | "Turn G-Mode off first." |
 | G-Mode needs the keyboard key | "Turn G-Mode off with the G-Mode key on the keyboard." |
 | No return mode | "Choose a normal power mode first." |

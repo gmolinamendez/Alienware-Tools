@@ -12,7 +12,8 @@ use alien_backend::{
 };
 use alien_core::{PowerMode, Readback};
 
-use super::{LastWrite, Setting, WriteOutcome};
+use super::{LastWrite, Setting, WriteOutcome, other_apps};
+use crate::service::processes::Processes;
 use crate::service::timing::{LOOP_INTERVAL, MAX_READING_GAP};
 
 pub(super) type Disabled = Result<DisableReport, DisableError>;
@@ -44,6 +45,8 @@ pub(super) struct Report {
     pub(super) normal_mode: Option<u8>,
     pub(super) enabled: bool,
     pub(super) curves_running: bool,
+    /// An old app was running when the ended loop was let go of.
+    pub(super) old_app_running: bool,
 }
 
 pub(super) struct Session {
@@ -51,17 +54,23 @@ pub(super) struct Session {
     backend: Arc<dyn ThermalWriter>,
     permit: Option<CoolingPermit>,
     fans: Option<FanLoop>,
+    processes: Processes,
     /// Raised each time the computer is about to sleep.
     sleeps: Arc<AtomicU64>,
 }
 
 impl Session {
-    pub(super) fn new(backend: Arc<dyn ThermalWriter>, sleeps: Arc<AtomicU64>) -> Self {
+    pub(super) fn new(
+        backend: Arc<dyn ThermalWriter>,
+        processes: Processes,
+        sleeps: Arc<AtomicU64>,
+    ) -> Self {
         Self {
             control: Arc::new(CoolingControl::new(backend.clone())),
             backend,
             permit: None,
             fans: None,
+            processes,
             sleeps,
         }
     }
@@ -97,6 +106,10 @@ impl Session {
         if self.permit.is_some() {
             return;
         }
+        if let Some(refusal) = other_apps::refusal(&(self.processes)()) {
+            report.start_problem = Some(refusal.to_owned());
+            return;
+        }
         match self.control.enable(overclocking) {
             // Nothing sends TCC or XMP yet, so the confirmer is not kept.
             Ok((permit, _)) => self.permit = Some(permit),
@@ -119,6 +132,7 @@ impl Session {
             return;
         };
         self.ended(fans.stop(StopRequest::User), report);
+        report.old_app_running = other_apps::old_fan_app_runs(&(self.processes)());
     }
 
     fn ended(&mut self, ended: LoopReport, report: &mut Report) {
@@ -187,6 +201,10 @@ impl Session {
         };
         if let Some(fans) = self.fans.as_ref().filter(|fans| fans.is_running()) {
             return fans.replace(plan).err().map(not_started);
+        }
+        // Again: an old app may have started since control was enabled.
+        if let Some(refusal) = other_apps::refusal(&(self.processes)()) {
+            return Some(WriteOutcome::NotStarted(refusal.to_owned()));
         }
         let settings = LoopSettings {
             interval: LOOP_INTERVAL,

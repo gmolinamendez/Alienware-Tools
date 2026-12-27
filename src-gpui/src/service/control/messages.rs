@@ -15,6 +15,8 @@ const NOT_OURS: &str = "Manual fan mode is on, but was not set since the app ope
 const UNREADABLE: &str = "The power mode could not be read, so the app cannot tell whether manual \
                           fan mode is on. Nothing was changed.";
 
+const OLD_APP_MAY_BE_WHY: &str = " The old AlienFan app is running and may be the reason.";
+
 /// `None` when control has nothing that outranks other messages.
 pub(in crate::service) fn contents(control: &Control) -> Option<(String, Option<Action>)> {
     if let Phase::StuckInManual { fans_at_full } = control.phase() {
@@ -31,7 +33,11 @@ pub(in crate::service) fn contents(control: &Control) -> Option<(String, Option<
     };
     problem.or_else(|| {
         let stopped = control.curves_stopped()?;
-        Some((stopped_text(stopped).to_owned(), Some(Action::Dismiss)))
+        let mut text = stopped_text(stopped).to_owned();
+        if stopped == LoopExit::ModeChanged && control.old_app_running {
+            text.push_str(OLD_APP_MAY_BE_WHY);
+        }
+        Some((text, Some(Action::Dismiss)))
     })
 }
 
@@ -106,6 +112,22 @@ mod tests {
 
         assert_eq!(readable.and_then(|shown| shown.1), Some(Action::Dismiss));
         assert_eq!(unreadable.and_then(|shown| shown.1), Some(Action::TurnOff));
+    }
+
+    #[test]
+    fn a_changed_mode_names_the_old_app_only_if_it_runs() {
+        let shown = |old_app_running| {
+            let control = Control {
+                curves_stopped: Some(LoopExit::ModeChanged),
+                old_app_running,
+                ..Control::default()
+            };
+            contents(&control).map(|shown| shown.0)
+        };
+        let without = stopped_text(LoopExit::ModeChanged);
+
+        assert_eq!(shown(false).as_deref(), Some(without));
+        assert_eq!(shown(true), Some(format!("{without}{OLD_APP_MAY_BE_WHY}")));
     }
 
     #[test]

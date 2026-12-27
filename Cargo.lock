@@ -239,6 +239,7 @@ dependencies = [
  "alien-store",
  "gpui-kit",
  "gpui_platform_windows",
+ "sysinfo",
  "windows 0.62.2",
 ]
 

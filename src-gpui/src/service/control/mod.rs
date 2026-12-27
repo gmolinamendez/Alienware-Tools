@@ -4,6 +4,7 @@
 
 mod driver;
 pub(super) mod messages;
+mod other_apps;
 mod outcome;
 mod plan;
 mod session;
@@ -41,6 +42,8 @@ pub struct Control {
     disable_result: Option<Result<DisableReport, DisableError>>,
     last_write: Option<LastWrite>,
     tcc_range: Option<(u8, u8)>,
+    /// An old app was running when the loop ended.
+    old_app_running: bool,
     curves_stopped: Option<LoopExit>,
     /// A session holds control, so writes are allowed.
     enabled: bool,

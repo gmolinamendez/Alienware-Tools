@@ -86,11 +86,11 @@ fn page(machine: Machine, cx: &mut TestAppContext) -> (Entity<Page>, &mut Visual
     cx.update(|cx| {
         gpui_kit::init(cx);
         crate::theme::init(cx);
-        crate::backend::init(cx);
+        crate::backend::init_with(Arc::new(machine), cx);
         crate::service::init(None, cx);
         allow_overclocking(cx);
     });
-    let (page, cx) = cx.add_window_view(move |_, cx| Page::with_backend(Arc::new(machine), cx));
+    let (page, cx) = cx.add_window_view(Page::new);
     cx.run_until_parked();
     (page, cx)
 }
@@ -134,7 +134,7 @@ fn a_poll_keeps_a_picked_mode_and_an_edited_limit(cx: &mut TestAppContext) {
                 .field
                 .update(cx, |field, cx| field.set_value(90, window, cx));
         }
-        page.read(cx);
+        crate::service::send(Request::Refresh, cx);
     });
     cx.run_until_parked();
 
@@ -229,7 +229,7 @@ fn an_edited_limit_survives_a_change_of_range(cx: &mut TestAppContext) {
                 .update(cx, |field, cx| field.set_value(90, window, cx));
         }
         limit.store(80, Ordering::Relaxed);
-        page.read(cx);
+        crate::service::send(Request::Refresh, cx);
     });
     cx.run_until_parked();
 

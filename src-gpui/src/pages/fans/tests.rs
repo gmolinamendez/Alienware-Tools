@@ -13,11 +13,10 @@ fn page(scenario: MockScenario, cx: &mut TestAppContext) -> (Entity<Page>, &mut 
     cx.update(|cx| {
         gpui_kit::init(cx);
         crate::theme::init(cx);
-        crate::backend::init(cx);
+        crate::backend::init_with(Arc::new(MockBackend::new(scenario)), cx);
         crate::service::init(None, cx);
     });
-    let backend = Arc::new(MockBackend::new(scenario));
-    let (page, cx) = cx.add_window_view(move |_, cx| Page::with_backend(backend, cx));
+    let (page, cx) = cx.add_window_view(Page::new);
     cx.run_until_parked();
     (page, cx)
 }
@@ -38,7 +37,10 @@ fn a_working_backend_gives_data(cx: &mut TestAppContext) {
 fn no_fan_device_leaves_no_data(cx: &mut TestAppContext) {
     let (page, cx) = page(MockScenario::NoFanDevice, cx);
     page.update(cx, |page, _| {
-        assert!(matches!(page.failure, Some(BackendError::NoFanDevice)));
+        assert!(matches!(
+            page.failure.as_deref(),
+            Some(BackendError::NoFanDevice)
+        ));
         assert!(page.data.is_none());
     });
 }
@@ -47,7 +49,10 @@ fn no_fan_device_leaves_no_data(cx: &mut TestAppContext) {
 fn missing_rights_are_reported(cx: &mut TestAppContext) {
     let (page, cx) = page(MockScenario::NotAdministrator, cx);
     page.update(cx, |page, _| {
-        assert!(matches!(page.failure, Some(BackendError::NotAdministrator)));
+        assert!(matches!(
+            page.failure.as_deref(),
+            Some(BackendError::NotAdministrator)
+        ));
     });
 }
 
@@ -71,19 +76,6 @@ fn the_curve_can_be_edited_from_the_keyboard(cx: &mut TestAppContext) {
             .map(|point| point.boost);
         assert_eq!(boost, Some(55));
         assert_eq!(page.columns.len(), 3);
-    });
-}
-
-#[gpui_kit::test]
-fn only_a_drawn_page_is_polled(cx: &mut TestAppContext) {
-    let (page, cx) = page(MockScenario::Normal, cx);
-    page.update(cx, |page, cx| {
-        page.drawn = false;
-        page.poll(cx);
-        assert!(page.reading.is_none());
-        page.drawn = true;
-        page.poll(cx);
-        assert!(page.reading.is_some());
     });
 }
 

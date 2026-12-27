@@ -2,7 +2,6 @@
 //! history, and the cooling and lighting summaries. It shows the service's
 //! readings and changes no mode.
 
-mod age;
 mod cards;
 mod chart;
 mod data;
@@ -16,6 +15,7 @@ use alien_core::LightingInventory;
 use gpui_kit::{Context, Subscription, Task, Window};
 
 use self::data::{History, Problem, Thermal};
+use super::age;
 use crate::components::reveal::Reveal;
 use crate::service::{self, Request};
 

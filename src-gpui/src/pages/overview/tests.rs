@@ -143,3 +143,32 @@ fn a_failed_read_keeps_the_values_and_says_why_they_are_old(cx: &mut TestAppCont
         assert!(matches!(page.thermal, Some(Ok(_))));
     });
 }
+
+#[gpui_kit::test]
+fn the_services_banner_leaves_no_room_for_the_pages(cx: &mut TestAppContext) {
+    let folder = std::env::temp_dir().join(format!("alien-one-banner-{}", std::process::id()));
+    assert!(std::fs::create_dir_all(&folder).is_ok());
+    assert!(std::fs::write(folder.join("settings.json"), "not settings").is_ok());
+    let backend = Arc::new(Failing {
+        mock: MockBackend::new(MockScenario::Normal),
+        gone: AtomicBool::new(true),
+    });
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(cx);
+        crate::backend::init_with(backend, cx);
+        service::init(Some(alien_store::Store::new(folder.clone())), cx);
+    });
+    let (page, cx) = cx.add_window_view(Page::new);
+    cx.run_until_parked();
+
+    let own = page.update(cx, |page, cx| {
+        assert_eq!(page.problem, Some(Problem::Unavailable));
+        assert!(service::has_banner(cx));
+        page.problem_banner(cx).is_some()
+    });
+
+    let removed = std::fs::remove_dir_all(folder);
+    assert!(!own, "two banners would show");
+    assert!(removed.is_ok());
+}

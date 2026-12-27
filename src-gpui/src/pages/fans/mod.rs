@@ -22,6 +22,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::age;
+
 use alien_backend::{BackendError, ReadBackend};
 use alien_core::{Capabilities, CpuBoost, CurvePoint, ThermalSnapshot};
 use gpui_kit::prelude::*;
@@ -32,6 +34,7 @@ use gpui_kit::{
 use crate::backend::backend;
 use crate::components::confirm::{Confirmation, confirm};
 use crate::components::reveal::Reveal;
+use crate::service::{self, Request};
 use crate::theme;
 use draft::{Draft, Refusal};
 use overclocking::Overclocking;
@@ -39,7 +42,8 @@ use plot::Drag;
 use processor::{Menu, ModeItem};
 use table::Column;
 
-const POLL_INTERVAL: Duration = Duration::from_secs(5);
+/// How often the page checks whether the age of its reading has to change.
+const AGE_CHECK: Duration = Duration::from_secs(1);
 
 /// One successful read.
 struct Data {
@@ -48,16 +52,19 @@ struct Data {
 }
 
 pub struct Page {
+    /// Only for the CPU boost mode. Readings come from the service.
     backend: Arc<dyn ReadBackend>,
     /// The last good read, kept when a later one fails.
     data: Option<Rc<Data>>,
-    failure: Option<BackendError>,
-    reading: Option<Task<()>>,
-    /// Set by each draw, so a page nobody sees is not polled.
-    drawn: bool,
+    failure: Option<Arc<BackendError>>,
+    /// How many of the service's reads the page has taken over.
+    reads: u64,
+    /// "12 s", set while the reading shown is old.
+    age: Option<String>,
+    monitoring: bool,
     /// Highest reading of each sensor since the app started, by position.
     maxima: Vec<Option<f32>>,
-    _polling: Task<()>,
+    _age_check: Task<()>,
     draft: Draft,
     /// Power state picked in the mode bar. Nothing is applied.
     chosen_state: Option<usize>,
@@ -76,44 +83,33 @@ pub struct Page {
     /// poll: it starts a process. Without it the rest of the page still works.
     boost: Option<Result<CpuBoost, BackendError>>,
     control_busy: bool,
-    _control_changed: Subscription,
+    _service_changed: Subscription,
     overclocking: Overclocking,
 }
 
 impl Page {
     pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let backend = backend(cx);
-        Self::with_backend(backend, cx)
-    }
-
-    fn with_backend(backend: Arc<dyn ReadBackend>, cx: &mut Context<Self>) -> Self {
-        let polling = cx.spawn(async move |page, cx| {
+        let service = service::state(cx);
+        let service_changed = cx.observe(&service, |page: &mut Self, _, cx| page.follow(cx));
+        // The service says nothing while a read hangs or monitoring is off.
+        let age_check = cx.spawn(async move |page, cx| {
             loop {
-                cx.background_executor().timer(POLL_INTERVAL).await;
+                cx.background_executor().timer(AGE_CHECK).await;
                 // The page is gone if the window closed.
-                if page.update(cx, |page, cx| page.poll(cx)).is_err() {
+                if page.update(cx, |page, cx| page.check_age(cx)).is_err() {
                     break;
                 }
             }
         });
-        let service = crate::service::state(cx);
-        let control_changed = cx.observe(&service, |page: &mut Self, service, cx| {
-            let busy = service.read(cx).control().in_flight();
-            // Something was just applied or put back.
-            if std::mem::replace(&mut page.control_busy, busy) && !busy {
-                page.read(cx);
-                page.read_boost(cx);
-            }
-            cx.notify();
-        });
         let mut page = Self {
-            backend,
+            backend: backend(cx),
             data: None,
             failure: None,
-            reading: None,
-            drawn: false,
+            reads: 0,
+            age: None,
+            monitoring: true,
             maxima: Vec::new(),
-            _polling: polling,
+            _age_check: age_check,
             draft: Draft::default(),
             chosen_state: None,
             columns: Vec::new(),
@@ -127,12 +123,48 @@ impl Page {
             boost_menus: None,
             boost: None,
             control_busy: false,
-            _control_changed: control_changed,
+            _service_changed: service_changed,
             overclocking: Overclocking::default(),
         };
-        page.read(cx);
+        page.follow(cx);
         page.read_boost(cx);
         page
+    }
+
+    /// Takes over what the service now has.
+    fn follow(&mut self, cx: &mut Context<Self>) {
+        let state = service::state(cx);
+        let service = state.read(cx);
+        let telemetry = service.telemetry();
+        let new_read = telemetry.reads() != self.reads;
+        self.reads = telemetry.reads();
+        let read = telemetry.capabilities().zip(telemetry.snapshot());
+        if let Some((capabilities, snapshot)) = read.filter(|_| new_read) {
+            let snapshot = snapshot.clone();
+            self.record_maxima(&snapshot);
+            self.data = Some(Rc::new(Data {
+                capabilities,
+                snapshot,
+            }));
+        }
+        self.failure = telemetry.error().cloned();
+        self.monitoring = service.config().config().settings.monitoring.enabled;
+        self.age = age::of_old_reading(service);
+        let busy = service.control().in_flight();
+        // Something was just applied or put back.
+        if std::mem::replace(&mut self.control_busy, busy) && !busy {
+            service::send(Request::Refresh, cx);
+            self.read_boost(cx);
+        }
+        cx.notify();
+    }
+
+    fn check_age(&mut self, cx: &mut Context<Self>) {
+        let age = age::of_old_reading(service::state(cx).read(cx));
+        if age != self.age {
+            self.age = age;
+            cx.notify();
+        }
     }
 
     fn read_boost(&mut self, cx: &mut Context<Self>) {
@@ -149,12 +181,6 @@ impl Page {
         .detach();
     }
 
-    fn poll(&mut self, cx: &mut Context<Self>) {
-        if std::mem::take(&mut self.drawn) {
-            self.read(cx);
-        }
-    }
-
     fn record_maxima(&mut self, snapshot: &ThermalSnapshot) {
         self.maxima.resize(snapshot.temperatures.len(), None);
         for (maximum, sensor) in self.maxima.iter_mut().zip(&snapshot.temperatures) {
@@ -163,37 +189,6 @@ impl Page {
                 .chain(sensor.degrees())
                 .reduce(f32::max);
         }
-    }
-
-    /// Reads in the background. A read already running is left to finish.
-    fn read(&mut self, cx: &mut Context<Self>) {
-        if self.reading.is_some() {
-            return;
-        }
-        let backend = self.backend.clone();
-        let read = cx.background_spawn(async move {
-            Ok::<_, BackendError>(Data {
-                capabilities: backend.capabilities()?,
-                snapshot: backend.thermal_snapshot()?,
-            })
-        });
-        self.reading = Some(cx.spawn(async move |page, cx| {
-            let result = read.await;
-            // The page is gone if the window closed.
-            let _ = page.update(cx, |page, cx| {
-                page.reading = None;
-                match result {
-                    Ok(data) => {
-                        page.record_maxima(&data.snapshot);
-                        page.data = Some(Rc::new(data));
-                        page.failure = None;
-                    }
-                    Err(error) => page.failure = Some(error),
-                }
-                cx.notify();
-            });
-        }));
-        cx.notify();
     }
 
     /// The boost the selected fan has now, as last read.

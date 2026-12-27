@@ -36,7 +36,6 @@ pub(super) struct Changes {
 #[derive(Debug, Default)]
 pub(super) struct State {
     active: Option<u64>,
-    pub(super) cpu_boost: BoostMemory,
     pub(super) changes: Option<Changes>,
     /// Power mode code to index, learned only from the user's own choices.
     pub(super) known_modes: BTreeMap<u8, usize>,
@@ -68,6 +67,9 @@ impl State {
 pub struct CoolingControl {
     pub(super) backend: Arc<dyn ThermalWriter>,
     state: Mutex<State>,
+    /// Apart from the session state, so that a slow `powercfg` holds up no
+    /// fan write. Lock order: this one, then `state`, never the reverse.
+    pub(super) cpu_boost: Mutex<BoostMemory>,
 }
 
 impl CoolingControl {
@@ -75,6 +77,7 @@ impl CoolingControl {
         Self {
             backend,
             state: Mutex::default(),
+            cpu_boost: Mutex::default(),
         }
     }
 
@@ -247,6 +250,11 @@ impl CoolingControl {
     pub(super) fn has_leftover_changes(&self) -> bool {
         let state = self.state();
         state.active.is_none() && state.changes.is_some()
+    }
+
+    /// Whether any session holds control.
+    pub(super) fn has_session(&self) -> bool {
+        self.state().active.is_some()
     }
 
     pub(super) fn is_active(&self, permit: &CoolingPermit) -> bool {

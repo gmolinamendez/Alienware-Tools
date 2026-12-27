@@ -1,11 +1,13 @@
 //! The CPU boost mode: writing it, and putting the old values back.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::{MutexGuard, PoisonError};
 use std::time::Instant;
 
 use alien_core::{CpuBoost, CpuBoostMode, Readback};
 
-use super::{CoolingControl, CoolingPermit};
+use super::{CoolingControl, CoolingPermit, DisableError, DisableReport};
 use crate::BackendError;
 use crate::power_cfg::CALL_TIMEOUT;
 
@@ -86,15 +88,17 @@ impl BoostMemory {
 
 impl CoolingControl {
     /// Sets the boost mode of the active power plan. Turning control off puts
-    /// the old values back.
+    /// the old values back. `powercfg` can be slow, so the session's lock is
+    /// not held while it runs: fan writes and stops go on.
     pub fn set_cpu_boost_mode(
         &self,
         permit: &CoolingPermit,
         plugged_in: CpuBoostMode,
         on_battery: CpuBoostMode,
     ) -> Result<Readback<CpuBoost>, BackendError> {
-        let mut state = self.state();
-        state.changes(permit)?;
+        // Held for the whole call, so that a restore waits for it.
+        let mut memory = self.boost_memory();
+        self.require_permit(permit)?;
         let before = self.backend.plan_boost(None)?;
         let wanted = CpuBoost {
             plugged_in: plugged_in.code().into(),
@@ -105,16 +109,19 @@ impl CoolingControl {
             if current == new {
                 continue;
             }
-            state.cpu_boost.remember(&before.plan, supply, current, new);
+            // Control may have been turned off while powercfg ran.
+            self.require_permit(permit)?;
+            memory.remember(&before.plan, supply, current, new);
             self.write_plan(PlanAction::Set {
                 plan: before.plan.clone(),
                 supply,
                 code: new,
             })?;
         }
-        if state.cpu_boost.unapplied {
+        if memory.unapplied {
+            self.require_permit(permit)?;
             self.write_plan(PlanAction::Activate)?;
-            state.cpu_boost.unapplied = false;
+            memory.unapplied = false;
         }
         Ok(match self.backend.plan_boost(Some(&before.plan)) {
             Ok(after) if after.boost == wanted => Readback::Confirmed(after.boost),
@@ -123,9 +130,39 @@ impl CoolingControl {
         })
     }
 
+    /// The CPU step of turning control off, after the fans, which matter
+    /// more. `cooling` is how the fan step went, and its error comes first.
+    /// Call it without the state lock: a boost write holds the boost lock and
+    /// takes the state lock to check its permit.
+    pub(super) fn finish_disable(
+        &self,
+        cooling: Result<DisableReport, DisableError>,
+    ) -> Result<DisableReport, DisableError> {
+        let fans = cooling.clone();
+        // A panic here must not lose how the fans went.
+        catch_unwind(AssertUnwindSafe(|| self.restore_boost_after(cooling)))
+            .unwrap_or_else(|_| fans.and(Err(DisableError::CpuBoostNotRestored)))
+    }
+
+    fn restore_boost_after(
+        &self,
+        cooling: Result<DisableReport, DisableError>,
+    ) -> Result<DisableReport, DisableError> {
+        let mut memory = self.boost_memory();
+        // A session enabled meanwhile puts these back when it ends.
+        if self.has_session() {
+            return cooling;
+        }
+        let boost = self.restore_cpu_boost(&mut memory);
+        let mut report = cooling?;
+        boost.map_err(|()| DisableError::CpuBoostNotRestored)?;
+        report.cpu_boost_left = std::mem::take(&mut memory.left);
+        Ok(report)
+    }
+
     /// Puts back every value that is still one this session wrote. After an
     /// error what is left to do is kept for another try.
-    pub(super) fn restore_cpu_boost(&self, memory: &mut BoostMemory) -> Result<(), ()> {
+    fn restore_cpu_boost(&self, memory: &mut BoostMemory) -> Result<(), ()> {
         let BoostMemory {
             plans,
             unapplied,
@@ -204,6 +241,17 @@ impl CoolingControl {
             return Err(BackendError::Rejected);
         }
         Ok(true)
+    }
+
+    fn require_permit(&self, permit: &CoolingPermit) -> Result<(), BackendError> {
+        self.state().changes(permit).map(drop)
+    }
+
+    fn boost_memory(&self) -> MutexGuard<'_, BoostMemory> {
+        // What is remembered stays usable if a holder panicked.
+        self.cpu_boost
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     fn write_plan(&self, action: PlanAction) -> Result<(), BackendError> {

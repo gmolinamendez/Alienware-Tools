@@ -11,9 +11,10 @@ use crate::cli::{Run, backend_error, run_with};
 use crate::control::{PlanAction, PlanBoost, Supply};
 use crate::{BackendError, ProcessLimits, ProcessRunner};
 
-/// Short, because a stop for sleep waits for the CPU step after the fans. That
-/// step takes three of these at most: its deadline, a read the page has running
-/// and its own last call.
+/// Short, because the result of a stop for sleep waits for the CPU step, which
+/// follows the fans. That is seven of these at worst: four for a boost write
+/// already running (its call and the read-back, each behind a page read), then
+/// the restore's deadline, a page read and its own last call.
 pub(crate) const CALL_TIMEOUT: Duration = Duration::from_secs(1);
 const LIMITS: ProcessLimits = ProcessLimits {
     timeout: CALL_TIMEOUT,
@@ -55,7 +56,12 @@ impl PowerCfg {
     /// Reads `plan`, or the active plan.
     pub(crate) fn read(&self, plan: Option<&str>) -> Result<PlanBoost, BackendError> {
         let plan = plan.unwrap_or(ACTIVE_PLAN);
-        parse(&self.call(&["/qh", plan, SUBGROUP, SETTING])?)
+        let text = self.call(&["/qh", plan, SUBGROUP, SETTING]);
+        // A read changes nothing, so the tool cannot have refused a change.
+        parse(&text.map_err(|error| match error {
+            BackendError::Rejected => BackendError::Unreadable("CPU boost mode"),
+            other => other,
+        })?)
     }
 
     pub(crate) fn write(&self, action: &PlanAction) -> Result<(), BackendError> {

@@ -37,7 +37,8 @@ pub enum DisableError {
     /// Fans were set to full instead of being reset.
     #[error("the machine is still in manual mode (fans at full: {fans_at_full})")]
     StillInManualMode { fans_at_full: bool },
-    /// Everything else was restored.
+    /// Everything else was restored. Nothing retries this by itself: offer the
+    /// user "Try again", which calls [`CoolingControl::disable`] once more.
     #[error("the CPU boost mode was not restored")]
     CpuBoostNotRestored,
     #[error("not everything was restored (mode: {mode_restored}, fan boost: {boost_reset})")]
@@ -67,30 +68,18 @@ impl CoolingControl {
     /// The CPU boost mode this session changed is put back after the fans.
     /// After an error that left changes behind, call it again.
     pub fn disable(&self, restore_previous_mode: bool) -> Result<DisableReport, DisableError> {
-        let state = self.revoke();
-        self.restore(state, restore_previous_mode)
+        let cooling = self.restore(self.revoke(), restore_previous_mode);
+        self.finish_disable(cooling)
     }
 
-    /// Undoes the changes of a session that has already been revoked.
+    /// Undoes the fan and power mode changes of a session that has already
+    /// been revoked. [`finish_disable`](Self::finish_disable) has to follow.
     pub(super) fn restore(
         &self,
         mut state: MutexGuard<'_, State>,
         restore_previous_mode: bool,
     ) -> Result<DisableReport, DisableError> {
-        let cooling = self.restore_cooling(&mut state, restore_previous_mode);
-        // After the fans, which matter more.
-        let boost = self.restore_cpu_boost(&mut state.cpu_boost);
-        let mut report = cooling?;
-        boost.map_err(|()| DisableError::CpuBoostNotRestored)?;
-        report.cpu_boost_left = std::mem::take(&mut state.cpu_boost.left);
-        Ok(report)
-    }
-
-    fn restore_cooling(
-        &self,
-        state: &mut State,
-        restore_previous_mode: bool,
-    ) -> Result<DisableReport, DisableError> {
+        let state = &mut *state;
         let Some(changes) = &state.changes else {
             return Ok(DisableReport::default());
         };

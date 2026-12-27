@@ -7,6 +7,7 @@ use std::time::Duration;
 use alien_core::Percent;
 
 mod cpu_boost;
+mod cpu_boost_locks;
 mod disable;
 mod g_mode;
 mod loop_runner;

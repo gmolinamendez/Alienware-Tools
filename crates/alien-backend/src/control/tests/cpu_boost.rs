@@ -1,6 +1,7 @@
 //! Power plan writes go to a scripted stand-in for `powercfg`.
 
 use std::collections::BTreeMap;
+use std::sync::mpsc;
 
 use alien_core::{CpuBoost, CpuBoostMode, Readback};
 
@@ -21,7 +22,9 @@ pub(super) struct Plans {
     /// How long every run takes.
     delay: Duration,
     /// Every run, including reads.
-    runs: usize,
+    pub(super) runs: usize,
+    /// Holds the next write until told to go on.
+    gate: Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
     writes: Vec<String>,
 }
 
@@ -36,12 +39,22 @@ impl Default for Plans {
             hangs: false,
             delay: Duration::ZERO,
             runs: 0,
+            gate: None,
             writes: Vec::new(),
         }
     }
 }
 
 impl Plans {
+    /// The first channel reports that the next write is running, and the
+    /// second lets it finish. Dropping the sender does too.
+    pub(super) fn block_next_write(&mut self) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+        let (entered, running) = mpsc::channel();
+        let (release, held) = mpsc::channel();
+        self.gate = Some((entered, held));
+        (running, release)
+    }
+
     fn run(&mut self, args: &[&str]) -> Option<String> {
         let command = args.join(" ");
         if self.fails.is_some_and(|verb| command.starts_with(verb)) {
@@ -73,7 +86,14 @@ impl Plans {
 
 pub(super) fn power_cfg(plans: Arc<Mutex<Plans>>) -> PowerCfg {
     let run = move |_: &Path, args: &[&str]| {
-        let mut plans = plans.lock().unwrap_or_else(PoisonError::into_inner);
+        let lock = || plans.lock().unwrap_or_else(PoisonError::into_inner);
+        let gate = lock().gate.take_if(|_| args.first() != Some(&"/qh"));
+        if let Some((entered, held)) = gate {
+            // Both fail only if the test has given up.
+            let _ = entered.send(());
+            let _ = held.recv();
+        }
+        let mut plans = lock();
         plans.runs += 1;
         std::thread::sleep(plans.delay);
         if plans.hangs {
@@ -90,16 +110,16 @@ pub(super) fn power_cfg(plans: Arc<Mutex<Plans>>) -> PowerCfg {
 }
 
 impl Rig {
-    fn plans(&self) -> std::sync::MutexGuard<'_, Plans> {
+    pub(super) fn plans(&self) -> std::sync::MutexGuard<'_, Plans> {
         self.plans.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn values(&self, plan: &str) -> [u32; 2] {
+    pub(super) fn values(&self, plan: &str) -> [u32; 2] {
         self.plans().values.get(plan).copied().unwrap_or_default()
     }
 }
 
-fn set(rig: &Rig, permit: &CoolingPermit) -> Result<Readback<CpuBoost>, BackendError> {
+pub(super) fn set(rig: &Rig, permit: &CoolingPermit) -> Result<Readback<CpuBoost>, BackendError> {
     rig.control.set_cpu_boost_mode(permit, Aggressive, Disabled)
 }
 

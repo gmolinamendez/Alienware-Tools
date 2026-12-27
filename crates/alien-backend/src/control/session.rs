@@ -12,6 +12,15 @@ use super::{
 };
 use crate::BackendError;
 
+#[derive(Debug, thiserror::Error)]
+pub enum EnableError {
+    /// Stop the loop, or disable control and let the loop end, then try again.
+    #[error("a fan loop is running or still finishing")]
+    LoopRunning,
+    #[error(transparent)]
+    Backend(#[from] BackendError),
+}
+
 /// What was changed since control was first enabled and still needs undoing.
 #[derive(Debug)]
 pub(super) struct Changes {
@@ -31,6 +40,8 @@ pub(super) struct State {
     pub(super) known_modes: BTreeMap<u8, usize>,
     /// The last BIOS mode the user chose and the machine confirmed.
     pub(super) return_mode: Option<u8>,
+    /// The session whose fan loop is running.
+    pub(super) looping: Option<u64>,
 }
 
 impl State {
@@ -71,11 +82,14 @@ impl CoolingControl {
     pub fn enable(
         &self,
         overclocking: bool,
-    ) -> Result<(CoolingPermit, Option<OverclockingConfirmer>), BackendError> {
+    ) -> Result<(CoolingPermit, Option<OverclockingConfirmer>), EnableError> {
         let mut state = self.state();
+        if state.looping.is_some() {
+            return Err(EnableError::LoopRunning);
+        }
         let capabilities = self.backend.capabilities()?;
         if capabilities.fan_count == 0 {
-            return Err(BackendError::NoFanDevice);
+            return Err(BackendError::NoFanDevice.into());
         }
         let snapshot = self.backend.thermal_snapshot()?;
         let previous = snapshot
@@ -104,8 +118,12 @@ impl CoolingControl {
         state.changes(permit)?;
         self.require_g_mode_off(&state)?;
         state.require_return_mode()?;
-        let written = self.send(Action::Manual)?;
-        state.changes(permit)?.mode = true;
+        // Marked first, so that a panic during the write is still undone.
+        let changes = state.changes(permit)?;
+        let marked = std::mem::replace(&mut changes.mode, true);
+        let written = self
+            .send(Action::Manual)
+            .inspect_err(|_| changes.mode = marked)?;
         judge(written, power_mode, |mode| {
             mode.raw == PowerMode::MANUAL_RAW
         })
@@ -151,8 +169,11 @@ impl CoolingControl {
         }
         state.require_return_mode()?;
         let wanted: Vec<u8> = boosts.iter().map(|boost| boost.get()).collect();
-        let written = self.send(Action::FanBoost(wanted.clone()))?;
-        state.changes(permit)?.boost = true;
+        // Marked first: the fans may be written even if this never returns.
+        let changes = state.changes(permit)?;
+        let marked = std::mem::replace(&mut changes.boost, true);
+        let sent = self.send(Action::FanBoost(wanted.clone()));
+        let written = sent.inspect_err(|_| changes.boost = marked)?;
         judge(written, fan_boosts, |actual| boosts_match(&wanted, actual))
     }
 
@@ -220,6 +241,27 @@ impl CoolingControl {
         let mut state = self.state();
         state.active = None;
         state
+    }
+
+    /// Like [`revoke`](Self::revoke), but only while `session` holds control,
+    /// or nobody does when `session` is `None`.
+    pub(super) fn revoke_if(&self, session: Option<u64>) -> Option<MutexGuard<'_, State>> {
+        let mut state = self.state();
+        if state.active != session {
+            return None;
+        }
+        state.active = None;
+        Some(state)
+    }
+
+    /// Whether a revoked session still has changes that were never undone.
+    pub(super) fn has_leftover_changes(&self) -> bool {
+        let state = self.state();
+        state.active.is_none() && state.changes.is_some()
+    }
+
+    pub(super) fn is_active(&self, permit: &CoolingPermit) -> bool {
+        self.state().active == Some(permit.session)
     }
 
     pub(super) fn send(&self, action: Action) -> Result<Written, BackendError> {

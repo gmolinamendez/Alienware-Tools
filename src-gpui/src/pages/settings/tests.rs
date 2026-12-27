@@ -1,18 +1,57 @@
 use std::sync::Arc;
 
 use alien_backend::{BackendError, MockBackend, MockScenario};
-use gpui_kit::{Entity, Focusable as _, KeyUpEvent, Keystroke, TestAppContext, VisualTestContext};
+use alien_core::AppSettings;
+use alien_store::Store;
+use gpui_kit::{App, Entity, TestAppContext, VisualTestContext};
 
 use super::Page;
 use super::availability::{FanSide, Hardware, LightSide, Need};
-use super::catalog::{Control, Section};
-use super::draft::{Choice, Draft, Number, Toggle};
+use super::catalog::{Control, Section, Shown};
+use super::values::{Choice, Number, Toggle};
+use crate::service::{self, Request};
+
+/// The library, the theme and a service that saves nowhere unless given a store.
+fn start(store: Option<Store>, cx: &mut App) {
+    gpui_kit::init(cx);
+    crate::theme::init(cx);
+    crate::backend::init(cx);
+    service::init(store, cx);
+}
+
+/// Opens the advanced part and focuses the input in it, after typing `text`.
+fn focus_polling_interval(
+    page: &Entity<Page>,
+    cx: &mut VisualTestContext,
+    text: Option<&'static str>,
+) {
+    page.update(cx, |page, cx| {
+        page.show(Section::Monitoring, cx);
+        page.advanced_open = true;
+    });
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        let input = page
+            .read(cx)
+            .fields
+            .input(Number::PollingMilliseconds)
+            .clone();
+        input.update(cx, |input, cx| {
+            if let Some(text) = text {
+                input.set_value(text, window, cx);
+            }
+            input.focus(window, cx);
+        });
+    });
+    cx.run_until_parked();
+}
+
+fn saved(cx: &App) -> AppSettings {
+    super::settings(cx).clone()
+}
 
 fn page(scenario: MockScenario, cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
-    cx.update(|cx| {
-        gpui_kit::init(cx);
-        crate::theme::init(cx);
-    });
+    cx.update(|cx| start(None, cx));
     let backend = Arc::new(MockBackend::new(scenario));
     let (page, cx) = cx.add_window_view(move |window, cx| Page::with_backend(backend, window, cx));
     cx.run_until_parked();
@@ -54,10 +93,7 @@ fn each_scenario_locks_the_rows_it_takes_away(cx: &mut TestAppContext) {
             &[Need::Fans, Need::Lights, Need::Administrator],
         ),
     ];
-    cx.update(|cx| {
-        gpui_kit::init(cx);
-        crate::theme::init(cx);
-    });
+    cx.update(|cx| start(None, cx));
     for (scenario, lost) in cases {
         let backend = Arc::new(MockBackend::new(scenario));
         let (page, cx) =
@@ -112,7 +148,7 @@ fn a_failed_read_locks_its_rows_and_offers_a_retry() {
 
 #[test]
 fn nothing_is_on_that_the_design_has_off() {
-    let mut draft = Draft::default();
+    let settings = AppSettings::default();
     let on: Vec<Toggle> = Section::ALL
         .iter()
         .flat_map(|section| section.rows())
@@ -120,7 +156,7 @@ fn nothing_is_on_that_the_design_has_off() {
             Control::Switch(toggle) => Some(toggle),
             _ => None,
         })
-        .filter(|toggle| *toggle.value_mut(&mut draft))
+        .filter(|toggle| toggle.get(&settings))
         .collect();
 
     assert_eq!(
@@ -138,8 +174,8 @@ fn nothing_is_on_that_the_design_has_off() {
             Toggle::GlobalHotkeys,
         ]
     );
-    assert_eq!(draft.monitoring.polling_milliseconds, 5000);
-    assert_eq!(draft.lighting.dim_level, 164);
+    assert_eq!(settings.monitoring.polling_interval.milliseconds(), 5000);
+    assert_eq!(settings.lighting.dim_level, 164);
 }
 
 #[gpui_kit::test]
@@ -150,10 +186,13 @@ fn a_locked_switch_changes_nothing(cx: &mut TestAppContext) {
         page.set_toggle(Toggle::Overclocking, true, cx);
         page.set_toggle(Toggle::ForcedControl, true, cx);
         page.set_toggle(Toggle::StartMinimised, true, cx);
+    });
 
-        assert!(!page.draft.cooling.overclocking_controls);
-        assert!(!page.draft.cooling.forced_control);
-        assert!(page.draft.application.start_minimised);
+    cx.update(|_, cx| {
+        let settings = saved(cx);
+        assert!(!settings.cooling.overclocking_controls);
+        assert!(!settings.cooling.forced_control);
+        assert!(settings.application.start_minimised);
     });
 }
 
@@ -175,52 +214,32 @@ fn arrows_move_through_the_sections_and_stop_at_the_ends(cx: &mut TestAppContext
 
     cx.simulate_keystrokes("up down down");
 
-    page.update(cx, |page, _| assert_eq!(page.section, Section::Cooling));
+    // Only Monitoring and About have rows to show, so two presses reach the end.
+    page.update(cx, |page, _| assert_eq!(page.section, Section::About));
 }
 
 #[gpui_kit::test]
-fn up_in_the_dim_level_input_steps_the_draft(cx: &mut TestAppContext) {
+fn up_in_a_number_input_steps_the_saved_value(cx: &mut TestAppContext) {
     let (page, cx) = page(MockScenario::Normal, cx);
-    cx.update(|window, cx| {
-        page.update(cx, |page, cx| page.show(Section::Lighting, cx));
-        let input = page.read(cx).fields.input(Number::DimLevel).clone();
-        input.update(cx, |input, cx| input.focus(window, cx));
-    });
-    cx.run_until_parked();
+    focus_polling_interval(&page, cx, None);
 
     cx.simulate_keystrokes("up");
     cx.run_until_parked();
 
-    page.update(cx, |page, _| assert_eq!(page.draft.lighting.dim_level, 165));
+    cx.update(|_, cx| {
+        let interval = saved(cx).monitoring.polling_interval;
+        assert_eq!(interval.milliseconds(), 5001);
+    });
 }
 
-#[gpui_kit::test]
-fn picking_a_refresh_rate_changes_the_draft(cx: &mut TestAppContext) {
-    let (page, cx) = page(MockScenario::Normal, cx);
-    cx.update(|window, cx| {
-        page.update(cx, |page, cx| page.show(Section::Battery, cx));
-        let select = page
-            .read(cx)
-            .fields
-            .select(Choice::BatteryRefreshRate)
-            .clone();
-        select.focus_handle(cx).focus(window, cx);
-    });
-    cx.run_until_parked();
+#[test]
+fn a_picked_refresh_rate_is_stored() {
+    let mut settings = AppSettings::default();
+    Choice::BatteryRefreshRate.select(1, &mut settings);
 
-    // Open, move one row down from "Keep" and confirm.
-    for key in ["enter", "down", "enter"] {
-        cx.simulate_keystrokes(key);
-        let Ok(keystroke) = Keystroke::parse(key) else {
-            panic!("{key} is not a keystroke");
-        };
-        cx.simulate_event(KeyUpEvent { keystroke });
-        cx.run_until_parked();
-    }
-
-    page.update(cx, |page, _| {
-        assert_eq!(page.draft.battery.refresh_rate, Some(60));
-    });
+    let rate = settings.battery.refresh_rate;
+    assert_eq!(rate.map(alien_core::RefreshRate::hertz), Some(60));
+    assert_eq!(Choice::BatteryRefreshRate.selected(&settings), Some(1));
 }
 
 #[test]
@@ -233,25 +252,14 @@ fn the_polling_interval_stays_between_half_a_second_and_a_minute() {
 #[gpui_kit::test]
 fn a_typed_polling_interval_is_stored_on_enter(cx: &mut TestAppContext) {
     let (page, cx) = page(MockScenario::Normal, cx);
-    cx.update(|window, cx| {
-        page.update(cx, |page, cx| page.show(Section::Monitoring, cx));
-        let input = page
-            .read(cx)
-            .fields
-            .input(Number::PollingMilliseconds)
-            .clone();
-        input.update(cx, |input, cx| {
-            input.set_value("1000", window, cx);
-            input.focus(window, cx);
-        });
-    });
-    cx.run_until_parked();
+    focus_polling_interval(&page, cx, Some("1000"));
 
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
 
-    page.update(cx, |page, _| {
-        assert_eq!(page.draft.monitoring.polling_milliseconds, 1000);
+    cx.update(|_, cx| {
+        let interval = saved(cx).monitoring.polling_interval;
+        assert_eq!(interval.milliseconds(), 1000);
     });
 }
 
@@ -260,4 +268,101 @@ fn every_row_has_a_help_text() {
     for row in Section::ALL.iter().flat_map(|section| section.rows()) {
         assert!(!row.help.is_empty(), "{}", row.label);
     }
+}
+
+#[gpui_kit::test]
+fn a_change_keeps_the_settings_that_are_not_shown(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::Normal, cx);
+
+    page.update(cx, |page, cx| {
+        page.set_toggle(Toggle::StartWithWindows, true, cx);
+        page.set_toggle(Toggle::Monitoring, false, cx);
+    });
+
+    cx.update(|_, cx| {
+        let settings = saved(cx);
+        assert!(settings.application.start_with_windows);
+        assert!(!settings.monitoring.enabled);
+    });
+}
+
+#[gpui_kit::test]
+fn monitoring_that_is_off_can_be_turned_on_again(cx: &mut TestAppContext) {
+    cx.update(|cx| start(None, cx));
+    cx.update(|cx| {
+        let mut settings = saved(cx);
+        settings.monitoring.enabled = false;
+        service::send(Request::ChangeSettings(Box::new(settings)), cx);
+    });
+    let backend = Arc::new(MockBackend::new(MockScenario::Normal));
+    let (page, cx) = cx.add_window_view(move |window, cx| Page::with_backend(backend, window, cx));
+    cx.run_until_parked();
+
+    page.update(cx, |page, cx| {
+        page.set_toggle(Toggle::Monitoring, true, cx);
+    });
+
+    cx.update(|_, cx| assert!(saved(cx).monitoring.enabled));
+}
+
+#[gpui_kit::test]
+fn a_file_that_cannot_be_used_blocks_changes(cx: &mut TestAppContext) {
+    let folder = std::env::temp_dir().join(format!("alien-settings-{}", std::process::id()));
+    assert!(std::fs::create_dir_all(&folder).is_ok());
+    assert!(std::fs::write(folder.join("settings.json"), "not json").is_ok());
+    cx.executor().allow_parking();
+    cx.update(|cx| start(Some(Store::new(folder.clone())), cx));
+    cx.run_until_parked();
+    let backend = Arc::new(MockBackend::new(MockScenario::Normal));
+    let (page, cx) = cx.add_window_view(move |window, cx| Page::with_backend(backend, window, cx));
+    cx.run_until_parked();
+
+    cx.update(|_, cx| assert!(super::unavailable(cx).is_some()));
+    page.update(cx, |page, cx| {
+        page.set_toggle(Toggle::Monitoring, false, cx);
+    });
+
+    cx.update(|_, cx| assert!(saved(cx).monitoring.enabled));
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[gpui_kit::test]
+fn a_notification_does_not_wipe_half_typed_text(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::Normal, cx);
+    cx.update(|window, cx| {
+        page.update(cx, |page, cx| page.show(Section::Monitoring, cx));
+        let input = page
+            .read(cx)
+            .fields
+            .input(Number::PollingMilliseconds)
+            .clone();
+        input.update(cx, |input, cx| input.set_value("7", window, cx));
+        service::send(Request::Refresh, cx);
+    });
+    cx.run_until_parked();
+
+    cx.update(|_, cx| {
+        let input = page.read(cx).fields.input(Number::PollingMilliseconds);
+        assert_eq!(input.read(cx).value().as_ref(), "7");
+    });
+}
+
+#[test]
+fn only_rows_with_an_effect_are_listed() {
+    let listed: Vec<_> = Section::listed()
+        .flat_map(|section| section.rows())
+        .filter(|row| row.shown != Shown::NotYet)
+        .map(|row| row.label)
+        .collect();
+
+    assert_eq!(
+        listed,
+        [
+            "Enable fan control and monitoring",
+            "Polling interval",
+            "Version",
+            "License",
+            "Homepage",
+        ]
+    );
 }

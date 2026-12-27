@@ -1,8 +1,8 @@
 //! The sections of section 4.5 and the rows in each, with their text.
 
 use super::availability::Need;
-use super::draft::{Choice, Number, Toggle};
 use super::rows::{ABOUT, APPLICATION, BATTERY, COOLING, LIGHTING, MONITORING, SHORTCUTS, SYSTEM};
+use super::values::{Choice, Number, Toggle};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
@@ -31,6 +31,29 @@ pub struct Row {
     pub help: &'static str,
     pub need: Need,
     pub control: Control,
+    pub shown: Shown,
+}
+
+/// Who sees a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shown {
+    Always,
+    /// In the part that is closed at first.
+    Advanced,
+    /// Nothing acts on it yet, so it is not shown.
+    NotYet,
+}
+
+impl Row {
+    pub(super) const fn advanced(mut self) -> Self {
+        self.shown = Shown::Advanced;
+        self
+    }
+
+    pub(super) const fn not_yet(mut self) -> Self {
+        self.shown = Shown::NotYet;
+        self
+    }
 }
 
 pub(super) const fn row(
@@ -44,6 +67,7 @@ pub(super) const fn row(
         help,
         need,
         control,
+        shown: Shown::Always,
     }
 }
 
@@ -84,6 +108,13 @@ impl Section {
             Self::System => "System",
             Self::About => "About",
         }
+    }
+
+    /// The sections with a row to show.
+    pub fn listed() -> impl Iterator<Item = Self> {
+        Self::ALL
+            .into_iter()
+            .filter(|section| section.rows().iter().any(|row| row.shown != Shown::NotYet))
     }
 
     pub fn rows(self) -> &'static [Row] {

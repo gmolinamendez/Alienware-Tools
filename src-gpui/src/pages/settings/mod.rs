@@ -1,38 +1,48 @@
-//! Settings page: a section list and one scrolling form. The values are test
-//! data kept in memory; nothing is saved and nothing is written to hardware.
+//! Settings page: a section list and one scrolling form. It shows the saved
+//! settings and asks the service to change them; nothing here is written to
+//! hardware.
 
 mod availability;
 mod catalog;
-mod draft;
 mod fields;
 mod rows;
 #[cfg(test)]
 mod tests;
+mod values;
 mod view;
 
 use std::sync::Arc;
 
 use alien_backend::ReadBackend;
+use alien_core::AppSettings;
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, FocusHandle, Point, Task, Window};
+use gpui_kit::{App, Context, FocusHandle, Point, Subscription, Task, Window};
 
 use self::availability::{FanSide, Hardware, LightSide};
 use self::catalog::Section;
-use self::draft::{Draft, Toggle};
 use self::fields::Fields;
+use self::values::Toggle;
 use crate::backend::backend;
 use crate::components::reveal::Reveal;
+use crate::service::{self, Request};
+
+const LOADING: &str = "Loading settings…";
+const UNUSABLE: &str = "The settings file cannot be used, so nothing can be changed here.";
 
 pub struct Page {
     backend: Arc<dyn ReadBackend>,
     hardware: Hardware,
-    draft: Draft,
     section: Section,
+    /// The rarely needed rows are closed at first.
+    advanced_open: bool,
     reveal: Reveal,
-    /// One per section, in list order.
+    /// One per section, in `Section::ALL` order.
     section_focus: [FocusHandle; Section::ALL.len()],
     fields: Fields,
+    /// What the number inputs and selects were last filled with.
+    filled: AppSettings,
     probe: Task<()>,
+    _service: Subscription,
 }
 
 impl Page {
@@ -45,17 +55,22 @@ impl Page {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let draft = Draft::default();
-        let fields = Fields::new(&draft, window, cx);
+        let settings = settings(cx).clone();
+        let fields = Fields::new(&settings, window, cx);
+        let changed = cx.observe_in(&service::state(cx), window, |page, _, window, cx| {
+            page.fill_fields(window, cx)
+        });
         let mut page = Self {
             backend,
             hardware: Hardware::default(),
-            draft,
-            section: Section::Application,
+            section: Section::listed().next().unwrap_or(Section::About),
+            advanced_open: false,
             section_focus: Section::ALL.map(|_| cx.focus_handle()),
             reveal: Reveal::default(),
             fields,
+            filled: settings,
             probe: Task::ready(()),
+            _service: changed,
         };
         page.check_hardware(cx);
         page
@@ -91,12 +106,27 @@ impl Page {
 
     /// Moves `step` sections up or down the list and takes the focus along.
     fn step_section(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
-        let last = Section::ALL.len() - 1;
-        let index = (self.section as usize)
+        let listed: Vec<_> = Section::listed().collect();
+        let now = listed.iter().position(|&section| section == self.section);
+        let index = now
+            .unwrap_or_default()
             .saturating_add_signed(step)
-            .min(last);
-        self.section_focus[index].focus(window, cx);
-        self.show(Section::ALL[index], cx);
+            .min(listed.len().saturating_sub(1));
+        if let Some(&section) = listed.get(index) {
+            self.section_focus[section as usize].focus(window, cx);
+            self.show(section, cx);
+        }
+    }
+
+    /// Asks the service for the settings with one thing changed. Refused while
+    /// loading, and for a file that cannot be used.
+    fn change(&mut self, edit: impl FnOnce(&mut AppSettings), cx: &mut Context<Self>) {
+        if unavailable(cx).is_some() {
+            return;
+        }
+        let mut changed = settings(cx).clone();
+        edit(&mut changed);
+        service::send(Request::ChangeSettings(Box::new(changed)), cx);
     }
 
     /// A switch on a locked row changes nothing.
@@ -107,8 +137,23 @@ impl Page {
             .filter(|row| row.control == catalog::Control::Switch(toggle))
             .any(|row| self.hardware.lock_reason(row.need).is_some());
         if !locked {
-            *toggle.value_mut(&mut self.draft) = on;
-            cx.notify();
+            self.change(|settings| toggle.set(settings, on), cx);
         }
+    }
+}
+
+/// The saved settings; the defaults until they are loaded.
+fn settings(cx: &App) -> &AppSettings {
+    &service::state(cx).read(cx).config().config().settings
+}
+
+/// Why nothing can be changed, if so.
+fn unavailable(cx: &App) -> Option<&'static str> {
+    let state = service::state(cx);
+    let config = state.read(cx).config();
+    if config.loading() {
+        Some(LOADING)
+    } else {
+        config.load_problem().map(|_| UNUSABLE)
     }
 }

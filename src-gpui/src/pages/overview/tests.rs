@@ -1,0 +1,91 @@
+use std::sync::Arc;
+
+use alien_backend::{MockBackend, MockScenario};
+use gpui_kit::{Entity, TestAppContext, VisualTestContext, px, size};
+
+use super::*;
+
+/// Past the tiles and the power modes.
+const TAB_STOPS_TO_THE_HISTORY: usize = 30;
+
+fn page(scenario: MockScenario, cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(cx);
+        crate::backend::init_with(Arc::new(MockBackend::new(scenario)), cx);
+        service::init(None, cx);
+    });
+    let (page, cx) = cx.add_window_view(Page::new);
+    cx.run_until_parked();
+    (page, cx)
+}
+
+fn samples(page: &Page) -> usize {
+    page.history.slots[0].series.samples().count()
+}
+
+#[gpui_kit::test]
+fn the_service_readings_fill_the_page(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::Normal, cx);
+
+    page.read_with(cx, |page, _| {
+        assert!(matches!(page.thermal, Some(Ok(_))));
+        assert!(matches!(page.lighting, Some(Ok(_))));
+        assert_eq!(page.age, None);
+    });
+}
+
+#[gpui_kit::test]
+fn only_a_new_reading_adds_a_sample(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::Normal, cx);
+    let before = page.read_with(cx, |page, _| samples(page));
+
+    // A read of the lights notifies the page, but is no new reading.
+    cx.update(|_, cx| service::send(Request::ReadLighting, cx));
+    cx.run_until_parked();
+    page.read_with(cx, |page, _| assert_eq!(samples(page), before));
+
+    cx.update(|_, cx| service::send(Request::Refresh, cx));
+    cx.run_until_parked();
+    page.read_with(cx, |page, _| assert_eq!(samples(page), before + 1));
+}
+
+#[gpui_kit::test]
+fn an_old_reading_shows_its_age(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::Normal, cx);
+
+    cx.update(|_, cx| {
+        let mut settings = service::state(cx)
+            .read(cx)
+            .config()
+            .config()
+            .settings
+            .clone();
+        settings.monitoring.enabled = false;
+        service::send(Request::ChangeSettings(Box::new(settings)), cx);
+    });
+    cx.run_until_parked();
+
+    page.read_with(cx, |page, _| {
+        assert!(page.age.is_some());
+        assert!(matches!(page.thermal, Some(Ok(_))));
+    });
+}
+
+#[gpui_kit::test]
+fn tabbing_to_a_control_below_the_fold_scrolls_it_into_view(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::Normal, cx);
+    cx.simulate_resize(size(px(1024.), px(528.)));
+    cx.run_until_parked();
+
+    for _ in 0..TAB_STOPS_TO_THE_HISTORY {
+        // A key press makes the next focus change a keyboard one.
+        cx.simulate_keystrokes("a");
+        cx.update(|window, cx| window.focus_next(cx));
+        cx.run_until_parked();
+    }
+
+    page.read_with(cx, |page, _| {
+        assert!(page.reveal.scroll.offset().y < px(0.));
+    });
+}

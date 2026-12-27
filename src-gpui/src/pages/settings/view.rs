@@ -11,10 +11,11 @@ use gpui_kit::{
 };
 
 use super::Page;
-use super::catalog::{Control, Row, Section};
-use super::draft::Toggle;
+use super::catalog::{Control, Row, Section, Shown};
+use super::values::Toggle;
 use crate::components::banner::{BannerKind, banner};
 use crate::components::button::secondary_button;
+use crate::service;
 use crate::theme::size::*;
 
 const LIST_WIDTH: Pixels = px(200.);
@@ -63,7 +64,11 @@ impl Page {
                 page.step_section(step, window, cx);
                 cx.stop_propagation();
             }))
-            .children(Section::ALL.map(|section| self.section_item(section, window, cx)))
+            .children(
+                Section::listed()
+                    .map(|section| self.section_item(section, window, cx))
+                    .collect::<Vec<_>>(),
+            )
     }
 
     fn section_item(
@@ -108,17 +113,36 @@ impl Page {
     }
 
     fn form(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let rows = self.section.rows();
-        let failed = rows.iter().any(|row| self.hardware.read_failed(row.need));
-        let rows: Vec<_> = rows
-            .iter()
+        let listed = |shown| {
+            self.section
+                .rows()
+                .iter()
+                .filter(move |row| row.shown == shown)
+        };
+        let failed = listed(Shown::Always)
+            .chain(listed(Shown::Advanced))
+            .any(|row| self.hardware.read_failed(row.need));
+        let advanced = listed(Shown::Advanced).next().is_some();
+        let open = listed(Shown::Advanced).filter(|_| self.advanced_open);
+        let shown: Vec<_> = listed(Shown::Always).collect();
+        let button_at = shown.len();
+        let mut rows: Vec<_> = shown
+            .into_iter()
+            .chain(open)
             .enumerate()
             .map(|(index, row)| {
                 let row = self.form_row(row, cx);
                 let id = ("reveal-setting", index);
-                self.reveal.block(id, window, cx).child(row)
+                self.reveal
+                    .block(id, window, cx)
+                    .child(row)
+                    .into_any_element()
             })
             .collect();
+        if advanced {
+            let button = self.advanced_button(window, cx);
+            rows.insert(button_at, button);
+        }
         div()
             .id(("settings-form", self.section as usize))
             .track_scroll(&self.reveal.scroll)
@@ -133,10 +157,33 @@ impl Page {
                     .flex_col()
                     .gap(SPACE_2)
                     .child(self.heading(cx))
-                    .when(failed, |form| form.child(self.read_error(cx)))
+                    // One banner at a time, and the service's wins.
+                    .when(failed && !service::has_banner(cx), |form| {
+                        form.child(self.read_error(cx))
+                    })
                     // No gap between rows: the dividers separate them.
                     .child(div().flex().flex_col().children(rows)),
             )
+    }
+
+    fn advanced_button(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let (label, icon) = if self.advanced_open {
+            ("Hide advanced settings", IconName::ChevronDown)
+        } else {
+            ("Show advanced settings", IconName::ChevronRight)
+        };
+        let button = secondary_button("settings-advanced", label, cx)
+            .icon(Icon::new(icon))
+            .on_click(cx.listener(|page, _, _, cx| {
+                page.advanced_open = !page.advanced_open;
+                cx.notify();
+            }));
+        self.reveal
+            .block("reveal-advanced", window, cx)
+            .flex()
+            .py(SPACE_2)
+            .child(button)
+            .into_any_element()
     }
 
     fn heading(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -149,12 +196,7 @@ impl Page {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(self.section.title()),
             )
-            .child(
-                div()
-                    .text_size(TYPE_LABEL)
-                    .text_color(cx.theme().muted_foreground)
-                    .child("Test data. Changes are not saved and have no effect yet."),
-            )
+            .children(super::unavailable(cx).map(|reason| muted(reason, cx)))
     }
 
     fn read_error(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -171,7 +213,8 @@ impl Page {
 
     fn form_row(&self, row: &'static Row, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let locked = self.hardware.lock_reason(row.need);
-        let control = self.control(row, locked.is_some(), cx);
+        let disabled = locked.is_some() || super::unavailable(cx).is_some();
+        let control = self.control(row, disabled, cx);
         div()
             .min_h(ROW_HEIGHT)
             .py(SPACE_1)
@@ -197,8 +240,7 @@ impl Page {
                 .into_any_element(),
             // A locked number is shown as text: there is nothing to edit.
             Control::Input(number) if locked => {
-                let mut draft = self.draft.clone();
-                muted(number.value_mut(&mut draft).to_string(), cx)
+                muted(number.get(super::settings(cx)).to_string(), cx)
             }
             // The input ignores a width of its own.
             Control::Input(number) => div()
@@ -222,8 +264,7 @@ impl Page {
         locked: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let mut draft = self.draft.clone();
-        let on = *toggle.value_mut(&mut draft);
+        let on = toggle.get(super::settings(cx));
         div()
             .flex()
             .items_center()

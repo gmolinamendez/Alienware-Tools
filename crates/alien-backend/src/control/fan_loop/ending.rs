@@ -22,7 +22,7 @@ impl Restore {
                     })
             }
             Self::Panicked => true,
-            Self::AlreadyDisabled => false,
+            Self::AlreadyDisabled | Self::StillOn => false,
         }
     }
 }
@@ -42,9 +42,15 @@ pub(super) fn retry_disable(control: &CoolingControl) -> Restore {
 pub(crate) struct Claim {
     control: Arc<CoolingControl>,
     session: u64,
+    counts: (usize, usize),
 }
 
 impl Claim {
+    /// The machine's fan and sensor counts, which every plan has to fit.
+    pub(super) fn counts(&self) -> (usize, usize) {
+        self.counts
+    }
+
     /// Checks the plan and marks the session's loop as running.
     pub(crate) fn take(
         control: &Arc<CoolingControl>,
@@ -63,6 +69,7 @@ impl Claim {
         Ok(Arc::new(Self {
             control: Arc::clone(control),
             session: permit.session,
+            counts: (capabilities.fan_count, capabilities.sensor_count),
         }))
     }
 }

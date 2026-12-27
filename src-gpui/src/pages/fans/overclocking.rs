@@ -1,17 +1,20 @@
-//! The Overclocking card: CPU temperature limit and XMP profile. Drafts only,
-//! nothing is written.
+//! The Overclocking card: CPU temperature limit and XMP profile. Each is
+//! applied on its own, after its own confirmation.
 
-use alien_backend::BackendError;
+use std::rc::Rc;
+
+use alien_core::XmpProfile;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::select::Select;
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, Entity, Subscription, Window, div};
 
-use super::processor::{HOW_TO_APPLY, Menu, READ_ONLY};
+use super::apply::{Change, apply_button, cooling, write_line};
+use super::processor::Menu;
 use super::{Data, Page};
 use crate::components::card::{CardState, card};
-use crate::components::locked::locked_control;
 use crate::components::slider_field::{DraftChanged, SliderField};
+use crate::service::{Request, Setting};
 use crate::theme::size::*;
 
 const LIMIT_HELP: &str = "The CPU slows itself down when it reaches this temperature. \
@@ -46,17 +49,16 @@ impl TccRange {
         }
     }
 
-    /// The real range, which a refused write names.
-    #[cfg_attr(not(test), expect(dead_code, reason = "nothing is written yet"))]
-    pub(super) fn from_refusal(error: &BackendError) -> Option<Self> {
-        match *error {
-            BackendError::TccOutOfRange { min, max } => Some(Self {
+    /// The real range, once a refused write has named it.
+    pub(super) fn of(current: u8, max: u8, known: Option<(u8, u8)>) -> Self {
+        known.map_or_else(
+            || Self::estimate(current, max),
+            |(min, max)| Self {
                 min,
                 max,
                 estimated: false,
-            }),
-            _ => None,
-        }
+            },
+        )
     }
 }
 
@@ -104,16 +106,21 @@ impl Overclocking {
     fn follow(&mut self, data: &Data, window: &mut Window, cx: &mut Context<Page>) {
         let profile = self
             .profile
-            .get_or_insert_with(|| Menu::new(PROFILES, window, cx));
+            .get_or_insert_with(|| Menu::new(PROFILES.map(Into::into).into(), window, cx));
         profile.follow(data.snapshot.xmp_profile.map(usize::from), window, cx);
+        let known = cooling(cx).tcc_range;
         let Some(tcc) = data.snapshot.tcc else {
             return;
         };
         let last = self.limit_read.replace(tcc.current);
-        if last == Some(tcc.current) {
+        let range = TccRange::of(tcc.current, tcc.max, known);
+        let same_range = self
+            .limit
+            .as_ref()
+            .is_some_and(|limit| limit.range == range);
+        if last == Some(tcc.current) && same_range {
             return;
         }
-        let range = TccRange::estimate(tcc.current, tcc.max);
         match &self.limit {
             // The slider's range is fixed when it is built.
             Some(limit) if limit.range == range => {
@@ -150,21 +157,23 @@ impl Page {
         let mut state = std::mem::take(&mut self.overclocking);
         state.follow(data, window, cx);
         self.overclocking = state;
-        let limit = self.limit_section(data, window, cx);
-        let profile = self.profile_section(data, window, cx);
-        let body = div()
-            .flex()
-            .flex_col()
-            .gap(SPACE_4)
-            .child(limit)
-            .child(profile)
-            .child(muted(HOW_TO_APPLY, cx));
-        card(
-            "Overclocking",
-            CardState::Ready(body.into_any_element()),
-            cx,
-        )
-        .into_any_element()
+        let body = if cooling(cx).overclocking {
+            let limit = self.limit_section(data, window, cx);
+            let profile = self.profile_section(data, window, cx);
+            div()
+                .flex()
+                .flex_col()
+                .gap(SPACE_4)
+                .child(limit)
+                .child(profile)
+                .into_any_element()
+        } else {
+            muted(
+                "Turn on Overclocking controls in Settings to change these.",
+                cx,
+            )
+        };
+        card("Overclocking", CardState::Ready(body), cx).into_any_element()
     }
 
     fn limit_section(
@@ -179,9 +188,17 @@ impl Page {
         let (Some(tcc), Some(limit)) = (data.snapshot.tcc, &self.overclocking.limit) else {
             return muted("The temperature limit could not be read.", cx);
         };
-        let change = limit_change(tcc.current, limit.field.read(cx).value());
-        let apply =
-            locked_control("apply-limit", "Apply limit", READ_ONLY, window, cx).into_any_element();
+        let picked = limit.field.read(cx).value();
+        let change = limit_change(tcc.current, picked);
+        let request = change
+            .clone()
+            .zip(u8::try_from(picked).ok())
+            .map(|(line, celsius)| Change {
+                action: "Set temperature limit",
+                lines: vec![line.into()],
+                request: Rc::new(move || Request::ApplyTcc { celsius }),
+            });
+        let apply = apply_button("apply-limit", "Apply limit", request, window, cx);
         let field = self
             .reveal
             .block("limit", window, cx)
@@ -201,6 +218,7 @@ impl Page {
             })
             .children(change)
             .child(apply)
+            .children(write_line(Setting::Tcc, cx))
             .into_any_element()
     }
 
@@ -217,7 +235,14 @@ impl Page {
         else {
             return muted("The XMP memory profile could not be read.", cx);
         };
-        let change = profile_change(current, menu.picked(cx));
+        let picked = menu.picked(cx);
+        let change = profile_change(current, picked);
+        let profile = picked.and_then(|row| XmpProfile::new(u8::try_from(row).ok()?));
+        let request = change.clone().zip(profile).map(|(line, profile)| Change {
+            action: "Set XMP profile",
+            lines: vec![line.into()],
+            request: Rc::new(move || Request::ApplyXmp { profile }),
+        });
         let label = "XMP memory profile";
         let select = self
             .reveal
@@ -227,8 +252,7 @@ impl Page {
             .gap(SPACE_1)
             .child(label)
             .child(Select::new(&menu.state).accessibility_label(label));
-        let apply = locked_control("apply-profile", "Apply profile", READ_ONLY, window, cx)
-            .into_any_element();
+        let apply = apply_button("apply-profile", "Apply profile", request, window, cx);
         let apply = self
             .reveal
             .block("apply-profile-row", window, cx)
@@ -241,6 +265,7 @@ impl Page {
             .child(muted(XMP_HELP, cx))
             .children(change)
             .child(apply)
+            .children(write_line(Setting::Xmp, cx))
             .into_any_element()
     }
 }

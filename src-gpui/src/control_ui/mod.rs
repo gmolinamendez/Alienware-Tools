@@ -4,6 +4,7 @@
 mod enable;
 mod popover;
 mod text;
+mod written;
 
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, Subscription, Window};
@@ -14,6 +15,8 @@ use crate::components::confirm::{Confirmation, confirm};
 use crate::service::{self, Phase, Request};
 
 use text::{Facts, Notice, Offer};
+
+pub(crate) use written::written;
 
 pub struct ControlUi {
     popover_open: bool,

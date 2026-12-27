@@ -8,11 +8,12 @@ use alien_core::{
     Capabilities, CpuBoost, LightingInventory, TccReading, TemperatureReading, ThermalSnapshot,
 };
 use gpui_kit::component::IndexPath;
-use gpui_kit::{Entity, Focusable as _, Pixels, TestAppContext, VisualTestContext, px, size};
+use gpui_kit::{App, Entity, Focusable as _, Pixels, TestAppContext, VisualTestContext, px, size};
 
 use super::Page;
 use super::overclocking::{TccRange, limit_change, profile_change};
 use super::processor::{boost_change, mode_name, warns_off};
+use crate::service::Request;
 
 /// The mock with a different boost reading, and optionally a crowded machine.
 struct Machine {
@@ -74,10 +75,20 @@ fn boost(plugged_in: u32, on_battery: u32) -> Option<CpuBoost> {
     })
 }
 
+fn allow_overclocking(cx: &mut App) {
+    let service = crate::service::state(cx);
+    let mut settings = service.read(cx).config().config().settings.clone();
+    settings.cooling.overclocking_controls = true;
+    crate::service::send(Request::ChangeSettings(Box::new(settings)), cx);
+}
+
 fn page(machine: Machine, cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
     cx.update(|cx| {
         gpui_kit::init(cx);
         crate::theme::init(cx);
+        crate::backend::init(cx);
+        crate::service::init(None, cx);
+        allow_overclocking(cx);
     });
     let (page, cx) = cx.add_window_view(move |_, cx| Page::with_backend(Arc::new(machine), cx));
     cx.run_until_parked();
@@ -100,7 +111,8 @@ fn a_failed_boost_read_keeps_the_rest_of_the_page(cx: &mut TestAppContext) {
 
     page.update(cx, |page, _| {
         assert!(page.failure.is_none());
-        assert!(page.data.as_ref().is_some_and(|data| data.boost.is_err()));
+        assert!(page.data.is_some());
+        assert!(page.boost.as_ref().is_some_and(Result::is_err));
     });
 }
 
@@ -169,12 +181,8 @@ fn the_limit_range_is_an_estimate_until_a_refusal_names_it() {
     assert_eq!(bounds(100, 100), (85, 100, true));
     assert_eq!(bounds(70, 100), (70, 100, true));
     assert_eq!(bounds(10, 10), (1, 10, true));
-    let refused = BackendError::TccOutOfRange { min: 60, max: 100 };
-    let real = TccRange::from_refusal(&refused);
-    assert_eq!(
-        real.map(|range| (range.min, range.estimated)),
-        Some((60, false))
-    );
+    let known = TccRange::of(100, 100, Some((60, 100)));
+    assert_eq!((known.min, known.estimated), (60, false));
 }
 
 fn offset(page: &Entity<Page>, cx: &mut VisualTestContext) -> Pixels {

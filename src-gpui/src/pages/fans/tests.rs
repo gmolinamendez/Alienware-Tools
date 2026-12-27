@@ -13,6 +13,8 @@ fn page(scenario: MockScenario, cx: &mut TestAppContext) -> (Entity<Page>, &mut 
     cx.update(|cx| {
         gpui_kit::init(cx);
         crate::theme::init(cx);
+        crate::backend::init(cx);
+        crate::service::init(None, cx);
     });
     let backend = Arc::new(MockBackend::new(scenario));
     let (page, cx) = cx.add_window_view(move |_, cx| Page::with_backend(backend, cx));

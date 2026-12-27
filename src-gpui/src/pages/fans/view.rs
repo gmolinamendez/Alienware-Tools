@@ -7,13 +7,14 @@ use gpui_kit::prelude::*;
 use gpui_kit::{Context, Pixels, Window, div, px};
 
 use super::all_fans::missing_curves;
+use super::apply::{cooling, write_line};
 use super::draft::Command;
 use super::{Data, Page};
 use crate::components::banner::{BannerKind, banner};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
 use crate::components::empty::empty_state;
-use crate::components::locked::locked_control;
+use crate::service::Setting;
 use crate::theme::size::*;
 
 const SIDE_WIDTH: Pixels = px(280.);
@@ -25,7 +26,9 @@ const MESSAGE_HEIGHT: Pixels = px(160.);
 /// The window height that is not the curve column: title, tabs, status bar,
 /// mode bar and padding.
 const OUTSIDE_COLUMN: Pixels = px(188.);
-const CANNOT_APPLY: &str = "Fan curves cannot be applied yet.";
+/// Design 6.1.
+const CHOOSE_A_MODE: &str = "Before using manual fan control, choose a normal power mode above and \
+                             apply it. The app returns to it when you turn control off.";
 
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -140,7 +143,7 @@ impl Page {
         let table = self.reveal.block("table", window, cx).child(table);
         column
             .child(toolbar)
-            .child(self.curve_notes(data, drops, missing, cx))
+            .child(self.curve_notes(drops, missing, cx))
             .child(plot)
             .child(table)
     }
@@ -148,7 +151,6 @@ impl Page {
     /// Warnings and the values that the plot shows only as shapes.
     fn curve_notes(
         &self,
-        data: &Data,
         drops: bool,
         missing: Option<String>,
         cx: &Context<Self>,
@@ -159,6 +161,7 @@ impl Page {
         let percent = |boost: Option<u8>| {
             boost.map_or_else(|| "--".to_string(), |boost| format!("{boost} %"))
         };
+        let cooling = cooling(cx);
         let demanded = self.draft.demanded_boost(|sensor| self.temperature(sensor));
         let readout = match self.hover {
             Some(at) => format!("{} °C, {} %", at.temperature, at.boost),
@@ -176,9 +179,13 @@ impl Page {
             .flex()
             .flex_col()
             .gap(SPACE_1)
-            .when(Self::outside_manual(data), |notes| {
-                notes.child(line("Curves apply only in Manual mode.", muted))
+            .when(cooling.on && !cooling.has_return_mode, |notes| {
+                notes.child(line(CHOOSE_A_MODE, warning))
             })
+            .when(cooling.curves_running, |notes| {
+                notes.child(line("The fans are following the curves.", muted))
+            })
+            .children(write_line(Setting::Curves, cx))
             .when(drops, |notes| {
                 notes.child(line("Boost drops as temperature rises", warning))
             })
@@ -215,7 +222,7 @@ impl Page {
             button("revert", "Revert", Command::Discard),
         ];
         let for_all = (data.snapshot.fans.len() > 1).then(|| {
-            secondary_button("all-fans", "Use this curve for all fans", cx)
+            secondary_button("all-fans", "Copy to all fans", cx)
                 .on_click(cx.listener(|page, _, window, cx| page.use_for_all_fans(window, cx)))
         });
         div()
@@ -226,13 +233,7 @@ impl Page {
             .child(div().flex_1().child(name))
             .children(buttons)
             .children(for_all)
-            .child(locked_control(
-                "apply-curve",
-                "Apply",
-                CANNOT_APPLY,
-                window,
-                cx,
-            ))
+            .child(self.apply_curves(data, window, cx))
     }
 
     fn without_data(&self, cx: &mut Context<Self>) -> impl IntoElement {

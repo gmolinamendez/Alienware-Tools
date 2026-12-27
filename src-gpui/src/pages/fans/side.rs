@@ -7,12 +7,26 @@ use gpui_kit::component::{ActiveTheme as _, Selectable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, Window, div};
 
+use std::rc::Rc;
+
+use super::apply::{Change, apply_button, cooling, write_line};
 use super::{Data, Page, series_color};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
-use crate::components::locked::locked_control;
 use crate::components::power_mode::{PowerModeOption, Ratings};
+use crate::service::{Request, Setting};
 use crate::theme::size::*;
+
+/// The backend only counts the states, so their IDs are not read.
+fn state_label(index: usize) -> String {
+    if index == 0 {
+        PowerModeOption::from_raw(PowerMode::MANUAL_RAW)
+            .plain_name
+            .to_string()
+    } else {
+        format!("Power state {index}")
+    }
+}
 
 impl Page {
     pub(super) fn mode_bar(
@@ -38,16 +52,16 @@ impl Page {
             Some(false) => "Off",
             None => "--",
         };
+        // Manual mode needs a normal mode to go back to.
+        let manual_locked = self.chosen_state == Some(0) && !cooling(cx).has_return_mode;
+        let change = (self.chosen_state.filter(|_| !manual_locked)).map(|index| Change {
+            action: "Apply power mode",
+            lines: vec![format!("Power mode: {current} → {}", state_label(index)).into()],
+            request: Rc::new(move || Request::ApplyPowerMode { index }),
+        });
+        let apply = apply_button("apply-mode", "Apply mode", change, window, cx);
         let states = (0..data.capabilities.power_state_count).map(|index| {
-            // The backend only counts the states, so their IDs are not read.
-            let label = if index == 0 {
-                PowerModeOption::from_raw(PowerMode::MANUAL_RAW)
-                    .plain_name
-                    .to_string()
-            } else {
-                format!("Power state {index}")
-            };
-            secondary_button(("power-state", index), label, cx)
+            secondary_button(("power-state", index), state_label(index), cx)
                 .selected(self.chosen_state == Some(index))
                 .on_click(cx.listener(move |page, _, _, cx| {
                     page.chosen_state = Some(index);
@@ -65,13 +79,8 @@ impl Page {
                 bar.child(format!("G-Mode: {g_mode}"))
             })
             .children(states)
-            .child(locked_control(
-                "apply-mode",
-                "Apply mode",
-                "Read-only. Enable control to apply.",
-                window,
-                cx,
-            ))
+            .child(apply)
+            .children(write_line(Setting::PowerMode, cx))
     }
 
     pub(super) fn fan_list(
@@ -190,14 +199,6 @@ impl Page {
             })
             .child(title.child(dot).child(drives))
             .child(detail)
-    }
-
-    /// Whether the machine is known to be in a mode where curves do not act.
-    pub(super) fn outside_manual(data: &Data) -> bool {
-        data.snapshot
-            .power_mode
-            .as_ref()
-            .is_some_and(|mode| mode.raw != PowerMode::MANUAL_RAW)
     }
 }
 

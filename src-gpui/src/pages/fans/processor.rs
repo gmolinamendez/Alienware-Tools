@@ -1,25 +1,64 @@
 //! The right column, and its Processor card: CPU boost mode plugged in and on
-//! battery. Drafts only, nothing is written.
+//! battery.
 
 use alien_core::{CpuBoost, CpuBoostMode};
-use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
+use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
 use gpui_kit::component::{ActiveTheme as _, IndexPath};
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, Entity, Pixels, SharedString, Subscription, Window, div, px};
+use gpui_kit::{App, Context, Entity, Pixels, SharedString, Subscription, Window, div, px};
 
+use std::rc::Rc;
+
+use super::apply::{Change, apply_button, write_line};
 use super::{Data, Page};
+use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
-use crate::components::locked::locked_control;
+use crate::service::{Request, Setting};
 use crate::theme::size::*;
 
 const COLUMN_WIDTH: Pixels = px(244.);
 const WIDE_COLUMN_WIDTH: Pixels = px(312.);
-// The hint sits beside the button, so it stays short enough for the narrow column.
-pub(super) const READ_ONLY: &str = "Read-only";
-pub(super) const HOW_TO_APPLY: &str = "Enable control to apply.";
 const OFF_WARNING: &str = "Off while plugged in makes the PC much slower under load.";
 
-pub(super) type Options = SearchableVec<SharedString>;
+pub(super) type Options<I> = SearchableVec<I>;
+
+/// A boost mode in the menu, with what it does under its name.
+#[derive(Clone)]
+pub(super) struct ModeItem {
+    name: SharedString,
+    sentence: SharedString,
+}
+
+impl SelectItem for ModeItem {
+    type Value = SharedString;
+
+    fn title(&self) -> SharedString {
+        self.name.clone()
+    }
+
+    fn value(&self) -> &SharedString {
+        &self.name
+    }
+
+    fn render(&self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        let sentence = div().text_size(TYPE_LABEL).text_color(muted);
+        div()
+            .flex()
+            .flex_col()
+            .child(self.name.clone())
+            .child(sentence.child(self.sentence.clone()))
+    }
+}
+
+fn mode_items() -> Vec<ModeItem> {
+    MODES
+        .map(|(name, sentence)| ModeItem {
+            name: name.into(),
+            sentence: sentence.into(),
+        })
+        .into()
+}
 
 /// In the order of the Windows codes, so a code is also a menu row.
 const MODES: [(&str, &str); 5] = [
@@ -38,25 +77,17 @@ const MODES: [(&str, &str); 5] = [
 const SUPPLIES: [&str; 2] = ["Plugged in", "On battery"];
 
 /// A menu that keeps the user's pick while readings arrive.
-pub(super) struct Menu {
-    pub(super) state: Entity<SelectState<Options>>,
+pub(super) struct Menu<I: SelectItem + 'static = SharedString> {
+    pub(super) state: Entity<SelectState<Options<I>>>,
     /// The row the machine reported when last looked at.
     read: Option<usize>,
     _changed: Subscription,
 }
 
-impl Menu {
-    pub(super) fn new<'a>(
-        labels: impl IntoIterator<Item = &'a str>,
-        window: &mut Window,
-        cx: &mut Context<Page>,
-    ) -> Self {
-        let options: Vec<SharedString> = labels
-            .into_iter()
-            .map(|label| label.to_owned().into())
-            .collect();
-        let state = cx.new(|cx| SelectState::new(SearchableVec::new(options), None, window, cx));
-        let changed = cx.subscribe(&state, |_, _, _: &SelectEvent<Options>, cx| cx.notify());
+impl<I: SelectItem + 'static> Menu<I> {
+    pub(super) fn new(items: Vec<I>, window: &mut Window, cx: &mut Context<Page>) -> Self {
+        let state = cx.new(|cx| SelectState::new(SearchableVec::new(items), None, window, cx));
+        let changed = cx.subscribe(&state, |_, _, _: &SelectEvent<Options<I>>, cx| cx.notify());
         Self {
             state,
             read: None,
@@ -131,30 +162,36 @@ impl Page {
             .flex()
             .flex_col()
             .gap(SPACE_3)
-            .child(self.processor_card(data, window, cx))
+            .child(self.processor_card(window, cx))
             .child(self.overclocking_card(data, window, cx))
     }
 
     fn processor_card(
         &mut self,
-        data: &Data,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
-        let menus = self.boost_menus.get_or_insert_with(|| {
-            SUPPLIES.map(|_| Menu::new(MODES.map(|mode| mode.0), window, cx))
-        });
-        let reading = data.boost.as_ref().ok().map(codes);
+        let menus = self
+            .boost_menus
+            .get_or_insert_with(|| SUPPLIES.map(|_| Menu::new(mode_items(), window, cx)));
+        let reading = self.boost.as_ref().and_then(|boost| boost.as_ref().ok());
+        let reading = reading.map(codes);
         for (row, menu) in menus.iter_mut().enumerate() {
             let read = reading.and_then(|reading| mode_row(reading[row]));
             menu.follow(read, window, cx);
         }
-        let body = match &data.boost {
-            Ok(boost) => self.boost_controls(codes(boost), window, cx),
-            Err(error) => div()
-                .text_color(cx.theme().muted_foreground)
+        let muted = cx.theme().muted_foreground;
+        let body = match (reading, &self.boost) {
+            (Some(current), _) => self.boost_controls(current, window, cx),
+            (None, Some(Err(error))) => div()
+                .flex()
+                .flex_col()
+                .gap(SPACE_2)
+                .text_color(muted)
                 .child(format!("CPU boost mode could not be read: {error}"))
+                .child(refresh(cx))
                 .into_any_element(),
+            _ => div().text_color(muted).child("Reading…").into_any_element(),
         };
         card("Processor", CardState::Ready(body), cx).into_any_element()
     }
@@ -190,24 +227,60 @@ impl Page {
                     .child(note(format!("Now: {}", mode_name(current[row]))))
             })
             .collect();
-        let changes = (0..SUPPLIES.len())
-            .filter_map(|row| boost_change(SUPPLIES[row], current[row], picked[row]));
-        let apply =
-            locked_control("apply-boost", "Apply", READ_ONLY, window, cx).into_any_element();
+        let changes: Vec<SharedString> = (0..SUPPLIES.len())
+            .filter_map(|row| boost_change(SUPPLIES[row], current[row], picked[row]))
+            .map(Into::into)
+            .collect();
+        let apply = apply_button(
+            "apply-boost",
+            "Apply",
+            boost_request(current, picked, changes.clone()),
+            window,
+            cx,
+        );
         div()
             .flex()
             .flex_col()
             .gap(SPACE_3)
             .children(fields)
-            .children(changes.map(|change| div().child(change)))
+            .children(changes.into_iter().map(|change| div().child(change)))
             .child(
                 self.reveal
                     .block("apply-boost-row", window, cx)
-                    .child(apply),
+                    .flex()
+                    .gap(SPACE_2)
+                    .child(apply)
+                    .child(refresh(cx)),
             )
-            .child(note(HOW_TO_APPLY.to_owned()))
+            .children(write_line(Setting::CpuBoost, cx))
             .into_any_element()
     }
+}
+
+fn refresh(cx: &mut Context<Page>) -> impl IntoElement + use<> {
+    secondary_button("refresh-boost", "Refresh", cx)
+        .on_click(cx.listener(|page, _, _, cx| page.read_boost(cx)))
+}
+
+/// The change to send, if both menus have a mode to send.
+fn boost_request(
+    current: [u32; 2],
+    picked: [Option<usize>; 2],
+    lines: Vec<SharedString>,
+) -> Option<Change> {
+    let mode = |row: usize| {
+        let code = picked[row].map_or(Some(current[row]), |picked| u32::try_from(picked).ok());
+        code.and_then(CpuBoostMode::from_code)
+    };
+    let (plugged_in, on_battery) = (mode(0)?, mode(1)?);
+    (!lines.is_empty()).then(|| Change {
+        action: "Apply CPU boost mode",
+        lines,
+        request: Rc::new(move || Request::ApplyCpuBoost {
+            plugged_in,
+            on_battery,
+        }),
+    })
 }
 
 fn codes(boost: &CpuBoost) -> [u32; 2] {

@@ -1,0 +1,148 @@
+//! The page's side of cooling control: the Apply buttons, what each one asks
+//! before it sends, and what became of the latest write.
+
+use std::rc::Rc;
+
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _};
+use gpui_kit::prelude::*;
+use gpui_kit::{AnyElement, App, Context, SharedString, Window, div};
+
+use super::{Data, Page};
+use crate::components::confirm::{Confirmation, confirm};
+use crate::components::locked::locked_control;
+use crate::control_ui::written;
+use crate::service::{self, Phase, Request, Setting, WriteOutcome};
+use crate::theme::size::*;
+
+const NO_RETURN_MODE: &str = "Choose a normal power mode first.";
+
+/// What the page needs to know about cooling control.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Cooling {
+    pub(super) on: bool,
+    pub(super) busy: bool,
+    pub(super) curves_running: bool,
+    /// Whether a normal power mode to go back to is known.
+    pub(super) has_return_mode: bool,
+    /// The "Overclocking controls" setting.
+    pub(super) overclocking: bool,
+    pub(super) tcc_range: Option<(u8, u8)>,
+}
+
+pub(super) fn cooling(cx: &App) -> Cooling {
+    let service = service::state(cx);
+    let service = service.read(cx);
+    let control = service.control();
+    Cooling {
+        on: control.phase() == Phase::On,
+        busy: control.in_flight(),
+        curves_running: control.curves_running(),
+        has_return_mode: control.return_mode().is_some(),
+        overclocking: service
+            .config()
+            .config()
+            .settings
+            .cooling
+            .overclocking_controls,
+        tcc_range: control.tcc_range(),
+    }
+}
+
+/// One change waiting to be applied.
+pub(super) struct Change {
+    /// Names the action, on the dialog and its button.
+    pub(super) action: &'static str,
+    pub(super) lines: Vec<SharedString>,
+    pub(super) request: Rc<dyn Fn() -> Request>,
+}
+
+/// Locked while control is off, and unavailable while there is nothing to
+/// apply. It only ever opens the confirmation.
+pub(super) fn apply_button(
+    id: &'static str,
+    label: &'static str,
+    change: Option<Change>,
+    window: &mut Window,
+    cx: &mut Context<Page>,
+) -> AnyElement {
+    let cooling = cooling(cx);
+    if !cooling.on {
+        return locked_control(id, label, "Control is off", window, cx).into_any_element();
+    }
+    Button::new(id)
+        .label(label)
+        .primary()
+        .large()
+        .h(CONTROL_HEIGHT)
+        .disabled(change.is_none() || cooling.busy)
+        .when_some(change, |button, change| {
+            button.on_click(move |_, window, cx| ask(&change, window, cx))
+        })
+        .into_any_element()
+}
+
+fn ask(change: &Change, window: &mut Window, cx: &mut App) {
+    let confirmation = Confirmation {
+        title: change.action.into(),
+        changes: change.lines.clone(),
+        action: change.action.into(),
+        destructive: false,
+    };
+    let request = change.request.clone();
+    confirm(
+        confirmation,
+        move |_, cx| service::send(request(), cx),
+        window,
+        cx,
+    );
+}
+
+/// How the latest write of `setting` went, to show beside its control.
+pub(super) fn write_line(setting: Setting, cx: &App) -> Option<AnyElement> {
+    let service = service::state(cx);
+    let write = service.read(cx).control().last_write()?;
+    if write.setting != setting {
+        return None;
+    }
+    let color = match write.outcome {
+        WriteOutcome::Confirmed => cx.theme().muted_foreground,
+        _ => cx.theme().warning,
+    };
+    let line = div().text_color(color).child(written(write));
+    Some(line.into_any_element())
+}
+
+impl Page {
+    /// Sends every curve in use. The loop needs a mode to go back to first.
+    pub(super) fn apply_curves(
+        &self,
+        data: &Data,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let cooling = cooling(cx);
+        if cooling.on && !cooling.has_return_mode {
+            return locked_control("apply-curve", "Apply", NO_RETURN_MODE, window, cx)
+                .into_any_element();
+        }
+        let curves = self.draft.saved(&data.snapshot.temperatures);
+        let fans = &data.snapshot.fans;
+        let lines = fans.iter().enumerate().filter_map(|(position, fan)| {
+            let sensors: Vec<&str> = curves
+                .iter()
+                .filter(|curve| curve.fan == position)
+                .map(|curve| curve.sensor_name.as_str())
+                .collect();
+            (!sensors.is_empty())
+                .then(|| format!("{} follows {}", fan.name(), sensors.join(", ")).into())
+        });
+        let lines: Vec<SharedString> = lines.collect();
+        let change = (!curves.is_empty()).then(|| Change {
+            action: "Apply fan curve",
+            lines,
+            request: Rc::new(move || Request::ApplyCurves(curves.clone())),
+        });
+        apply_button("apply-curve", "Apply", change, window, cx)
+    }
+}

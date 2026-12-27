@@ -1,6 +1,8 @@
-//! Fans page: modes, fans, sensors and the draft fan curves. Read-only.
+//! Fans page: modes, fans, sensors, fan curves and CPU settings. Nothing is
+//! written without cooling control and a confirmation.
 
 mod all_fans;
+mod apply;
 mod draft;
 mod geometry;
 mod overclocking;
@@ -23,7 +25,9 @@ use std::time::Duration;
 use alien_backend::{BackendError, ReadBackend};
 use alien_core::{Capabilities, CpuBoost, CurvePoint, ThermalSnapshot};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Bounds, Context, FocusHandle, Hsla, Pixels, ScrollHandle, Task, Window};
+use gpui_kit::{
+    App, Bounds, Context, FocusHandle, Hsla, Pixels, ScrollHandle, Subscription, Task, Window,
+};
 
 use crate::backend::backend;
 use crate::components::confirm::{Confirmation, confirm};
@@ -32,7 +36,7 @@ use crate::theme;
 use draft::{Draft, Refusal};
 use overclocking::Overclocking;
 use plot::Drag;
-use processor::Menu;
+use processor::{Menu, ModeItem};
 use table::Column;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
@@ -41,8 +45,6 @@ const POLL_INTERVAL: Duration = Duration::from_secs(5);
 struct Data {
     capabilities: Capabilities,
     snapshot: ThermalSnapshot,
-    /// Kept apart: without it the rest of the page still works.
-    boost: Result<CpuBoost, BackendError>,
 }
 
 pub struct Page {
@@ -69,7 +71,12 @@ pub struct Page {
     reveal: Reveal,
     hover: Option<CurvePoint>,
     /// Plugged in and on battery. Built by the first draw with data.
-    boost_menus: Option<[Menu; 2]>,
+    boost_menus: Option<[Menu<ModeItem>; 2]>,
+    /// Read when the page opens, after a change and on Refresh, never on a
+    /// poll: it starts a process. Without it the rest of the page still works.
+    boost: Option<Result<CpuBoost, BackendError>>,
+    control_busy: bool,
+    _control_changed: Subscription,
     overclocking: Overclocking,
 }
 
@@ -88,6 +95,15 @@ impl Page {
                     break;
                 }
             }
+        });
+        let service = crate::service::state(cx);
+        let control_changed = cx.observe(&service, |page: &mut Self, service, cx| {
+            let busy = service.read(cx).control().in_flight();
+            // Something was just applied or put back.
+            if std::mem::replace(&mut page.control_busy, busy) && !busy {
+                page.read_boost(cx);
+            }
+            cx.notify();
         });
         let mut page = Self {
             backend,
@@ -108,10 +124,28 @@ impl Page {
             reveal: Reveal::default(),
             hover: None,
             boost_menus: None,
+            boost: None,
+            control_busy: false,
+            _control_changed: control_changed,
             overclocking: Overclocking::default(),
         };
         page.read(cx);
+        page.read_boost(cx);
         page
+    }
+
+    fn read_boost(&mut self, cx: &mut Context<Self>) {
+        let backend = self.backend.clone();
+        let read = cx.background_spawn(async move { backend.cpu_boost() });
+        cx.spawn(async move |page, cx| {
+            let boost = read.await;
+            // The page is gone if the window closed.
+            let _ = page.update(cx, |page, cx| {
+                page.boost = Some(boost);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn poll(&mut self, cx: &mut Context<Self>) {
@@ -140,7 +174,6 @@ impl Page {
             Ok::<_, BackendError>(Data {
                 capabilities: backend.capabilities()?,
                 snapshot: backend.thermal_snapshot()?,
-                boost: backend.cpu_boost(),
             })
         });
         self.reading = Some(cx.spawn(async move |page, cx| {

@@ -132,6 +132,10 @@ fn a_pinned_folder_cannot_be_moved() -> TestResult {
     assert!(fs::rename(&app, parent.join("moved")).is_err());
     assert!(fs::rename(&parent, folder.path.join("moved")).is_err());
     assert_eq!(fs::read_dir(&app)?.count(), 1);
+    // Nor can the pin be deleted, which would leave the folder empty.
+    for entry in fs::read_dir(&app)? {
+        assert!(fs::remove_file(entry?.path()).is_err());
+    }
 
     drop(pin);
     assert_eq!(fs::read_dir(&app)?.count(), 0);

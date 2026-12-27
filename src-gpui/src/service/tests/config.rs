@@ -110,6 +110,8 @@ fn a_change_made_while_loading_is_ignored(cx: &mut TestAppContext) {
 
 fn a_change_made_while_loading_is_ignored_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     let folder = Folder::new()?;
+    // With a file that loads, the load itself would replace the change.
+    std::fs::write(folder.store().path(), "not a settings file")?;
     cx.update(|cx| {
         crate::backend::init(cx);
         super::super::init(Some(folder.store()), cx);

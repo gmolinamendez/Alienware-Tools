@@ -23,6 +23,8 @@ fn stuck_then_stopped(recovers: bool) -> Result<(Rig, LoopReport), Box<dyn std::
     let (events, received) = mpsc::channel();
     let control = Arc::clone(&rig.control);
     let running = FanLoop::start(control, &permit, plan()?, QUICK, events)?;
+    // A restore that fails is kept, so an early one would be run again.
+    rig.plans().fails = Some("/qh");
     rig.machine().tool_missing = true;
     let first = received.recv_timeout(DEADLINE)?;
     assert!(matches!(first, LoopEvent::StuckInManualMode(_)));
@@ -30,6 +32,7 @@ fn stuck_then_stopped(recovers: bool) -> Result<(Rig, LoopReport), Box<dyn std::
     thread::sleep(Duration::from_millis(100));
     assert_eq!(rig.plans().runs, 0, "powercfg ran between fan tries");
 
+    rig.plans().fails = None;
     let report = if recovers {
         rig.machine().tool_missing = false;
         match received.recv_timeout(DEADLINE)? {

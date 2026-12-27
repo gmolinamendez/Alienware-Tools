@@ -17,7 +17,7 @@ pub(super) struct Plans {
     /// Plugged in and on battery, by plan.
     values: BTreeMap<String, [u32; 2]>,
     /// Commands starting with this fail.
-    fails: Option<&'static str>,
+    pub(super) fails: Option<&'static str>,
     hangs: bool,
     /// How long every run takes.
     delay: Duration,

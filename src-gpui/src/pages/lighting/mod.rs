@@ -227,11 +227,14 @@ impl Page {
         let columns = div().flex().gap(layout.gap).child(rail).child(main);
         if layout.stacked {
             div()
+                .id("lighting-stack")
+                .size_full()
+                .overflow_y_scroll()
                 .flex()
                 .flex_col()
                 .gap(layout.gap)
-                .child(columns)
-                .child(inspector)
+                .child(columns.flex_none())
+                .child(div().flex_none().child(inspector))
                 .into_any_element()
         } else {
             columns.h_full().child(inspector).into_any_element()

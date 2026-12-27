@@ -4,16 +4,6 @@ An AI agent (Claude, Gemini or another) asks the running app to change fans, pow
 CPU boost mode:
 "make a quiet plan", "speed up the fans". This is a design. Nothing here is built.
 
-## Question for the owner
-
-**While AI control is on, should each new agent connection also need a click in the app?**
-
-Without the click, every program running under your Windows account can send the same requests as
-your agent for as long as AI control is on. **Recommendation: yes.** The app shows the connecting
-program's path with "Allow" and "Refuse", once per connection. A program that is not elevated
-cannot click that button for you. The rest of this design assumes yes; with no, only the approval
-step goes away.
-
 ## 1. Rules
 
 | # | Rule | From |
@@ -24,6 +14,7 @@ step goes away.
 | R4 | TCC, XMP, power-button lights, G-Mode and turning control on are never available to an agent. Turning control off always is. | Orchestrator |
 | R5 | The app shows that AI control is on, lists what the agent changed, and has one button that stops it and puts things back. | Orchestrator |
 | R6 | Reading state and preparing drafts work without AI control. A draft changes nothing. | Orchestrator |
+| R7 | Each new agent connection also needs a click on "Allow" in the app, once per connection. The app shows the connecting program's path with "Allow" and "Refuse". Without it, every program under your Windows account could send the same requests while AI control is on. A program that is not elevated cannot click that button. | Owner |
 
 R4 is read strictly: the decision says these are confirmed by the owner in the app, never by an
 agent. This design has no request for them at all, so an agent cannot even raise the dialog. The
@@ -145,8 +136,9 @@ Checked when applied, and enforced while the curve runs:
    raise a fan but never lower it (`control/fan_loop/step.rs`).
 
 **Which sensors are the CPU and GPU** comes from `featured_sensors`
-(`crates/alien-core/src/sensors.rs`), which reads names the user can change. If either is not
-recognised, the table uses every readable sensor at all temperatures, rule 2 cannot apply, no fan
+(`crates/alien-core/src/sensors.rs`), which reads names the user can change and gives each
+featured sensor a kind: `Processor`, `Graphics` or `Other`. Only the kind counts, never the place.
+If no featured sensor is `Processor`, or none is `Graphics`, the table uses every readable sensor at all temperatures, rule 2 cannot apply, no fan
 is lowered while any sensor is unread, and the app and the answer say why. A sensor wrongly named
 "CPU" by the user would be believed below 80 °C.
 
@@ -212,9 +204,8 @@ Today's code cannot do the first two:
    ends it with `ModeChanged` (`control/fan_loop/step.rs:85-87`).
 3. An origin on each request, so an agent's mode change leaves `return_mode` and `known_modes`
    alone.
-4. The least-boost rule of 5.1 as an option of the loop, and `featured_sensors` must say whether
-   the CPU and GPU were recognised by name: today it fills an unrecognised place with another
-   sensor without saying so.
+4. The least-boost rule of 5.1 as an option of the loop. It takes the CPU and GPU from the
+   `SensorKind` of `featured_sensors`.
 5. One queue for owner and agent writes. AI state is checked when a request runs, not when it
    arrives. Owner actions go first.
 6. AI state that starts off, is never saved, and ends on the events of section 6.

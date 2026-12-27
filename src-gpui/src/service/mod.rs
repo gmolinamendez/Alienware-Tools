@@ -28,7 +28,7 @@ use alien_core::{AppSettings, CpuBoostMode, FanSettings, Profiles, SavedCurve, X
 use alien_store::Store;
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task, Window};
 
-pub use banner::banner;
+pub use banner::{banner, has_banner};
 pub use config::ConfigState;
 pub use control::{Control, CurveRefusal, LastWrite, Phase, Setting, WriteOutcome};
 pub use lighting::Lighting;

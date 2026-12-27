@@ -5,7 +5,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
-use std::time::Duration;
 
 use alien_backend::{
     BackendError, CoolingControl, CoolingPermit, DisableError, DisableReport, FanLoop, FanPlan,
@@ -14,12 +13,7 @@ use alien_backend::{
 use alien_core::{PowerMode, Readback};
 
 use super::{LastWrite, Setting, WriteOutcome};
-
-/// The pause between two steps of the fan loop. Not measured on hardware.
-pub(super) const LOOP_INTERVAL: Duration = Duration::from_secs(1);
-/// The longest the fans are held without a good reading. It must exceed the
-/// interval and the backend's longest read. Not measured on hardware.
-pub(super) const MAX_READING_GAP: Duration = Duration::from_secs(12);
+use crate::service::timing::{LOOP_INTERVAL, MAX_READING_GAP};
 
 pub(super) type Disabled = Result<DisableReport, DisableError>;
 
@@ -232,4 +226,25 @@ fn not_started(error: StartError) -> WriteOutcome {
 fn normal(mode: PowerMode) -> Option<u8> {
     let usable = mode.raw != PowerMode::MANUAL_RAW && mode.raw != PowerMode::G_MODE_RAW;
     usable.then_some(mode.raw)
+}
+
+#[cfg(test)]
+mod tests {
+    use alien_backend::ThermalWriter;
+
+    use super::*;
+    use crate::service::options::Tools;
+
+    /// Otherwise every start on hardware is refused. Nothing is run.
+    #[test]
+    fn the_reading_gap_fits_the_real_backend() {
+        let tools = Tools {
+            fan: "C:\\none\\alienfan-cli.exe".into(),
+            lights: "C:\\none\\alienrgb-cli.exe".into(),
+        };
+
+        let longest_read = crate::backend::hardware(tools).max_read_time();
+
+        assert!(LOOP_INTERVAL + longest_read < MAX_READING_GAP);
+    }
 }

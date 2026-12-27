@@ -19,6 +19,7 @@ pub mod options;
 mod telemetry;
 #[cfg(test)]
 mod tests;
+pub(crate) mod timing;
 
 use std::sync::Arc;
 

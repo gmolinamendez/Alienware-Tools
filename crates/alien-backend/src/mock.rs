@@ -2,11 +2,13 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use alien_core::{
-    Capabilities, Celsius, DetectedDevice, DetectedLight, DetectedZone, FanReading, FanRole,
-    LightingInventory, PowerMode, Rpm, TccReading, TemperatureReading, ThermalSnapshot,
+    Capabilities, Celsius, CpuBoost, DetectedDevice, DetectedLight, DetectedZone, FanReading,
+    FanRole, LightingInventory, PowerMode, Rpm, TccReading, TemperatureReading, ThermalSnapshot,
 };
 
-use crate::control::{Action, Command, ThermalWriter, Written};
+use crate::control::{
+    Action, Command, PlanAction, PlanBoost, PlanWrite, Supply, ThermalWriter, Written,
+};
 use crate::{BackendError, ReadBackend};
 
 /// Power modes by index, with index 0 as manual mode.
@@ -46,6 +48,7 @@ struct MockState {
     boosts: [u32; 4],
     tcc: u8,
     xmp_profile: u8,
+    cpu_boost: CpuBoost,
 }
 
 impl Default for MockState {
@@ -55,6 +58,10 @@ impl Default for MockState {
             boosts: [0; 4],
             tcc: 100,
             xmp_profile: 0,
+            cpu_boost: CpuBoost {
+                plugged_in: 2,
+                on_battery: 2,
+            },
         }
     }
 }
@@ -119,6 +126,13 @@ impl ReadBackend for MockBackend {
         })
     }
 
+    fn cpu_boost(&self) -> Result<CpuBoost, BackendError> {
+        match self.scenario {
+            MockScenario::Unavailable => Err(BackendError::Unavailable),
+            _ => Ok(self.state().cpu_boost),
+        }
+    }
+
     fn lighting_inventory(&self) -> Result<LightingInventory, BackendError> {
         match self.scenario {
             MockScenario::NoLightDevice => return Err(BackendError::NoLightDevice),
@@ -166,8 +180,6 @@ impl ThermalWriter for MockBackend {
                     *fan = u32::from(boost);
                 }
             }
-            // Cannot be read back, so there is nothing to keep.
-            Action::CpuBoost { .. } => {}
             Action::Tcc(celsius) => state.tcc = *celsius,
             Action::Xmp(profile) => state.xmp_profile = profile.get(),
         }
@@ -176,6 +188,24 @@ impl ThermalWriter for MockBackend {
             sent: Ok(announced),
             after: self.thermal_snapshot(),
         })
+    }
+
+    fn plan_boost(&self, _plan: Option<&str>) -> Result<PlanBoost, BackendError> {
+        Ok(PlanBoost {
+            plan: "mock".to_owned(),
+            boost: self.cpu_boost()?,
+        })
+    }
+
+    fn write_plan(&self, write: &PlanWrite) -> Result<(), BackendError> {
+        if let PlanAction::Set { supply, code, .. } = write.0 {
+            let boost = &mut self.state().cpu_boost;
+            match supply {
+                Supply::PluggedIn => boost.plugged_in = code,
+                Supply::Battery => boost.on_battery = code,
+            }
+        }
+        Ok(())
     }
 
     fn settled_snapshot(&self) -> Result<ThermalSnapshot, BackendError> {

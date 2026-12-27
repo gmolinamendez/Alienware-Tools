@@ -7,6 +7,7 @@ use alien_core::{Capabilities, FanRole, Rpm};
 
 use super::*;
 use crate::control::ThermalWriter;
+use crate::power_cfg::PowerCfg;
 
 const PROBE: &str = "AlienFan-CLI v10.2.0
 Supported hardware (2933) detected, 2 fans, 5 sensors, 4 power states, G-Mode, TCC, XMP.
@@ -46,6 +47,11 @@ Device #1 - Mouse, with, commas, VID#1121, PID#20160, Inactive, 1 lights (inacti
   Zone #1 (2 lights) - Chassis Rear
 Done.";
 
+/// A stand-in that starts nothing.
+fn no_power_cfg() -> PowerCfg {
+    PowerCfg::new(None, Box::new(|_, _| Err(ProcessError::StillRunning)))
+}
+
 type Calls = Arc<Mutex<Vec<Vec<String>>>>;
 
 /// A runner that answers from a script and records the arguments.
@@ -67,7 +73,14 @@ fn scripted(exit_code: i32, probe: &'static str, snapshot: &'static str) -> (Box
 }
 
 fn backend(run_fan: Box<Run>, run_rgb: Box<Run>, listed: fn() -> bool) -> CliBackend {
-    CliBackend::with_runners("fan".into(), "rgb".into(), run_fan, run_rgb, listed)
+    CliBackend::with_runners(
+        "fan".into(),
+        "rgb".into(),
+        run_fan,
+        run_rgb,
+        listed,
+        no_power_cfg(),
+    )
 }
 
 fn fan_backend(exit_code: i32, probe: &'static str, snapshot: &'static str) -> (CliBackend, Calls) {
@@ -320,8 +333,14 @@ Power mode: {mode}
 #[test]
 fn the_longest_read_allows_two_process_timeouts() {
     let idle = || Box::new(|_: &Path, _: &[&str]| Err(ProcessError::StillRunning));
-    let mut backend =
-        CliBackend::with_runners("fan".into(), "rgb".into(), idle(), idle(), || false);
+    let mut backend = CliBackend::with_runners(
+        "fan".into(),
+        "rgb".into(),
+        idle(),
+        idle(),
+        || false,
+        no_power_cfg(),
+    );
     backend.process_timeout = Duration::from_secs(30);
 
     assert!(backend.max_read_time() >= Duration::from_secs(60));

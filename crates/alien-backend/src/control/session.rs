@@ -3,8 +3,9 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use alien_core::{Capabilities, CpuBoostMode, Percent, PowerMode, Readback, ThermalSnapshot};
+use alien_core::{Capabilities, Percent, PowerMode, Readback, ThermalSnapshot};
 
+use super::cpu_boost::BoostMemory;
 use super::permit::new_session;
 use super::{
     Action, Command, CoolingPermit, OverclockingConfirmer, TccConfirmation, ThermalWriter, Written,
@@ -66,6 +67,9 @@ impl State {
 pub struct CoolingControl {
     pub(super) backend: Arc<dyn ThermalWriter>,
     state: Mutex<State>,
+    /// Apart from the session state, so that a slow `powercfg` holds up no
+    /// fan write. Lock order: this one, then `state`, never the reverse.
+    pub(super) cpu_boost: Mutex<BoostMemory>,
 }
 
 impl CoolingControl {
@@ -73,6 +77,7 @@ impl CoolingControl {
         Self {
             backend,
             state: Mutex::default(),
+            cpu_boost: Mutex::default(),
         }
     }
 
@@ -177,19 +182,6 @@ impl CoolingControl {
         judge(written, fan_boosts, |actual| boosts_match(&wanted, actual))
     }
 
-    /// Windows has no command in the tool to read this back, and disabling
-    /// control does not restore it.
-    pub fn set_cpu_boost_mode(
-        &self,
-        permit: &CoolingPermit,
-        ac: CpuBoostMode,
-        dc: CpuBoostMode,
-    ) -> Result<(), BackendError> {
-        let mut state = self.state();
-        state.changes(permit)?;
-        self.send(Action::CpuBoost { ac, dc })?.sent.map(drop)
-    }
-
     /// The tool enforces the lower limit, which cannot be read in advance.
     pub fn set_tcc(
         &self,
@@ -258,6 +250,11 @@ impl CoolingControl {
     pub(super) fn has_leftover_changes(&self) -> bool {
         let state = self.state();
         state.active.is_none() && state.changes.is_some()
+    }
+
+    /// Whether any session holds control.
+    pub(super) fn has_session(&self) -> bool {
+        self.state().active.is_some()
     }
 
     pub(super) fn is_active(&self, permit: &CoolingPermit) -> bool {

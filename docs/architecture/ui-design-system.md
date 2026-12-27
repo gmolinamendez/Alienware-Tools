@@ -709,9 +709,12 @@ override every other rule in this document, including the pause-when-hidden rule
   uses it. While it cannot be read, a boost computed from the remaining sensors is applied only if
   it is higher than the current one. After 3 failed
   reads in a row (a proposal, to be checked against the measured interval) it leaves manual mode
-  through disable and shows the matching banner from 6.3, plus "Fan control stopped because a needed reading failed." A read that is still running when the next one is due counts as
-  failed. If disable cannot leave manual mode, the fans are set to full (6.3). Once the control
-  interval is measured, this document must also state the longest time without a reading.
+  through disable and shows the matching banner from 6.3, plus "Fan control stopped because a
+  needed reading failed." If the time since the last good reading passes a set limit, the app
+  leaves manual mode. The limit must be longer than the control interval plus the longest possible
+  read. The value is a proposal until measured. If disable cannot leave manual mode, the fans are
+  set to full (6.3). Once the control interval is measured, this document must also state the
+  longest time without a reading.
 - **A fixed boost with no curve** follows the same 3-failures rule for the power mode and
   temperature readings.
 - **Before the computer sleeps**, the app leaves manual mode through disable. Whether Windows

@@ -2,7 +2,7 @@
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Context, Div, Pixels, Window, div, px};
+use gpui_kit::{AnyElement, App, Context, Div, Pixels, SharedString, Window, div, px};
 
 use super::Page;
 use super::chart::{history_chart, slot_color};
@@ -12,6 +12,7 @@ use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
 use crate::components::explain::explain;
 use crate::components::explanations::overview as texts;
+use crate::components::meter::Level;
 use crate::components::metric_tile::{Metric, metric_tile};
 use crate::components::power_mode::power_mode_picker;
 use crate::service::{self, Request};
@@ -73,6 +74,29 @@ impl Render for Page {
             .bg(cx.theme().background)
             .children(banner)
             .child(content)
+    }
+}
+
+/// The thresholds of the design, in words so that colour is not the only sign.
+fn word(level: Level) -> &'static str {
+    match level {
+        Level::Normal => "Normal",
+        Level::Warm => "Warm",
+        Level::Hot => "Hot",
+    }
+}
+
+/// "CPU Internal Thermistor" is "CPU" on a tile. Other names are shown as the
+/// machine gives them, cut off if they do not fit.
+fn short_name(name: &str) -> &str {
+    name.strip_suffix(" Internal Thermistor").unwrap_or(name)
+}
+
+/// What a screen reader says for a temperature tile: "CPU, 54 °C. Normal".
+fn spoken(metric: &Metric) -> SharedString {
+    match &metric.value {
+        Some(value) => format!("{}, {value} °C. {}", metric.label, metric.detail).into(),
+        None => format!("{}, no reading", metric.label).into(),
     }
 }
 
@@ -206,21 +230,28 @@ impl Page {
                 },
             ));
         }
-        let metrics = (0..SENSOR_SLOTS)
-            .map(|slot| self.temperature_metric(slot, cx))
-            .chain([self.fan_metric(cx)]);
-        row.children(metrics.enumerate().map(|(index, metric)| {
-            let label = metric.label.clone();
-            let explanation = if index < SENSOR_SLOTS {
-                texts::temperature(&label)
-            } else {
-                texts::FASTEST_FAN
-            };
+        // A place that never had a reading gets no tile.
+        let sensors = (0..SENSOR_SLOTS)
+            .filter(|&slot| !self.history.slots[slot].series.known().is_empty())
+            .map(|slot| {
+                let name = self.history.slots[slot].name();
+                let metric = self.temperature_metric(slot, cx);
+                let spoken = spoken(&metric);
+                let shortened = (metric.label.as_ref() != name).then(|| name.to_owned());
+                (slot, metric, spoken, texts::temperature(name), shortened)
+            });
+        let fans = self.fan_metric(cx);
+        let spoken_fans = fans.label.clone();
+        let tiles = sensors.chain([(SENSOR_SLOTS, fans, spoken_fans, texts::FASTEST_FAN, None)]);
+        row.children(tiles.map(|(index, metric, label, explanation, full_name)| {
             let tile = metric_tile(metric, cx);
-            let id = ("explain-tile", index);
-            filled(height)
-                .flex_1()
-                .child(explain(id, label, explanation, tile).tab_stop())
+            let explained = explain(("explain-tile", index), label, explanation, tile);
+            // A shortened name is given in full with the explanation.
+            let explained = match full_name {
+                Some(name) => explained.then(name),
+                None => explained,
+            };
+            filled(height).flex_1().child(explained.tab_stop())
         }))
     }
 
@@ -233,17 +264,23 @@ impl Page {
             Some(_) => series.known().last().copied(),
             None => series.samples().last().flatten(),
         };
+        // An old value is not said to be fine now.
+        let level = match (&self.age, value) {
+            (None, Some(degrees)) => Level::for_temperature(degrees.round() as i32),
+            _ => Level::Normal,
+        };
         let detail = match (&self.age, value, series.session_max) {
             (Some(age), Some(_), _) => format!("Last update {age} ago"),
-            (None, Some(_), Some(max)) => format!("Maximum {max:.0} °C"),
+            (None, Some(_), Some(max)) => format!("{} · maximum {max:.0} °C", word(level)),
             _ => "No reading".to_owned(),
         };
         Metric {
-            label: place.name().to_owned().into(),
+            label: short_name(place.name()).to_owned().into(),
             series: slot_color(slot, cx),
             value: value.map(|degrees| format!("{degrees:.0}").into()),
             unit: "°C".into(),
             detail: detail.into(),
+            level,
             history: series.known(),
         }
     }
@@ -263,6 +300,7 @@ impl Page {
                 Some(age) => format!("Last update {age} ago").into(),
                 None => fan_summary(fans).into(),
             },
+            level: Level::Normal,
             history: self.history.fans.known(),
         }
     }
@@ -297,5 +335,18 @@ impl Page {
             self.aged(picker)
         });
         card("Power modes (sample list)", state, cx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_temperature_is_said_in_words_and_long_names_are_short() {
+        let said = |degrees| word(Level::for_temperature(degrees));
+        assert_eq!([said(54), said(80), said(95)], ["Normal", "Warm", "Hot"]);
+        assert_eq!(short_name("CPU Internal Thermistor"), "CPU");
+        assert_eq!(short_name("ESIF sensor 0"), "ESIF sensor 0");
     }
 }

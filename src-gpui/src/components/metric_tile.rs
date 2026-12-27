@@ -1,7 +1,9 @@
-use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Bounds, Hsla, PathBuilder, Pixels, SharedString, Window, canvas, div, point};
 
+use crate::components::meter::Level;
 use crate::theme::{self, size::*};
 
 /// Samples kept by a tile sparkline.
@@ -14,6 +16,9 @@ pub struct Metric {
     pub value: Option<SharedString>,
     pub unit: SharedString,
     pub detail: SharedString,
+    /// Above normal the detail line gets a warning colour and icon. The words
+    /// that say so are part of `detail`.
+    pub level: Level,
     /// Oldest first, each 0 to 100.
     pub history: Vec<f32>,
 }
@@ -27,8 +32,14 @@ pub fn metric_tile(metric: Metric, cx: &App) -> impl IntoElement {
         value,
         unit,
         detail,
+        level,
         history,
     } = metric;
+    let warning = match level {
+        Level::Normal => None,
+        Level::Warm => Some(theme.warning),
+        Level::Hot => Some(theme.danger),
+    };
     let known = value.is_some();
     div()
         .flex()
@@ -47,7 +58,7 @@ pub fn metric_tile(metric: Metric, cx: &App) -> impl IntoElement {
                 .text_size(TYPE_LABEL)
                 .text_color(theme.muted_foreground)
                 .child(div().size(SPACE_2).rounded_full().bg(series))
-                .child(label),
+                .child(div().min_w_0().truncate().child(label)),
         )
         .child(
             div()
@@ -72,9 +83,15 @@ pub fn metric_tile(metric: Metric, cx: &App) -> impl IntoElement {
         )
         .child(
             div()
+                .flex()
+                .items_center()
+                .gap(SPACE_1)
                 .text_size(TYPE_LABEL)
-                .text_color(theme.muted_foreground)
-                .child(detail),
+                .text_color(warning.unwrap_or(theme.muted_foreground))
+                .when(warning.is_some(), |line| {
+                    line.child(Icon::new(IconName::TriangleAlert).size(SPACE_3))
+                })
+                .child(div().min_w_0().truncate().child(detail)),
         )
 }
 

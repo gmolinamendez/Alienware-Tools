@@ -362,6 +362,11 @@ still reports control.
 
 The power modes come second because they matter most; the page scrolls.
 
+A temperature tile says in words how the value stands, with the meter thresholds (section 3):
+"Normal", "Warm" from 80 °C, "Hot" from 95 °C, the last two also with colour and an icon. An
+old value gets no such word. "… Internal Thermistor" is shortened on the tile and given in full
+with its explanation. A sensor that never had a reading gets no tile.
+
 Cooling summary: power mode, G-Mode, each fan with RPM and meter. Lighting summary: device
 count; lights on/off, brightness and effects once they can be read. Both link to their tab.
 

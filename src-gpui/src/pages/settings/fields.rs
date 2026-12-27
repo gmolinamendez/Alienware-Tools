@@ -73,8 +73,8 @@ fn number_input(
     window: &mut Window,
     cx: &mut Context<Page>,
 ) -> Entity<InputState> {
-    let value = number.get(settings);
-    let input = cx.new(|cx| InputState::new(window, cx).default_value(value.to_string()));
+    let value = number.text(number.get(settings));
+    let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
     // With its default step the input rewrites its text without telling
     // anyone. Without one it reports the key press and we apply it.
     input.update(cx, |input, cx| input.set_step(None, window, cx));
@@ -93,10 +93,11 @@ fn number_input(
             let NumberInputEvent::Step(action) = event;
             let current = number.get(super::settings(cx));
             let next = match action {
-                StepAction::Increment => current.saturating_add(1),
-                StepAction::Decrement => current.saturating_sub(1),
+                StepAction::Increment => current.saturating_add(number.step()),
+                StepAction::Decrement => current.saturating_sub(number.step()),
             };
-            page.set_number(number, number.parse(&next.to_string()), window, cx);
+            let (min, max) = number.range();
+            page.set_number(number, Some(next.clamp(min, max)), window, cx);
         }),
     );
     input
@@ -143,7 +144,7 @@ impl Page {
     }
 
     fn write_input(&self, number: Number, value: u32, window: &mut Window, cx: &mut Context<Self>) {
-        let text = value.to_string();
+        let text = number.text(value);
         self.fields.input(number).update(cx, |input, cx| {
             if input.value().as_ref() != text {
                 input.set_value(text, window, cx);

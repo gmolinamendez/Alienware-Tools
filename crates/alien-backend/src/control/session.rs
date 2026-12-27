@@ -3,8 +3,9 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use alien_core::{Capabilities, CpuBoostMode, Percent, PowerMode, Readback, ThermalSnapshot};
+use alien_core::{Capabilities, Percent, PowerMode, Readback, ThermalSnapshot};
 
+use super::cpu_boost::BoostMemory;
 use super::permit::new_session;
 use super::{
     Action, Command, CoolingPermit, OverclockingConfirmer, TccConfirmation, ThermalWriter, Written,
@@ -35,6 +36,7 @@ pub(super) struct Changes {
 #[derive(Debug, Default)]
 pub(super) struct State {
     active: Option<u64>,
+    pub(super) cpu_boost: BoostMemory,
     pub(super) changes: Option<Changes>,
     /// Power mode code to index, learned only from the user's own choices.
     pub(super) known_modes: BTreeMap<u8, usize>,
@@ -175,19 +177,6 @@ impl CoolingControl {
         let sent = self.send(Action::FanBoost(wanted.clone()));
         let written = sent.inspect_err(|_| changes.boost = marked)?;
         judge(written, fan_boosts, |actual| boosts_match(&wanted, actual))
-    }
-
-    /// Windows has no command in the tool to read this back, and disabling
-    /// control does not restore it.
-    pub fn set_cpu_boost_mode(
-        &self,
-        permit: &CoolingPermit,
-        ac: CpuBoostMode,
-        dc: CpuBoostMode,
-    ) -> Result<(), BackendError> {
-        let mut state = self.state();
-        state.changes(permit)?;
-        self.send(Action::CpuBoost { ac, dc })?.sent.map(drop)
     }
 
     /// The tool enforces the lower limit, which cannot be read in advance.

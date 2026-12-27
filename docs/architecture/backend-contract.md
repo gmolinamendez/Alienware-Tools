@@ -436,13 +436,10 @@ pub trait ThermalWriteBackend: TelemetryBackend {
 
     fn set_gmode(&self, enabled: bool, confirm: WriteConfirmation) -> Result<bool, BackendError>;
 
-    /// Validates BOTH `ac` and `dc` in `0..=4` (`PerfBoostMode`) since C++ `CheckArgs(2, 5)` fails to check `dc`.
-    fn set_cpu_perf_boost(
-        &self,
-        ac: PerfBoostMode,
-        dc: PerfBoostMode,
-        confirm: WriteConfirmation,
-    ) -> Result<(), BackendError>;
+    // CPU boost mode does not go through `alienfan-cli setperf`: that cannot be read back. It is the
+    // Windows power plan setting PERFBOOSTMODE, read and written with
+    // `%SystemRoot%\System32\powercfg.exe` (`ReadBackend::cpu_boost`,
+    // `CoolingControl::set_cpu_boost_mode`), and put back when control is turned off.
 
     /// Validates `celsius` in `tcc_min..=tcc_max` (`[maxTCC - maxOffset .. maxTCC]`) and `capabilities.has_tcc`.
     fn set_tcc_ceiling(&self, celsius: u8, confirm: WriteConfirmation) -> Result<(), BackendError>;

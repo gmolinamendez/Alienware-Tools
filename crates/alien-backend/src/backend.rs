@@ -1,4 +1,4 @@
-use alien_core::{Capabilities, LightingInventory, ThermalSnapshot};
+use alien_core::{Capabilities, CpuBoost, LightingInventory, ThermalSnapshot};
 
 use crate::ProcessError;
 
@@ -9,6 +9,10 @@ pub trait ReadBackend: Send + Sync {
     fn capabilities(&self) -> Result<Capabilities, BackendError>;
     fn thermal_snapshot(&self) -> Result<ThermalSnapshot, BackendError>;
     fn lighting_inventory(&self) -> Result<LightingInventory, BackendError>;
+    /// The CPU boost mode of the active power plan.
+    fn cpu_boost(&self) -> Result<CpuBoost, BackendError> {
+        Err(BackendError::Unsupported("CPU boost mode"))
+    }
 }
 
 #[derive(Debug, thiserror::Error)]

@@ -102,6 +102,12 @@ impl CurveEditor {
         self.add(point).map(Some)
     }
 
+    /// Takes over a whole curve as one undo step. An equal curve changes
+    /// nothing.
+    pub fn replace(&mut self, curve: &FanCurve) {
+        self.commit(curve.points.clone());
+    }
+
     /// Returns whether there was anything to undo.
     pub fn undo(&mut self) -> bool {
         let Some(previous) = self.undo.pop() else {
@@ -155,6 +161,23 @@ mod tests {
     fn editor(points: &[(u8, u8)]) -> Result<CurveEditor, CurveError> {
         let points: Vec<_> = points.iter().map(|&(t, b)| CurvePoint::new(t, b)).collect();
         FanCurve::from_points(&points).map(CurveEditor::new)
+    }
+
+    #[test]
+    fn replacing_the_curve_is_one_undo_step() -> Result<(), CurveError> {
+        let mut target = editor(&[(0, 0), (100, 100)])?;
+        let source = editor(&[(0, 10), (60, 50), (100, 100)])?;
+
+        target.replace(source.curve());
+        target.replace(source.curve());
+
+        assert_eq!(shape(&target), shape(&source));
+        assert!(target.undo());
+        assert_eq!(shape(&target), [(0, 0), (100, 100)]);
+        assert!(!target.undo());
+        assert!(target.redo());
+        assert_eq!(shape(&target), shape(&source));
+        Ok(())
     }
 
     fn shape(editor: &CurveEditor) -> Vec<(u8, u8)> {

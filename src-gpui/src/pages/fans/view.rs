@@ -179,12 +179,6 @@ impl Page {
                 window,
                 cx,
             ))
-            .child(
-                div()
-                    .text_size(TYPE_LABEL)
-                    .text_color(cx.theme().muted_foreground)
-                    .child(CANNOT_APPLY),
-            )
     }
 
     fn without_data(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -232,9 +226,10 @@ fn describe(error: &BackendError) -> (&'static str, String) {
             "Fan data needs administrator",
             "Close the app and start it as administrator.".to_string(),
         ),
+        // The backend reports this when the program it runs is not there.
         BackendError::Unavailable => (
-            "Hardware service not running",
-            "Start the service, then choose Retry.".to_string(),
+            "Hardware tool not found",
+            "The program that reads the hardware is missing.".to_string(),
         ),
         other => ("Fan data could not be read", other.to_string()),
     }

@@ -138,12 +138,15 @@ impl Page {
         ));
         let dot = div()
             .size(SPACE_2)
+            .flex_shrink_0()
             .rounded_full()
             .bg(series_color(index, cx));
         let theme = cx.theme();
         let title = div().flex().items_center().gap(SPACE_2);
+        // Wraps, so the button moves down in the narrow side list.
         let detail = div()
             .flex()
+            .flex_wrap()
             .items_center()
             .gap(SPACE_2)
             .child(

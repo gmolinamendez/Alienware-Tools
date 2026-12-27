@@ -8,6 +8,8 @@ use alien_core::Percent;
 
 mod disable;
 mod g_mode;
+mod loop_runner;
+mod loop_step;
 mod writes;
 
 use super::*;
@@ -28,12 +30,29 @@ struct Machine {
     /// The next write lands or not, and then reports a timeout.
     times_out: Option<bool>,
     busy_once: bool,
+    stays_busy: bool,
+    /// How long a read of the state takes.
+    read_delay: Duration,
+    tool_missing: bool,
     /// Another program sets this mode right after that argument is written.
     interference: Option<(&'static str, u8)>,
     /// The banner lists no G-mode, TCC or XMP.
     bare: bool,
     /// `setpower` ends in G-mode.
     power_lands_in_g_mode: bool,
+    /// One per sensor. -1 is a failed read.
+    temperatures: Vec<i16>,
+    /// Fan boost writes are accepted and change nothing.
+    ignores_boost: bool,
+    panics_after_a_boost_write: bool,
+    /// Reads of the power mode that fail once manual mode is entered.
+    blind_after_unlock: u8,
+    blind: u8,
+    /// This many of the next state reads panic.
+    read_panics: u8,
+    panics_after_unlock: bool,
+    /// Every run of the tool, as its arguments.
+    launches: Vec<String>,
     writes: Vec<String>,
 }
 
@@ -42,7 +61,13 @@ impl Machine {
         let (command, value) = argument.split_once('=').unwrap_or((argument, ""));
         let number: usize = value.parse().unwrap_or_default();
         match command {
-            "unlock" => self.mode = 0,
+            "unlock" => {
+                self.mode = 0;
+                self.blind = self.blind_after_unlock;
+                if std::mem::take(&mut self.panics_after_unlock) {
+                    self.read_panics = 1;
+                }
+            }
             "setpower" if self.refuses_power => return "Power mode error.".to_owned(),
             "setpower" => {
                 self.mode = MODES.get(number).copied().unwrap_or_default();
@@ -53,7 +78,11 @@ impl Machine {
             }
             "setgmode" if number == 1 => self.mode = G_MODE,
             "setgmode" => self.mode = MODES.get(self.stage).copied().unwrap_or_default(),
+            "setfans" if self.ignores_boost => {}
             "setfans" => {
+                if std::mem::take(&mut self.panics_after_a_boost_write) {
+                    self.read_panics = 1;
+                }
                 for (fan, boost) in self.boost.iter_mut().zip(value.split(',')) {
                     *fan = boost.parse().unwrap_or_default();
                 }
@@ -68,16 +97,27 @@ impl Machine {
         String::new()
     }
 
-    fn snapshot(&self) -> String {
+    fn snapshot(&mut self) -> String {
         let [cpu, gpu] = self.boost;
+        let sensors: String = self
+            .temperatures
+            .iter()
+            .enumerate()
+            .map(|(index, degrees)| format!("Sensor {index}: {degrees}\n"))
+            .collect();
+        let mode = if self.blind > 0 {
+            self.blind -= 1;
+            "Power mode error.".to_owned()
+        } else {
+            format!("Power mode: Some ({:x})", self.mode)
+        };
         format!(
             "Fan CPU 0 RPM: 2000\nFan GPU 1 RPM: 2000\n\
              Fan CPU 0 Max. RPM: 5000\nFan GPU 1 Max. RPM: 5000\n\
              Fan CPU 0 boost: {cpu}\nFan GPU 1 boost: {gpu}\n\
              Fan CPU 0 boost: {cpu}\nFan GPU 1 boost: {gpu}\n\
-             Power mode: Some ({:x})\nG-mode is {}\n\
+             {sensors}{mode}\nG-mode is {}\n\
              Current TCC is {} (max 100)\nCurrent XMP profile is {}\n",
-            self.mode,
             if self.mode == G_MODE { "On" } else { "Off" },
             self.tcc,
             self.xmp,
@@ -85,12 +125,20 @@ impl Machine {
     }
 
     fn run(&mut self, args: &[&str]) -> Result<ProcessOutput, ProcessError> {
-        if std::mem::take(&mut self.busy_once) {
+        self.launches.push(args.join(" "));
+        if self.tool_missing {
+            return Err(ProcessError::Spawn {
+                program: "fan".into(),
+                source: std::io::ErrorKind::NotFound.into(),
+            });
+        }
+        if std::mem::take(&mut self.busy_once) || self.stays_busy {
             return Err(ProcessError::StillRunning);
         }
         let features = if self.bare { "" } else { ", G-Mode, TCC, XMP" };
         let mut text = format!(
-            "Supported hardware (1) detected, 2 fans, 0 sensors, 3 power states{features}.\n"
+            "Supported hardware (1) detected, 2 fans, {} sensors, 3 power states{features}.\n",
+            self.temperatures.len()
         );
         match args {
             [] => {}
@@ -111,7 +159,14 @@ impl Machine {
                     self.mode = mode;
                 }
             }
-            _ => text += &self.snapshot(),
+            _ => {
+                std::thread::sleep(self.read_delay);
+                if self.read_panics > 0 {
+                    self.read_panics -= 1;
+                    panic!("scripted panic");
+                }
+                text += &self.snapshot();
+            }
         }
         Ok(ProcessOutput {
             exit_code: Some(0),
@@ -124,7 +179,7 @@ impl Machine {
 struct Rig {
     machine: Arc<Mutex<Machine>>,
     backend: Arc<CliBackend>,
-    control: CoolingControl,
+    control: Arc<CoolingControl>,
 }
 
 /// A machine in the first BIOS mode.
@@ -158,7 +213,7 @@ fn rig(change: impl FnOnce(&mut Machine)) -> Rig {
     );
     backend.stored_power_stage = stage;
     let backend = Arc::new(backend);
-    let control = CoolingControl::new(backend.clone());
+    let control = Arc::new(CoolingControl::new(backend.clone()));
     Rig {
         machine,
         backend,
@@ -189,6 +244,16 @@ fn boosts(values: [u8; 2]) -> Vec<Percent> {
         .iter()
         .filter_map(|&value| Percent::new(value).ok())
         .collect()
+}
+
+/// Lets the tests that return a `BackendError` use `?` on `enable`.
+impl From<EnableError> for BackendError {
+    fn from(error: EnableError) -> Self {
+        match error {
+            EnableError::Backend(error) => error,
+            EnableError::LoopRunning => Self::Busy,
+        }
+    }
 }
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;

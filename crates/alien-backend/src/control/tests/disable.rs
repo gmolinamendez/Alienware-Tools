@@ -160,3 +160,29 @@ fn manual_mode_appearing_during_the_boost_reset_sets_the_fans_to_full() -> TestR
     assert_eq!(rig.machine().boost, [0, 0]);
     Ok(())
 }
+
+#[test]
+fn a_boost_write_that_was_never_sent_leaves_nothing_to_undo() -> TestResult {
+    let rig = rig(|_| {});
+    let (first, _) = rig.control.enable(false)?;
+    rig.control.set_power_mode(&first, 2)?;
+    rig.control.disable(true)?;
+    // Another program holds manual mode when control is enabled again.
+    rig.machine().mode = 0;
+    let (permit, _) = rig.control.enable(false)?;
+    // The adapter knows the machine already, so only the write finds no tool.
+    rig.backend.thermal_snapshot()?;
+    rig.machine().tool_missing = true;
+    let refused = rig.control.set_fan_boost(&permit, &boosts([50, 50]));
+    rig.machine().tool_missing = false;
+    let written = rig.writes().len();
+
+    assert!(matches!(refused, Err(BackendError::Unavailable)));
+    let report = rig.control.disable(true);
+    assert_eq!(
+        report,
+        Err(DisableError::ManualModeNotOurs { readable: true })
+    );
+    assert_eq!(rig.writes().len(), written);
+    Ok(())
+}

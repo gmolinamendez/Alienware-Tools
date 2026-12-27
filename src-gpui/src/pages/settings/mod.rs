@@ -5,6 +5,7 @@ mod availability;
 mod catalog;
 mod draft;
 mod fields;
+mod rows;
 #[cfg(test)]
 mod tests;
 mod view;

@@ -195,16 +195,20 @@ fn up_in_the_dim_level_input_steps_the_draft(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn picking_a_polling_interval_changes_the_draft(cx: &mut TestAppContext) {
+fn picking_a_refresh_rate_changes_the_draft(cx: &mut TestAppContext) {
     let (page, cx) = page(MockScenario::Normal, cx);
     cx.update(|window, cx| {
-        page.update(cx, |page, cx| page.show(Section::Monitoring, cx));
-        let select = page.read(cx).fields.select(Choice::PollingInterval).clone();
+        page.update(cx, |page, cx| page.show(Section::Battery, cx));
+        let select = page
+            .read(cx)
+            .fields
+            .select(Choice::BatteryRefreshRate)
+            .clone();
         select.focus_handle(cx).focus(window, cx);
     });
     cx.run_until_parked();
 
-    // Open, move one row down from "5 seconds" and confirm.
+    // Open, move one row down from "Keep" and confirm.
     for key in ["enter", "down", "enter"] {
         cx.simulate_keystrokes(key);
         let Ok(keystroke) = Keystroke::parse(key) else {
@@ -215,6 +219,45 @@ fn picking_a_polling_interval_changes_the_draft(cx: &mut TestAppContext) {
     }
 
     page.update(cx, |page, _| {
-        assert_eq!(page.draft.monitoring.polling_milliseconds, 10_000);
+        assert_eq!(page.draft.battery.refresh_rate, Some(60));
     });
+}
+
+#[test]
+fn the_polling_interval_stays_between_half_a_second_and_a_minute() {
+    assert_eq!(Number::PollingMilliseconds.parse("100"), Some(500));
+    assert_eq!(Number::PollingMilliseconds.parse("1000"), Some(1000));
+    assert_eq!(Number::PollingMilliseconds.parse("90000"), Some(60_000));
+}
+
+#[gpui_kit::test]
+fn a_typed_polling_interval_is_stored_on_enter(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::Normal, cx);
+    cx.update(|window, cx| {
+        page.update(cx, |page, cx| page.show(Section::Monitoring, cx));
+        let input = page
+            .read(cx)
+            .fields
+            .input(Number::PollingMilliseconds)
+            .clone();
+        input.update(cx, |input, cx| {
+            input.set_value("1000", window, cx);
+            input.focus(window, cx);
+        });
+    });
+    cx.run_until_parked();
+
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+
+    page.update(cx, |page, _| {
+        assert_eq!(page.draft.monitoring.polling_milliseconds, 1000);
+    });
+}
+
+#[test]
+fn every_row_has_a_help_text() {
+    for row in Section::ALL.iter().flat_map(|section| section.rows()) {
+        assert!(!row.help.is_empty(), "{}", row.label);
+    }
 }

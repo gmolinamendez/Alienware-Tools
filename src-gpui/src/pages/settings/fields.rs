@@ -13,9 +13,9 @@ pub type Options = SearchableVec<SharedString>;
 
 pub struct Fields {
     /// In `Choice::ALL` order.
-    selects: [Entity<SelectState<Options>>; 2],
+    selects: [Entity<SelectState<Options>>; 1],
     /// In `Number::ALL` order.
-    inputs: [Entity<InputState>; 2],
+    inputs: [Entity<InputState>; 3],
     _subscriptions: Vec<Subscription>,
 }
 

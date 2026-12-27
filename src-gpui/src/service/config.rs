@@ -1,0 +1,301 @@
+//! The settings and profiles. Changed settings are saved by themselves shortly
+//! after. Changed profiles and fan curves wait for [`Request::SaveConfig`].
+//!
+//! Nothing here acts on a saved value: the file can be edited by a normal
+//! program, so what it asks of Windows or the machine needs a click in the app.
+//!
+//! [`Request::SaveConfig`]: super::Request::SaveConfig
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use alien_core::{AppConfig, AppSettings, FanSettings, Profiles};
+use alien_store::{LoadError, SaveError, Store};
+use gpui_kit::{AppContext as _, Context, Task};
+
+use super::Service;
+
+const NO_FOLDER: &str =
+    "Windows gives no app data folder inside your profile, so nothing can be saved.";
+const NOT_MOVED: &str = "The old file could not be moved. Another program may have it open.";
+/// How long after the last change the settings are saved.
+pub(super) const AUTOSAVE_DELAY: Duration = Duration::from_secs(1);
+
+/// What a save writes. `All` covers `Settings`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Scope {
+    Settings,
+    All,
+}
+
+#[derive(Debug)]
+pub struct ConfigState {
+    config: AppConfig,
+    /// What the file holds, as far as is known.
+    saved: AppConfig,
+    loading: bool,
+    has_store: bool,
+    load_problem: Option<Arc<LoadError>>,
+    save_problem: Option<String>,
+    saving: Option<Scope>,
+    save_next: Option<Scope>,
+    autosave: Task<()>,
+}
+
+impl ConfigState {
+    pub(super) fn new(has_store: bool) -> Self {
+        Self {
+            config: AppConfig::default(),
+            saved: AppConfig::default(),
+            loading: has_store,
+            has_store,
+            load_problem: None,
+            save_problem: (!has_store).then(|| NO_FOLDER.to_owned()),
+            saving: None,
+            save_next: None,
+            autosave: Task::ready(()),
+        }
+    }
+
+    /// The configuration in memory. The defaults until loading has ended.
+    pub fn config(&self) -> &AppConfig {
+        &self.config
+    }
+
+    pub fn loading(&self) -> bool {
+        self.loading
+    }
+
+    /// Profiles or fan curves differ from the file, and are lost unless saved.
+    pub fn unsaved(&self) -> bool {
+        self.config.profiles != self.saved.profiles
+            || self.config.shared_fans != self.saved.shared_fans
+    }
+
+    /// The saved file cannot be used. It is left as it is, and saving is
+    /// refused until [`KeepOldAndStartNew`](super::Request).
+    pub fn load_problem(&self) -> Option<&Arc<LoadError>> {
+        self.load_problem.as_ref()
+    }
+
+    /// Whether there is anywhere to save to.
+    pub fn has_store(&self) -> bool {
+        self.has_store
+    }
+
+    /// Whether [`KeepOldAndStartNew`](super::Request) applies: the file is at
+    /// fault, not the folder it is in.
+    pub fn can_keep_old(&self) -> bool {
+        matches!(&self.load_problem, Some(problem) if !matches!(**problem, LoadError::Folder(_)))
+    }
+
+    /// Why the latest save failed. [`SaveConfig`](super::Request) tries again.
+    pub fn save_problem(&self) -> Option<&str> {
+        self.save_problem.as_deref()
+    }
+
+    fn to_write(&self, scope: Scope) -> AppConfig {
+        match scope {
+            Scope::All => self.config.clone(),
+            Scope::Settings => AppConfig {
+                settings: self.config.settings.clone(),
+                ..self.saved.clone()
+            },
+        }
+    }
+
+    /// What has been asked for, or is due, and is not yet known to be done.
+    fn outstanding(&self) -> Option<Scope> {
+        let due = (self.config.settings != self.saved.settings).then_some(Scope::Settings);
+        due.max(self.saving).max(self.save_next)
+    }
+}
+
+/// An error with what caused it.
+fn describe(error: &dyn std::error::Error) -> String {
+    match error.source() {
+        Some(source) => format!("{error}: {}", describe(source)),
+        None => error.to_string(),
+    }
+}
+
+impl Service {
+    /// Readings start once this is done, so that they follow the settings.
+    pub(super) fn load_config(&mut self, cx: &mut Context<Self>) {
+        let Some(store) = self.store.clone() else {
+            self.restart_polling(cx);
+            return;
+        };
+        let loaded = cx.background_spawn(async move { store.load() });
+        cx.spawn(async move |service, cx| {
+            let loaded = loaded.await;
+            // Fails only if the service is gone.
+            let _ = service.update(cx, |service, cx| {
+                service.loaded(loaded);
+                service.restart_polling(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn loaded(&mut self, loaded: Result<Option<AppConfig>, LoadError>) {
+        let state = &mut self.config;
+        state.loading = false;
+        match loaded {
+            Ok(saved) => {
+                state.config = saved.unwrap_or_default();
+                state.saved = state.config.clone();
+            }
+            Err(error) => state.load_problem = Some(Arc::new(error)),
+        }
+    }
+
+    pub(super) fn change_settings(&mut self, settings: AppSettings, cx: &mut Context<Self>) {
+        let config = AppConfig {
+            settings,
+            ..self.config.config.clone()
+        };
+        self.change_config(config, cx);
+    }
+
+    pub(super) fn change_profiles(
+        &mut self,
+        profiles: Profiles,
+        shared_fans: FanSettings,
+        cx: &mut Context<Self>,
+    ) {
+        let config = AppConfig {
+            profiles,
+            shared_fans,
+            ..self.config.config.clone()
+        };
+        self.change_config(config, cx);
+    }
+
+    fn change_config(&mut self, config: AppConfig, cx: &mut Context<Self>) {
+        // What is loading would replace the change.
+        if self.config.loading || self.config.config == config {
+            return;
+        }
+        let settings_changed = self.config.config.settings != config.settings;
+        let monitoring_changed =
+            self.config.config.settings.monitoring != config.settings.monitoring;
+        self.config.config = config;
+        if settings_changed {
+            self.schedule_autosave(cx);
+        }
+        if monitoring_changed {
+            self.restart_polling(cx);
+        }
+        cx.notify();
+    }
+
+    /// Each change puts the save off again.
+    fn schedule_autosave(&mut self, cx: &mut Context<Self>) {
+        self.config.autosave = cx.spawn(async move |service, cx| {
+            cx.background_executor().timer(AUTOSAVE_DELAY).await;
+            // Fails only if the service is gone.
+            let _ = service.update(cx, |service, cx| service.save(Scope::Settings, cx));
+        });
+    }
+
+    pub(super) fn save_config(&mut self, cx: &mut Context<Self>) {
+        self.save(Scope::All, cx);
+    }
+
+    /// One save at a time, and the newest configuration ends up in the file.
+    fn save(&mut self, scope: Scope, cx: &mut Context<Self>) {
+        let Some(store) = self.store.clone() else {
+            return;
+        };
+        let state = &mut self.config;
+        // A file that cannot be used stays until the user says otherwise.
+        if state.loading || state.load_problem.is_some() {
+            return;
+        }
+        if state.saving.is_some() {
+            state.save_next = state.save_next.max(Some(scope));
+            return;
+        }
+        state.saving = Some(scope);
+        let config = state.to_write(scope);
+        let written = cx.background_spawn(async move {
+            let saved = store.save(&config);
+            (config, saved)
+        });
+        cx.spawn(async move |service, cx| {
+            let (config, saved) = written.await;
+            // Fails only if the service is gone.
+            let _ = service.update(cx, |service, cx| service.saved(config, saved, cx));
+        })
+        .detach();
+    }
+
+    fn saved(&mut self, written: AppConfig, saved: Result<(), SaveError>, cx: &mut Context<Self>) {
+        let state = &mut self.config;
+        state.saving = None;
+        match saved {
+            Ok(()) => {
+                state.saved = written;
+                state.save_problem = None;
+            }
+            // The file has become unusable since it was loaded.
+            Err(SaveError::ExistingFile(error)) => state.load_problem = Some(Arc::new(error)),
+            Err(error) => state.save_problem = Some(describe(&error)),
+        }
+        if let Some(scope) = state.save_next.take() {
+            self.save(scope, cx);
+        }
+        cx.notify();
+    }
+
+    /// Writes what is still outstanding, at once. For when the app is quitting
+    /// and there is no later. A failure can no longer be shown.
+    pub(super) fn flush(&mut self) {
+        let state = &self.config;
+        if state.loading || state.load_problem.is_some() {
+            return;
+        }
+        let Some((store, scope)) = self.store.as_ref().zip(state.outstanding()) else {
+            return;
+        };
+        if let Err(error) = Store::save(store, &state.to_write(scope)) {
+            eprintln!("Could not save on quitting: {}", describe(&error));
+        }
+    }
+
+    pub(super) fn keep_old_and_start_new(&mut self, cx: &mut Context<Self>) {
+        let Some(store) = self.store.clone() else {
+            return;
+        };
+        // Only a file that cannot be used is ever moved, and only once.
+        if !self.config.can_keep_old() || self.config.saving.is_some() {
+            return;
+        }
+        self.config.saving = Some(Scope::All);
+        let moved = cx.background_spawn(async move { store.set_aside() });
+        cx.spawn(async move |service, cx| {
+            let moved = moved.await;
+            // Fails only if the service is gone.
+            let _ = service.update(cx, |service, cx| service.moved_aside(moved, cx));
+        })
+        .detach();
+    }
+
+    fn moved_aside<T>(&mut self, moved: std::io::Result<T>, cx: &mut Context<Self>) {
+        self.config.saving = None;
+        match moved {
+            Ok(_) => {
+                self.config.load_problem = None;
+                self.config.save_problem = None;
+                self.save(Scope::All, cx);
+            }
+            Err(error) => {
+                eprintln!("Could not move the settings file: {error}");
+                self.config.save_problem = Some(NOT_MOVED.to_owned());
+            }
+        }
+        cx.notify();
+    }
+}

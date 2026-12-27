@@ -15,6 +15,11 @@ use common::{Folder, TestResult};
 
 const VERSION_1: &str = include_str!("fixtures/version-1.json");
 
+fn temporary(folder: &Folder) -> std::path::PathBuf {
+    let name = format!("settings.json.{}.tmp", std::process::id());
+    folder.path.join(name)
+}
+
 fn settings() -> Result<AppSettings, Box<dyn std::error::Error>> {
     Ok(AppSettings {
         application: ApplicationSettings {
@@ -233,14 +238,14 @@ fn an_oversized_file_is_not_read_or_written() -> TestResult {
 fn a_half_written_temporary_file_is_ignored() -> TestResult {
     let folder = Folder::new()?;
     folder.store.save(&config()?)?;
-    let temporary = folder.path.join("settings.json.tmp");
-    fs::write(&temporary, "{\"version\": 1, \"set")?;
+    let left_over = temporary(&folder);
+    fs::write(&left_over, "{\"version\": 1, \"set")?;
 
     assert_eq!(folder.store.load()?, Some(config()?));
     folder.store.save(&AppConfig::default())?;
 
     assert_eq!(folder.store.load()?, Some(AppConfig::default()));
-    assert!(!temporary.exists());
+    assert!(!left_over.exists());
     Ok(())
 }
 
@@ -271,7 +276,7 @@ fn a_save_that_fails_leaves_the_old_file() -> TestResult {
     folder.store.save(&config()?)?;
     let before = folder.text()?;
     // Nothing can be written to the temporary file.
-    fs::create_dir(folder.path.join("settings.json.tmp"))?;
+    fs::create_dir(temporary(&folder))?;
 
     let saved = folder.store.save(&AppConfig::default());
 

@@ -120,7 +120,7 @@ impl Control {
             self.expects_normal = false;
             self.manual_not_ours = false;
         }
-        if report.normal_mode.is_some() {
+        if report.normal_mode.is_some() || report.still_on {
             self.expects_normal = true;
         }
     }

@@ -24,6 +24,8 @@ struct Faulty {
     gone: AtomicBool,
     refuses: AtomicBool,
     panics: AtomicBool,
+    /// The state cannot be read, except by the fan loop and its checks.
+    blind: AtomicBool,
     polls: AtomicU32,
 }
 
@@ -59,6 +61,9 @@ impl ReadBackend for Faulty {
     fn thermal_snapshot(&self) -> Result<ThermalSnapshot, BackendError> {
         self.polls.fetch_add(1, Ordering::SeqCst);
         self.check()?;
+        if self.blind.load(Ordering::SeqCst) {
+            return Err(BackendError::Unavailable);
+        }
         self.mock.thermal_snapshot()
     }
 
@@ -388,4 +393,48 @@ fn manual_mode_the_user_chose_is_not_warned_about(cx: &mut TestAppContext) {
     pass(Duration::from_secs(10), cx);
 
     assert!(!read(cx, warns));
+}
+
+#[gpui_kit::test]
+fn manual_mode_is_said_after_curves_were_left_unread(cx: &mut TestAppContext) {
+    passes(unread_after_leaving_case(cx));
+}
+
+fn unread_after_leaving_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = running(cx)?;
+    backend.blind.store(true, Ordering::SeqCst);
+    ask(Request::ApplyPowerMode { index: 1 }, cx);
+    until(cx, |control| {
+        confirmed(control, Setting::PowerMode) && !control.curves_running()
+    })?;
+    backend.blind.store(false, Ordering::SeqCst);
+
+    other_program(&backend, 0)?;
+
+    until(cx, warns)
+}
+
+#[gpui_kit::test]
+fn curves_for_a_stuck_loop_are_refused_with_a_reason(cx: &mut TestAppContext) {
+    passes(curves_while_stuck_case(cx));
+}
+
+fn curves_while_stuck_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = running(cx)?;
+    backend.gone.store(true, Ordering::SeqCst);
+    until(cx, stuck)?;
+
+    ask(Request::ApplyCurves(curves()?), cx);
+
+    let refused = read(cx, |control| {
+        matches!(
+            control.last_write(),
+            Some(LastWrite {
+                setting: Setting::Curves,
+                outcome: WriteOutcome::NotStarted(_),
+            })
+        )
+    });
+    assert!(refused);
+    Ok(())
 }

@@ -130,7 +130,8 @@ fn new_curves_do_not_end_the_retries_of_a_stuck_loop() -> TestResult {
             .any(|event| matches!(event, LoopEvent::StuckInManualMode(_)))
     })?;
 
-    running.replace(both_on(1)?)?;
+    let refused = running.replace(both_on(1)?);
+    assert!(matches!(refused, Err(StartError::Leaving)));
     thread::sleep(Duration::from_millis(200));
 
     assert!(running.is_running());

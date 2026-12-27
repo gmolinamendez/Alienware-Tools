@@ -86,6 +86,8 @@ pub enum StartError {
     PlanDoesNotFit,
     #[error("the fan loop has ended")]
     Ended,
+    #[error("the fans are being taken out of manual mode")]
+    Leaving,
     #[error("the interval must not be zero")]
     ZeroInterval,
     #[error("the reading limit is too short for the interval and the longest read")]
@@ -109,14 +111,22 @@ pub enum StartError {
     Backend(#[from] BackendError),
 }
 
+/// How far the loop thread has come.
+#[derive(Debug, Default)]
+struct Progress {
+    /// The curves are no longer followed.
+    leaving: AtomicBool,
+    /// Raised before [`LoopEvent::Ended`] is sent.
+    ended: AtomicBool,
+}
+
 /// A running loop. Dropping it stops the loop and waits for manual mode to be
 /// left, so drop it before the process exits.
 #[derive(Debug)]
 pub struct FanLoop {
     messages: Sender<Message>,
     thread: Option<JoinHandle<LoopReport>>,
-    /// Raised before [`LoopEvent::Ended`] is sent.
-    ended: Arc<AtomicBool>,
+    progress: Arc<Progress>,
     plans_sent: u32,
     fan_count: usize,
     sensor_count: usize,
@@ -158,20 +168,20 @@ impl FanLoop {
         let entered = entered.unwrap_or(Err(StartError::Panicked));
         let started = entered.and_then(|()| {
             let (messages, received) = mpsc::channel();
-            let ended = Arc::new(AtomicBool::new(false));
-            let raise = Arc::clone(&ended);
+            let progress = Arc::new(Progress::default());
+            let shared = Arc::clone(&progress);
             let thread = thread::Builder::new()
                 .name("fan-loop".to_owned())
                 .spawn(move || {
                     let mut engine = engine;
                     engine.last_reading = Instant::now();
-                    engine.run(settings.interval, &received, &events, &raise)
+                    engine.run(settings.interval, &received, &events, &shared)
                 })
                 .map_err(StartError::Thread)?;
             Ok(Self {
                 messages,
                 thread: Some(thread),
-                ended,
+                progress,
                 plans_sent: 0,
                 fan_count,
                 sensor_count,
@@ -182,12 +192,16 @@ impl FanLoop {
 
     pub fn is_running(&self) -> bool {
         let finished = self.thread.as_ref().is_none_or(JoinHandle::is_finished);
-        !finished && !self.ended.load(Ordering::SeqCst)
+        !finished && !self.progress.ended.load(Ordering::SeqCst)
     }
 
     /// Follows other curves from the next step on, without leaving manual
     /// mode. What the fans are held at carries over, so they do not dip.
     pub fn replace(&mut self, plan: FanPlan) -> Result<u32, StartError> {
+        // A loop on its way out takes no more curves.
+        if self.progress.leaving.load(Ordering::SeqCst) {
+            return Err(StartError::Leaving);
+        }
         if !plan.fits(self.fan_count, self.sensor_count) {
             return Err(StartError::PlanDoesNotFit);
         }
@@ -278,12 +292,13 @@ impl Engine {
         interval: Duration,
         received: &Receiver<Message>,
         events: &Sender<LoopEvent>,
-        ended: &AtomicBool,
+        progress: &Progress,
     ) -> LoopReport {
         let exit = catch_unwind(AssertUnwindSafe(|| self.follow(interval, received, events)))
             .unwrap_or(LoopExit::Panicked);
+        progress.leaving.store(true, Ordering::SeqCst);
         let report = self.finish(exit, interval, received, events);
-        ended.store(true, Ordering::SeqCst);
+        progress.ended.store(true, Ordering::SeqCst);
         // Fails only if nobody is listening.
         let _ = events.send(LoopEvent::Ended(report.clone()));
         report

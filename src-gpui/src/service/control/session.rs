@@ -58,6 +58,8 @@ pub(super) struct Report {
     pub(super) plan: Option<u32>,
     /// The loop was asked to leave for a power mode and has not yet.
     pub(super) leaving: bool,
+    /// A loop ended with control on, so the machine is in a normal mode.
+    pub(super) still_on: bool,
 }
 
 pub(super) struct Session {
@@ -164,6 +166,7 @@ impl Session {
     }
 
     fn ended(&mut self, ended: LoopReport, report: &mut Report) {
+        report.still_on = ended.restore == Restore::StillOn;
         if let Restore::Disabled(result) | Restore::DisabledAfterPanic(result) = ended.restore {
             self.permit = None;
             report.disabled = Some(result);

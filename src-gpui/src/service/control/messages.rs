@@ -5,13 +5,13 @@ use alien_backend::{DisableError, LoopExit};
 use super::{Control, Phase};
 use crate::service::banner::Action;
 
-const FULL: &str = "The computer is, or may be, in manual fan mode: a normal power mode could not \
-                    be confirmed. The fans are set to full.";
-const NOT_FULL: &str = "The computer is, or may be, in manual fan mode. Neither a normal power \
-                        mode nor fans at full could be confirmed. Watch the temperatures, and \
-                        shut the computer down if they keep rising.";
-const NOT_OURS: &str = "The computer is in manual fan mode, which was not set since the app \
-                        opened. Nothing was changed; another program may be controlling the fans.";
+const FULL: &str = "The computer may be in manual fan mode: no normal power mode could be \
+                    confirmed. The fans are set to full.";
+const NOT_FULL: &str = "The computer may be in manual fan mode, and neither a normal power mode \
+                        nor fans at full could be confirmed. Watch the temperatures, and \
+                        shut down if they keep rising.";
+const NOT_OURS: &str = "Manual fan mode is on, but was not set since the app opened. Nothing \
+                        was changed; another program may control the fans.";
 const UNREADABLE: &str = "The power mode could not be read, so the app cannot tell whether manual \
                           fan mode is on. Nothing was changed.";
 

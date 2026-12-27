@@ -102,6 +102,11 @@ impl ConfigState {
     }
 
     #[cfg(test)]
+    pub(super) fn set_unusable_for_test(&mut self) {
+        self.load_problem = Some(Arc::new(LoadError::TooLarge));
+    }
+
+    #[cfg(test)]
     pub(super) fn set_save_problem_for_test(&mut self, problem: &str) {
         self.save_problem = Some(problem.to_owned());
     }

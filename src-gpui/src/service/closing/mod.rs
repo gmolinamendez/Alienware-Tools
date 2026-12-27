@@ -27,6 +27,8 @@ pub(super) enum Step {
     WarnManual,
     AskUnsaved,
     AskSaveFailed(String),
+    /// There are changes, and the file they belong in cannot be used.
+    AskCannotSave,
 }
 
 #[derive(Default)]
@@ -36,6 +38,8 @@ pub(super) struct Closing {
     pub(super) answers: Answers,
     /// Held open until turning control off has ended.
     turning_off: bool,
+    /// A question is on screen, so no second one is opened over it.
+    asking: bool,
 }
 
 pub(super) fn next_step(control: &Control, config: &ConfigState, answers: Answers) -> Step {
@@ -57,6 +61,10 @@ pub(super) fn next_step(control: &Control, config: &ConfigState, answers: Answer
     }
     if answers.discard {
         return Step::Close;
+    }
+    let unusable = config.has_store() && config.load_problem().is_some();
+    if unusable && config.unsaved_at_all() {
+        return Step::AskCannotSave;
     }
     match config.save_problem() {
         Some(problem) if config.has_store() && config.unsaved_at_all() => {
@@ -88,6 +96,13 @@ impl Service {
     }
 
     fn take_step(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
+        let asks = matches!(
+            step,
+            Step::WarnManual | Step::AskUnsaved | Step::AskSaveFailed(_) | Step::AskCannotSave
+        );
+        if asks && std::mem::replace(&mut self.closing.asking, true) {
+            return;
+        }
         match step {
             Step::Close => window.remove_window(),
             Step::Wait => {}
@@ -99,6 +114,7 @@ impl Service {
             Step::WarnManual => ask::quit_in_manual_mode(window, cx),
             Step::AskUnsaved => ask::unsaved(window, cx),
             Step::AskSaveFailed(problem) => ask::save_failed(problem, window, cx),
+            Step::AskCannotSave => ask::cannot_save(window, cx),
         }
     }
 

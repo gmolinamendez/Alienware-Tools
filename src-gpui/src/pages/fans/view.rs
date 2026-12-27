@@ -6,6 +6,7 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, Pixels, Window, div, px};
 
+use super::all_fans::missing_curves;
 use super::draft::Command;
 use super::{Data, Page};
 use crate::components::banner::{BannerKind, banner};
@@ -113,8 +114,11 @@ impl Page {
             .flex()
             .flex_col()
             .gap(SPACE_1);
+        let missing = missing_curves(&self.draft, &data.snapshot.fans);
         let Some(curve) = self.draft.curve() else {
-            return column.child(empty_state(
+            let warning = cx.theme().warning;
+            let missing = missing.map(|message| div().text_color(warning).child(message));
+            return column.children(missing).child(empty_state(
                 IconName::Fan,
                 "Select a sensor to create a curve",
                 "Tick a sensor to let it drive this fan.",
@@ -135,13 +139,19 @@ impl Page {
         let table = self.reveal.block("table", window, cx).child(table);
         column
             .child(toolbar)
-            .child(self.curve_notes(data, drops, cx))
+            .child(self.curve_notes(data, drops, missing, cx))
             .child(plot)
             .child(table)
     }
 
     /// Warnings and the values that the plot shows only as shapes.
-    fn curve_notes(&self, data: &Data, drops: bool, cx: &Context<Self>) -> impl IntoElement {
+    fn curve_notes(
+        &self,
+        data: &Data,
+        drops: bool,
+        missing: Option<String>,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
         let theme = cx.theme();
         let (muted, warning) = (theme.muted_foreground, theme.warning);
         let line = |text: &'static str, color| div().text_color(color).child(text);
@@ -172,6 +182,7 @@ impl Page {
                 notes.child(line("Boost drops as temperature rises", warning))
             })
             .children(self.notice.map(|notice| line(notice, warning)))
+            .children(missing.map(|message| div().text_color(warning).child(message)))
             .child(values)
     }
 
@@ -202,6 +213,10 @@ impl Page {
             button("add-point", "Add point", Command::Insert),
             button("revert", "Revert", Command::Discard),
         ];
+        let for_all = (data.snapshot.fans.len() > 1).then(|| {
+            secondary_button("all-fans", "Use this curve for all fans", cx)
+                .on_click(cx.listener(|page, _, window, cx| page.use_for_all_fans(window, cx)))
+        });
         div()
             .flex()
             .flex_wrap()
@@ -209,6 +224,7 @@ impl Page {
             .gap(SPACE_2)
             .child(div().flex_1().child(name))
             .children(buttons)
+            .children(for_all)
             .child(locked_control(
                 "apply-curve",
                 "Apply",

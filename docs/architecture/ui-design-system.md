@@ -460,7 +460,7 @@ Tabs are never hidden. A missing capability shows an empty state in place.
 | Loading (probing) | skeleton tiles | skeleton lists and plot | skeleton grid | skeleton list | renders at once |
 | Empty | "No history yet" | No curve: "Select a sensor to create a curve" | No zones: "Add a zone" | only Default: hint to add one | n/a |
 | Read error | tile "--" plus Retry | banner, last values marked stale | banner, preview frozen | inline error | row error |
-| Backend unavailable | banner "Hardware service not running" | read and write disabled | same | profiles still editable | hardware rows disabled |
+| Backend unavailable | banner "Hardware tool not found" | read and write disabled | same | profiles still editable | hardware rows disabled |
 | No fan device | cooling card: "No supported fan hardware" | full-page empty state | normal | fan options disabled with reason | Cooling disabled |
 | No light device | lighting card: "No lights found" plus Detect | normal | full-page empty state plus Detect | lighting options disabled | Lighting disabled |
 | Lighting cannot be read safely | lighting card: "Lighting unavailable" | normal | full-page empty state, text below | lighting options disabled with reason | Lighting disabled |

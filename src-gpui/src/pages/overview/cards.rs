@@ -15,6 +15,7 @@ use crate::components::explain::{Explain, explain};
 use crate::components::explanations::overview as texts;
 use crate::components::meter::{Level, meter};
 use crate::components::power_mode::PowerModeOption;
+use crate::service::Request;
 use crate::theme::size::*;
 
 const LIGHTING_UNSAFE: &str = "Lighting is unavailable. It cannot be read on this computer \
@@ -25,15 +26,14 @@ impl Page {
         let state = self
             .missing_thermal("retry-cooling", cx)
             .unwrap_or_else(|| match self.thermal() {
-                Some(Ok(read)) => CardState::Ready(cooling_summary(read, cx)),
+                Some(Ok(read)) => self.aged(cooling_summary(read, cx)),
                 _ => CardState::Loading,
             });
         card("Cooling", state, cx).into_any_element()
     }
 
     pub(super) fn lighting_card(&self, cx: &mut Context<Self>) -> AnyElement {
-        let lighting = self.reading.as_ref().map(|reading| &reading.lighting);
-        let state = match lighting {
+        let state = match &self.lighting {
             None => CardState::Loading,
             Some(Ok(inventory)) => CardState::Ready(lighting_summary(inventory, cx)),
             Some(Err(Problem::NoDevice)) => CardState::Ready(
@@ -42,13 +42,25 @@ impl Page {
                     .items_center()
                     .gap(SPACE_3)
                     .child(div().flex_1().child("No lights found"))
-                    .child(self.retry_button("detect-lights", "Detect", texts::DETECT_LIGHTS, cx))
+                    .child(self.retry_button(
+                        "detect-lights",
+                        "Detect",
+                        texts::DETECT_LIGHTS,
+                        || Request::ReadLighting,
+                        cx,
+                    ))
                     .into_any_element(),
             ),
             Some(Err(Problem::LightingUnsafe)) => CardState::Empty(LIGHTING_UNSAFE.into()),
             Some(Err(_)) => CardState::Error {
                 message: "Lighting could not be read".into(),
-                retry: self.retry_button("retry-lighting", "Retry", texts::RETRY, cx),
+                retry: self.retry_button(
+                    "retry-lighting",
+                    "Retry",
+                    texts::RETRY,
+                    || Request::ReadLighting,
+                    cx,
+                ),
             },
         };
         card("Lighting", state, cx).into_any_element()
@@ -64,11 +76,12 @@ fn cooling_summary(read: &Thermal, cx: &mut App) -> AnyElement {
             option.plain_name.to_string()
         },
     );
-    let g_mode = match (read.capabilities.g_mode, snapshot.g_mode) {
-        (false, _) => "Not supported",
-        (true, Some(true)) => "On",
-        (true, Some(false)) => "Off",
-        (true, None) => "--",
+    let supported = read.capabilities.map(|known| known.g_mode);
+    let g_mode = match (supported, snapshot.g_mode) {
+        (Some(false), _) => "Not supported",
+        (Some(true), Some(true)) => "On",
+        (Some(true), Some(false)) => "Off",
+        _ => "--",
     };
     let fans = snapshot.fans.iter().map(|fan| {
         let name = fan.name();
@@ -148,25 +161,14 @@ fn tab_link(
     explain((id, 0usize), label, explanation, button)
 }
 
-/// On/off, brightness and effects are not part of what the backend can read,
-/// so they show "--".
+/// Only what the backend can read: on/off, brightness and effects are not.
 fn lighting_summary(inventory: &LightingInventory, cx: &mut App) -> AnyElement {
-    let facts = [
-        ("Lights", "--".to_owned()),
-        ("Brightness", "--".to_owned()),
-        ("Effects", "--".to_owned()),
-        ("Devices", inventory.devices.len().to_string()),
-    ];
-    let grid = div()
-        .grid()
-        .grid_cols(2)
-        .gap_x(SPACE_4)
-        .children(facts.map(|(label, value)| fact(label, value, cx)));
+    let devices = fact("Devices", inventory.devices.len().to_string(), cx);
     div()
         .flex()
         .items_end()
         .gap(SPACE_3)
-        .child(div().flex_1().child(grid))
+        .child(div().flex_1().child(devices))
         .child(tab_link(
             "open-lighting",
             "Open Lighting",

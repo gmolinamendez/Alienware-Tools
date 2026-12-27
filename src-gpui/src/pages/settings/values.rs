@@ -1,11 +1,14 @@
-//! The settings being edited, held in memory only. The settings and defaults
-//! are those of the storage work's `AppSettings`; some fields are shaped
-//! differently here.
+//! Which stored setting each control shows and changes.
 
-/// Dim level and idle time limits.
+use std::num::NonZeroU32;
+
+use alien_core::{AppSettings, PollingInterval, RefreshRate};
+
 pub const POLLING_MILLISECONDS: (u32, u32) = (500, 60_000);
 pub const DIM_LEVELS: (u32, u32) = (0, 255);
 pub const OFF_AFTER_SECONDS: (u32, u32) = (1, 3600);
+/// The idle time offered when "off when idle" is switched on.
+const DEFAULT_OFF_AFTER: u32 = 30;
 
 /// Offered battery refresh rates in hertz. `None` keeps the current rate.
 pub const REFRESH_RATES: [Option<u16>; 9] = [
@@ -19,106 +22,6 @@ pub const REFRESH_RATES: [Option<u16>; 9] = [
     Some(300),
     Some(360),
 ];
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Draft {
-    pub application: Application,
-    pub monitoring: Monitoring,
-    pub cooling: Cooling,
-    pub lighting: Lighting,
-    pub battery: Battery,
-    pub global_hotkeys: bool,
-    pub disable_awcc_service: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Application {
-    pub start_with_windows: bool,
-    pub start_minimised: bool,
-    pub check_for_updates: bool,
-    pub switch_profiles_automatically: bool,
-    pub ignore_desktop: bool,
-    pub caps_lock_blink: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Monitoring {
-    pub enabled: bool,
-    pub polling_milliseconds: u32,
-    pub disk_sensors: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Cooling {
-    pub forced_control: bool,
-    pub restore_previous_power_mode: bool,
-    pub overclocking_controls: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Lighting {
-    pub lights_on: bool,
-    pub keep_power_lights_on: bool,
-    pub dimmed: bool,
-    pub dim_level: u32,
-    pub dim_power_lights: bool,
-    pub follow_screen_state: bool,
-    pub gamma_correction: bool,
-    pub names_on_grid: bool,
-    pub turn_off_when_idle: bool,
-    pub off_after_seconds: u32,
-    pub software_effects: bool,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Battery {
-    pub lights_off: bool,
-    pub dim_lights: bool,
-    pub pause_fan_control: bool,
-    pub pause_effects: bool,
-    pub refresh_rate: Option<u16>,
-}
-
-impl Default for Draft {
-    fn default() -> Self {
-        Self {
-            application: Application {
-                start_with_windows: false,
-                start_minimised: false,
-                check_for_updates: true,
-                switch_profiles_automatically: false,
-                ignore_desktop: false,
-                caps_lock_blink: true,
-            },
-            monitoring: Monitoring {
-                enabled: true,
-                polling_milliseconds: 5000,
-                disk_sensors: true,
-            },
-            cooling: Cooling {
-                forced_control: false,
-                restore_previous_power_mode: true,
-                overclocking_controls: false,
-            },
-            lighting: Lighting {
-                lights_on: true,
-                keep_power_lights_on: true,
-                dimmed: false,
-                dim_level: 164,
-                dim_power_lights: false,
-                follow_screen_state: false,
-                gamma_correction: true,
-                names_on_grid: false,
-                turn_off_when_idle: false,
-                off_after_seconds: 30,
-                software_effects: true,
-            },
-            battery: Battery::default(),
-            global_hotkeys: true,
-            disable_awcc_service: false,
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Toggle {
@@ -151,17 +54,35 @@ pub enum Toggle {
 }
 
 impl Toggle {
-    pub fn value_mut(self, draft: &mut Draft) -> &mut bool {
-        let Draft {
+    pub fn get(self, settings: &AppSettings) -> bool {
+        if self == Self::OffWhenIdle {
+            return settings.lighting.off_after_seconds.is_some();
+        }
+        let mut copy = settings.clone();
+        self.flag(&mut copy).is_some_and(|flag| *flag)
+    }
+
+    pub fn set(self, settings: &mut AppSettings, on: bool) {
+        if let Some(flag) = self.flag(settings) {
+            *flag = on;
+        } else {
+            // "Off when idle" is stored as the idle time, or none.
+            settings.lighting.off_after_seconds =
+                on.then(|| NonZeroU32::new(DEFAULT_OFF_AFTER)).flatten();
+        }
+    }
+
+    fn flag(self, settings: &mut AppSettings) -> Option<&mut bool> {
+        let AppSettings {
             application,
             monitoring,
             cooling,
             lighting,
             battery,
-            global_hotkeys,
-            disable_awcc_service,
-        } = draft;
-        match self {
+            shortcuts,
+            system,
+        } = settings;
+        Some(match self {
             Self::StartWithWindows => &mut application.start_with_windows,
             Self::StartMinimised => &mut application.start_minimised,
             Self::CheckForUpdates => &mut application.check_for_updates,
@@ -180,15 +101,15 @@ impl Toggle {
             Self::FollowScreen => &mut lighting.follow_screen_state,
             Self::GammaCorrection => &mut lighting.gamma_correction,
             Self::NamesOnGrid => &mut lighting.names_on_grid,
-            Self::OffWhenIdle => &mut lighting.turn_off_when_idle,
+            Self::OffWhenIdle => return None,
             Self::SoftwareEffects => &mut lighting.software_effects,
             Self::BatteryLightsOff => &mut battery.lights_off,
             Self::BatteryDim => &mut battery.dim_lights,
             Self::BatteryPauseFans => &mut battery.pause_fan_control,
             Self::BatteryPauseEffects => &mut battery.pause_effects,
-            Self::GlobalHotkeys => global_hotkeys,
-            Self::DisableAwcc => disable_awcc_service,
-        }
+            Self::GlobalHotkeys => &mut shortcuts.global_hotkeys,
+            Self::DisableAwcc => &mut system.disable_awcc_service,
+        })
     }
 }
 
@@ -209,19 +130,21 @@ impl Choice {
         }
     }
 
-    pub fn selected(self, draft: &Draft) -> Option<usize> {
+    pub fn selected(self, settings: &AppSettings) -> Option<usize> {
         match self {
-            Self::BatteryRefreshRate => REFRESH_RATES
-                .iter()
-                .position(|&value| value == draft.battery.refresh_rate),
+            Self::BatteryRefreshRate => {
+                let hertz = settings.battery.refresh_rate.map(RefreshRate::hertz);
+                REFRESH_RATES.iter().position(|&value| value == hertz)
+            }
         }
     }
 
-    pub fn select(self, index: usize, draft: &mut Draft) {
+    pub fn select(self, index: usize, settings: &mut AppSettings) {
         match self {
             Self::BatteryRefreshRate => {
                 if let Some(&value) = REFRESH_RATES.get(index) {
-                    draft.battery.refresh_rate = value;
+                    settings.battery.refresh_rate =
+                        value.and_then(|hertz| RefreshRate::try_from(hertz).ok());
                 }
             }
         }
@@ -250,11 +173,35 @@ impl Number {
         }
     }
 
-    pub fn value_mut(self, draft: &mut Draft) -> &mut u32 {
+    pub fn get(self, settings: &AppSettings) -> u32 {
         match self {
-            Self::PollingMilliseconds => &mut draft.monitoring.polling_milliseconds,
-            Self::DimLevel => &mut draft.lighting.dim_level,
-            Self::OffAfterSeconds => &mut draft.lighting.off_after_seconds,
+            Self::PollingMilliseconds => settings.monitoring.polling_interval.milliseconds(),
+            Self::DimLevel => settings.lighting.dim_level.into(),
+            Self::OffAfterSeconds => settings
+                .lighting
+                .off_after_seconds
+                .map_or(DEFAULT_OFF_AFTER, NonZeroU32::get),
+        }
+    }
+
+    pub fn set(self, settings: &mut AppSettings, value: u32) {
+        match self {
+            Self::PollingMilliseconds => {
+                if let Ok(interval) = PollingInterval::try_from(value) {
+                    settings.monitoring.polling_interval = interval;
+                }
+            }
+            Self::DimLevel => {
+                if let Ok(level) = u8::try_from(value) {
+                    settings.lighting.dim_level = level;
+                }
+            }
+            // An idle time does not switch "off when idle" on.
+            Self::OffAfterSeconds => {
+                if settings.lighting.off_after_seconds.is_some() {
+                    settings.lighting.off_after_seconds = NonZeroU32::new(value);
+                }
+            }
         }
     }
 

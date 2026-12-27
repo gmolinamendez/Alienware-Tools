@@ -60,7 +60,15 @@ pub fn metric_tile(metric: Metric, cx: &App) -> impl IntoElement {
                         .line_height(TYPE_DISPLAY_LINE)
                         .child(value.unwrap_or_else(|| "--".into())),
                 )
-                .when(known, |row| row.child(div().text_color(faint).child(unit))),
+                .when(known, |row| row.child(div().text_color(faint).child(unit)))
+                // Beside the value, so that the tile stays low.
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .pl(SPACE_2)
+                        .child(sparkline(history, series)),
+                ),
         )
         .child(
             div()
@@ -68,7 +76,6 @@ pub fn metric_tile(metric: Metric, cx: &App) -> impl IntoElement {
                 .text_color(theme.muted_foreground)
                 .child(detail),
         )
-        .child(sparkline(history, series))
 }
 
 fn sparkline(history: Vec<f32>, color: Hsla) -> impl IntoElement {

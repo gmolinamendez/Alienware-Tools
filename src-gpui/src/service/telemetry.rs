@@ -21,9 +21,16 @@ pub struct Telemetry {
     snapshot: Option<ThermalSnapshot>,
     taken_at: Option<Instant>,
     error: Option<Arc<BackendError>>,
+    reads: u64,
 }
 
 impl Telemetry {
+    /// How many reads have ended, failed ones too. A page that keeps a history
+    /// records one sample each time this changes, not on every notification.
+    pub fn reads(&self) -> u64 {
+        self.reads
+    }
+
     /// `None` until the machine has been asked successfully.
     pub fn capabilities(&self) -> Option<Capabilities> {
         self.capabilities
@@ -44,6 +51,7 @@ impl Telemetry {
     }
 
     fn accept(&mut self, reading: Reading) {
+        self.reads += 1;
         self.capabilities = reading.capabilities.or(self.capabilities);
         match reading.snapshot {
             Ok(snapshot) => {

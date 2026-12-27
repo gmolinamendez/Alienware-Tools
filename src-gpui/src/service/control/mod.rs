@@ -39,6 +39,7 @@ pub struct Control {
     phase: Phase,
     in_flight: bool,
     curves_running: bool,
+    full_fans: bool,
     return_mode: Option<u8>,
     start_problem: Option<String>,
     disable_result: Option<Result<DisableReport, DisableError>>,
@@ -76,6 +77,11 @@ impl Control {
     /// applied and read back. Nothing is guessed.
     pub fn mode_code(&self, index: usize) -> Option<u8> {
         self.mode_codes.get(&index).copied()
+    }
+
+    /// Whether the running curves hold every fan at full.
+    pub fn fans_at_full(&self) -> bool {
+        self.curves_running && self.full_fans
     }
 
     /// Why the curves stopped by themselves, which also turned control off.

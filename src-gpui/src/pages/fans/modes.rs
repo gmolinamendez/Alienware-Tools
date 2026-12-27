@@ -14,7 +14,7 @@ use super::processor::{MENU_HEIGHT, MENU_WIDTH, Options};
 use super::{Data, Page};
 use crate::components::locked::locked_control;
 use crate::components::power_mode::PowerModeOption;
-use crate::service::{self, Request, Setting};
+use crate::service::{self, Control, Request, Setting};
 use crate::theme::size::*;
 
 const SELECT_WIDTH: Pixels = px(220.);
@@ -46,6 +46,21 @@ fn entries(count: usize, known: impl Fn(usize) -> Option<u8>) -> Vec<Entry> {
         code: Some(PowerMode::MANUAL_RAW),
     });
     named.chain(manual).collect()
+}
+
+/// What the computer is doing. Curves hold it in manual mode, so they are
+/// named instead of that.
+fn now(control: &Control, code: Option<u8>) -> String {
+    if control.fans_at_full() {
+        "Maximum fans".to_owned()
+    } else if control.curves_running() {
+        "Your fan curves".to_owned()
+    } else {
+        code.map_or_else(
+            || "--".to_owned(),
+            |code| PowerModeOption::from_raw(code).plain_name.to_string(),
+        )
+    }
 }
 
 /// The name and the sentence under it.
@@ -125,11 +140,8 @@ impl Page {
     ) -> impl IntoElement + use<> {
         let snapshot = &data.snapshot;
         let code = snapshot.power_mode.as_ref().map(|mode| mode.raw);
-        let current = code.map_or_else(
-            || "--".to_owned(),
-            |code| PowerModeOption::from_raw(code).plain_name.to_string(),
-        );
         let control = service::state(cx);
+        let current = now(control.read(cx).control(), code);
         let entries = entries(data.capabilities.power_state_count, |index| {
             control.read(cx).control().mode_code(index)
         });

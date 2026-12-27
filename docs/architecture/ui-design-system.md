@@ -585,6 +585,10 @@ user enables control. This is a deliberate change of behaviour.
 - **Lighting:** every write to a light device.
 - **System:** display refresh rate, AWCC service, start with Windows.
 
+**What the computer is doing** is written beside the mode menu: "Now: Maximum fans" while every fan
+runs the full curve, "Now: Your fan curves" while other curves run, else the power mode. A locked
+"Maximum fans" says why beside it.
+
 **Fans strip.** While control is off the Fans tab says "You can look, but not change anything yet."
 with "Turn control on", in a neutral colour, and gives the reason there when a start failed. While it
 is on it says so, with "Turn control off". While starting or stopping there is no button. A service

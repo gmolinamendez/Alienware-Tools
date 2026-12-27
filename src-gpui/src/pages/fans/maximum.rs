@@ -3,13 +3,15 @@
 use std::rc::Rc;
 
 use alien_core::{CurveData, CurvePoint, FanCurve, SavedCurve, TemperatureReading};
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Context, Window};
+use gpui_kit::{AnyElement, Context, Window, div};
 
 use super::apply::{Change, NO_RETURN_MODE, apply_button, cooling};
 use super::{Data, Page};
 use crate::components::locked::locked_control;
 use crate::service::Request;
+use crate::theme::size::*;
 
 const NO_READING: &str = "No temperature sensor has a reading.";
 
@@ -32,6 +34,25 @@ fn flat_out(fans: usize, sensors: &[TemperatureReading]) -> Option<Vec<SavedCurv
     (fans > 0).then(|| (0..fans).map(curve_of).collect())
 }
 
+/// The button, with the reason it is locked written beside it.
+fn locked(
+    id: &'static str,
+    label: &'static str,
+    why: &'static str,
+    window: &mut Window,
+    cx: &mut Context<Page>,
+) -> AnyElement {
+    let button = locked_control(id, label, why, window, cx).into_any_element();
+    let muted = cx.theme().muted_foreground;
+    div()
+        .flex()
+        .items_center()
+        .gap(SPACE_2)
+        .child(button)
+        .child(div().text_size(TYPE_LABEL).text_color(muted).child(why))
+        .into_any_element()
+}
+
 impl Page {
     /// The one-press choice for all fans at full, through the normal fan loop
     /// and its safety rules.
@@ -44,11 +65,11 @@ impl Page {
         let cooling = cooling(cx);
         let (id, label) = ("maximum-fans", "Maximum fans");
         if cooling.on && !cooling.has_return_mode {
-            return locked_control(id, label, NO_RETURN_MODE, window, cx).into_any_element();
+            return locked(id, label, NO_RETURN_MODE, window, cx);
         }
         let curves = flat_out(data.snapshot.fans.len(), &data.snapshot.temperatures);
         if cooling.on && curves.is_none() {
-            return locked_control(id, label, NO_READING, window, cx).into_any_element();
+            return locked(id, label, NO_READING, window, cx);
         }
         let change = curves.map(|curves| Change {
             action: "Run all fans at maximum",
@@ -66,7 +87,56 @@ impl Page {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::service;
     use alien_core::Celsius;
+    use gpui_kit::TestAppContext;
+
+    /// Lets the loop, on its own thread, take a few steps.
+    fn settle(cx: &mut TestAppContext) {
+        for _ in 0..10 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(200));
+            cx.run_until_parked();
+        }
+    }
+
+    #[gpui_kit::test]
+    fn the_state_says_when_every_fan_runs_at_full(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            crate::backend::init(cx);
+            service::init(None, cx);
+            service::single_copy_held(cx);
+            service::send(Request::EnableControl, cx);
+        });
+        cx.run_until_parked();
+        cx.update(|cx| service::send(Request::ApplyPowerMode { index: 2 }, cx));
+        cx.run_until_parked();
+        let apply = |boost: u8, cx: &mut TestAppContext| {
+            cx.update(|cx| {
+                let service = service::state(cx);
+                let snapshot = service.read(cx).telemetry().snapshot().cloned();
+                let snapshot = snapshot.unwrap_or_else(|| panic!("nothing read"));
+                let fans = snapshot.fans.len();
+                let mut curves = flat_out(fans, &snapshot.temperatures).unwrap_or_default();
+                if boost < 100 {
+                    for curve in &mut curves {
+                        curve.curve = CurveData::Usable(FanCurve::default());
+                    }
+                }
+                service::send(Request::ApplyCurves(curves), cx);
+            });
+            settle(cx);
+            cx.update(|cx| {
+                let service = service::state(cx);
+                let control = service.read(cx).control();
+                (control.curves_running(), control.fans_at_full())
+            })
+        };
+
+        assert_eq!(apply(100, cx), (true, true));
+        assert_eq!(apply(50, cx), (true, false));
+    }
 
     fn sensor(name: &str, degrees: f32) -> TemperatureReading {
         TemperatureReading {

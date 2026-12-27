@@ -2,7 +2,7 @@
 //! prints the user's own sensor names, so a name is shown as it is and only
 //! read to find the processor and the graphics card.
 
-use crate::{FanReading, FanRole, TemperatureReading};
+use crate::{FanReading, FanRole, Rpm, TemperatureReading};
 
 impl FanReading {
     /// "CPU fan 1", "GPU fan 3" or "Fan 5", numbered across all fans as the
@@ -13,6 +13,18 @@ impl FanReading {
             FanRole::Cpu => format!("CPU fan {number}"),
             FanRole::Gpu => format!("GPU fan {number}"),
             FanRole::Other => format!("Fan {number}"),
+        }
+    }
+
+    /// "2400 RPM · 46 % of BIOS maximum", as far as the machine reported it.
+    /// 0 is a real reading, so it is never "--". The percentage is speed
+    /// against the BIOS maximum, not boost.
+    pub fn speed_text(&self) -> String {
+        match (self.rpm.map(Rpm::get), self.percent_of_max()) {
+            (Some(0), _) => "0 RPM · Not spinning".to_owned(),
+            (Some(rpm), Some(percent)) => format!("{rpm} RPM · {percent} % of BIOS maximum"),
+            (Some(rpm), None) => format!("{rpm} RPM"),
+            (None, _) => "--".to_owned(),
         }
     }
 }
@@ -26,11 +38,29 @@ impl TemperatureReading {
     }
 }
 
-/// The positions of the three sensors to show first: the processor, the
-/// graphics card and the next one. A sensor that is not recognised only fills
-/// a place left free, and keeps its own name. `None` where there are too few
+/// What a featured sensor was recognised as. Anything that acts on the
+/// processor or graphics temperature must check this, not the place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SensorKind {
+    Processor,
+    Graphics,
+    /// Not recognised as either, or a further sensor.
+    Other,
+}
+
+/// A sensor picked to be shown first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FeaturedSensor {
+    /// Position in the list of sensors.
+    pub index: usize,
+    pub kind: SensorKind,
+}
+
+/// The three sensors to show first: the processor, the graphics card and the
+/// next one. A sensor that is not recognised only fills a place left free,
+/// keeps its own name and is of kind `Other`. `None` where there are too few
 /// sensors.
-pub fn featured_sensors(sensors: &[TemperatureReading]) -> [Option<usize>; 3] {
+pub fn featured_sensors(sensors: &[TemperatureReading]) -> [Option<FeaturedSensor>; 3] {
     let words: Vec<Vec<String>> = sensors.iter().map(|sensor| words(&sensor.name)).collect();
     let find = |test: fn(&[String]) -> bool, taken: Option<usize>| {
         (0..words.len()).find(|&index| Some(index) != taken && test(&words[index]))
@@ -42,15 +72,26 @@ pub fn featured_sensors(sensors: &[TemperatureReading]) -> [Option<usize>; 3] {
 
     let named = [cpu, gpu];
     let mut spare = (0..sensors.len()).filter(|&index| !named.contains(&Some(index)));
-    cpu = cpu.or_else(|| spare.next());
-    gpu = gpu.or_else(|| spare.next());
-    [cpu, gpu, spare.next()]
+    let mut place = |found: Option<usize>, kind| match found {
+        Some(index) => Some(FeaturedSensor { index, kind }),
+        None => spare.next().map(|index| FeaturedSensor {
+            index,
+            kind: SensorKind::Other,
+        }),
+    };
+    [
+        place(cpu, SensorKind::Processor),
+        place(gpu, SensorKind::Graphics),
+        place(None, SensorKind::Other),
+    ]
 }
 
 fn words(name: &str) -> Vec<String> {
     name.split(|character: char| !character.is_ascii_alphanumeric())
         .filter(|word| !word.is_empty())
         .map(str::to_ascii_uppercase)
+        // Trade marks, as in "Core(TM) Ultra".
+        .filter(|word| word != "TM" && word != "R")
         .collect()
 }
 
@@ -80,6 +121,10 @@ mod tests {
     use super::*;
     use crate::Celsius;
 
+    fn positions(sensors: &[TemperatureReading]) -> [Option<usize>; 3] {
+        featured_sensors(sensors).map(|place| place.map(|place| place.index))
+    }
+
     fn sensors(names: &[&str]) -> Vec<TemperatureReading> {
         names
             .iter()
@@ -93,7 +138,7 @@ mod tests {
     #[test]
     fn the_owners_sensor_names_are_recognised_in_any_order() {
         let list = sensors(&["ESIF sensor 0", "RTX 4090", "I9 13900HX", "ESIF sensor 1"]);
-        assert_eq!(featured_sensors(&list), [Some(2), Some(1), Some(0)]);
+        assert_eq!(positions(&list), [Some(2), Some(1), Some(0)]);
     }
 
     #[test]
@@ -103,14 +148,42 @@ mod tests {
             "GPU Internal Thermistor",
             "CPU Internal Thermistor",
         ]);
-        assert_eq!(featured_sensors(&list), [Some(2), Some(1), Some(0)]);
+        assert_eq!(positions(&list), [Some(2), Some(1), Some(0)]);
     }
 
     #[test]
     fn unknown_sensors_fill_the_places_in_their_own_order() {
         let list = sensors(&["Arctic probe", "Core Ultra 9 185H", "SSD", "Board"]);
-        assert_eq!(featured_sensors(&list), [Some(1), Some(0), Some(2)]);
-        assert_eq!(featured_sensors(&sensors(&["SSD"])), [Some(0), None, None]);
+        assert_eq!(positions(&list), [Some(1), Some(0), Some(2)]);
+        assert_eq!(positions(&sensors(&["SSD"])), [Some(0), None, None]);
+    }
+
+    #[test]
+    fn a_list_without_a_known_processor_or_graphics_says_so() {
+        let places = featured_sensors(&sensors(&["SSD", "Board", "ESIF sensor 0"]));
+        assert_eq!(
+            places.map(|place| place.map(|place| place.kind)),
+            [Some(SensorKind::Other); 3]
+        );
+        let places = featured_sensors(&sensors(&["SSD", "RTX 4090"]));
+        assert_eq!(
+            places.map(|place| place.map(|place| (place.index, place.kind))),
+            [
+                Some((0, SensorKind::Other)),
+                Some((1, SensorKind::Graphics)),
+                None
+            ]
+        );
+    }
+
+    #[test]
+    fn trade_marks_do_not_hide_a_processor() {
+        let list = sensors(&["SSD", "Intel(R) Core(TM) Ultra 9 185H"]);
+        let first = featured_sensors(&list)[0];
+        assert_eq!(
+            first.map(|place| (place.index, place.kind)),
+            Some((1, SensorKind::Processor))
+        );
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use alien_backend::{BackendError, MockBackend, MockScenario};
-use alien_core::{Celsius, CurvePoint, TemperatureReading};
+use alien_core::CurvePoint;
 use gpui_kit::{
     Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px, size,
 };
@@ -220,16 +220,6 @@ fn focus_below_the_fold_scrolls_the_page(cx: &mut TestAppContext) {
     page.update(cx, |page, _| {
         assert!(page.reveal.scroll.offset().y < px(0.));
     });
-}
-
-#[test]
-fn a_reading_of_zero_or_less_is_unread() {
-    let sensor = |degrees| TemperatureReading {
-        name: String::new(),
-        temperature: Celsius::new(degrees).ok(),
-    };
-    assert_eq!(super::reading(&sensor(0.)), None);
-    assert_eq!(super::reading(&sensor(54.)), Some(54.));
 }
 
 #[gpui_kit::test]

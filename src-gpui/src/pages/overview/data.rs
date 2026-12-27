@@ -83,17 +83,6 @@ pub fn listed_modes(g_mode: bool, current: Option<u8>) -> (Vec<PowerModeOption>,
     (modes, selected)
 }
 
-/// "2400 RPM · 46 % of BIOS maximum", as far as the machine reported it. 0 is a
-/// real reading, so it is never "--".
-pub fn fan_text(fan: &FanReading) -> String {
-    match (fan.rpm.map(Rpm::get), fan.percent_of_max()) {
-        (Some(0), _) => "0 RPM · Not spinning".to_owned(),
-        (Some(rpm), Some(percent)) => format!("{rpm} RPM · {percent} % of BIOS maximum"),
-        (Some(rpm), None) => format!("{rpm} RPM"),
-        (None, _) => "--".to_owned(),
-    }
-}
-
 /// The line under the fan tile. More than two fans do not fit as a list; the
 /// cooling card names each one.
 pub fn fan_summary(fans: &[FanReading]) -> String {
@@ -185,7 +174,7 @@ impl History {
         let snapshot = reading.thermal.as_ref().ok().map(|read| &read.snapshot);
         let sensors = snapshot.map_or(&[][..], |snapshot| &snapshot.temperatures);
         for (slot, position) in self.slots.iter_mut().zip(featured_sensors(sensors)) {
-            slot.record(position.and_then(|position| sensors.get(position)));
+            slot.record(position.and_then(|place| sensors.get(place.index)));
         }
         let fastest = snapshot.and_then(|snapshot| {
             let percents = snapshot.fans.iter().filter_map(FanReading::percent_of_max);
@@ -276,7 +265,7 @@ mod tests {
             unreachable!("the mock has fans");
         };
         let fans = thermal.snapshot.fans;
-        assert_eq!(fan_text(&fans[1]), "0 RPM · Not spinning");
+        assert_eq!(fans[1].speed_text(), "0 RPM · Not spinning");
         assert_eq!(fan_summary(&fans), "4 fans · 2 not spinning");
     }
 

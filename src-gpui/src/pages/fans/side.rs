@@ -1,6 +1,6 @@
 //! The mode bar and the fan and sensor lists.
 
-use alien_core::{FanReading, FanRole, PowerMode, TemperatureReading};
+use alien_core::{PowerMode, TemperatureReading};
 use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{ActiveTheme as _, Selectable as _};
@@ -87,7 +87,7 @@ impl Page {
             .iter()
             .enumerate()
             .map(|(position, fan)| {
-                let select = secondary_button(("fan", position), fan_name(fan), cx)
+                let select = secondary_button(("fan", position), fan.name(), cx)
                     .when(position == self.draft.fan, |button| button.primary())
                     .selected(position == self.draft.fan)
                     .on_click(cx.listener(move |page, _, window, cx| {
@@ -100,7 +100,7 @@ impl Page {
                     .flex_col()
                     .gap(SPACE_1)
                     .child(select)
-                    .child(div().text_color(muted).child(fan_speed(fan)))
+                    .child(div().text_color(muted).child(fan.speed_text()))
             });
         let body = div().flex().flex_col().gap(SPACE_3).children(rows);
         card("Fans", CardState::Ready(body.into_any_element()), cx).into_any_element()
@@ -144,11 +144,7 @@ impl Page {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let maximum = self.maxima.get(index).copied().flatten();
-        let reading = format!(
-            "{} · max {}",
-            degrees(super::reading(sensor)),
-            degrees(maximum)
-        );
+        let reading = format!("{} · max {}", degrees(sensor.degrees()), degrees(maximum));
         let drives = Checkbox::new(("drives", index))
             .checked(self.draft.is_active(index))
             .label(sensor.name.clone())
@@ -207,23 +203,4 @@ impl Page {
 
 fn degrees(value: Option<f32>) -> String {
     value.map_or_else(|| "--".to_string(), |value| format!("{value:.0} °C"))
-}
-
-fn fan_name(fan: &FanReading) -> String {
-    match fan.role {
-        FanRole::Cpu => "CPU fan".to_string(),
-        FanRole::Gpu => "GPU fan".to_string(),
-        FanRole::Other => format!("Fan {}", fan.index + 1),
-    }
-}
-
-/// The percentage is speed against the BIOS maximum, not boost.
-pub(super) fn fan_speed(fan: &FanReading) -> String {
-    let Some(rpm) = fan.rpm else {
-        return "--".to_string();
-    };
-    match fan.percent_of_max() {
-        Some(percent) => format!("{} RPM · {percent} % of BIOS maximum", rpm.get()),
-        None => format!("{} RPM", rpm.get()),
-    }
 }

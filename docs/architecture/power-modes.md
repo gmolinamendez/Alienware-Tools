@@ -143,7 +143,7 @@ the owner. Record the starting mode in T1 with `alienfan-cli getpower gmode` (ex
 such as the owner-reported `Level 161 (a1)`) and its verified index so it can be restored.
 
 Abort at once if any CPU or GPU temperature stays above 95 °C for 10 seconds, a fan reads 0 RPM
-under load, or a command prints an error. Then restore the starting mode according to the state:
+under load, or a command prints an error (a missing `LastPowerStage` value in T1 is not one). Then restore the starting mode according to the state:
 
 - **Not in G-Mode:** `setpower=<starting_index>`, then read `getpower` back.
 - **In G-Mode:** `setpower` alone does **not** turn G-Mode fully off. Use the keyboard G-Mode key.

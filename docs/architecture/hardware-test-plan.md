@@ -84,7 +84,7 @@ real numbers, and records the starting normal power mode and `powers[]` index ta
   `Supported hardware (...) detected`, if `getpower` prints `Power mode error.` or `Manual (0)`
   (ask the owner to select a normal BIOS mode first), if `gmode` reports `On` (ask the owner to turn
   G-Mode off with the keyboard key first), if any single read exceeds 5 seconds, or if
-  any process exits with a non-zero status code (crash).
+  `alienfan-cli` or `alienrgb-cli` exits with a non-zero status code (crash).
 
 ---
 

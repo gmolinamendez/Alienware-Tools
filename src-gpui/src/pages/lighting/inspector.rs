@@ -30,9 +30,18 @@ impl Page {
         let zone = self
             .zone_draft()
             .map(|_| self.zone_section(cx).into_any_element());
+        // Stacked, the whole body scrolls instead of this panel.
+        let reveal = if layout.stacked {
+            &self.reveals.stack
+        } else {
+            &self.reveals.inspector
+        };
+        let zone = zone.map(|zone| reveal.block("reveal-gauge", window, cx).child(zone));
+        let power = power.map(|power| reveal.block("reveal-power", window, cx).child(power));
         let theme = cx.theme();
         div()
             .id("inspector")
+            .track_scroll(&self.reveals.inspector.scroll)
             .when(!layout.stacked, |panel| {
                 panel.w(layout.inspector).flex_none().overflow_y_scroll()
             })

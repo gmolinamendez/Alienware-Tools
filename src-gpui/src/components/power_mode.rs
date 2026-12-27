@@ -8,10 +8,13 @@
 use alien_core::PowerMode;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::progress::Progress;
-use gpui_kit::component::{ActiveTheme as _, Icon};
+use gpui_kit::component::{ActiveTheme as _, ElementExt as _, Icon};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, FontWeight, Role, SharedString, div};
+use gpui_kit::{App, Div, ElementId, FontWeight, Role, SharedString, Window, div};
 
+use super::explain::{Area, explain};
+use super::explanations;
+use super::reveal::Reveal;
 use crate::theme::{self, size::*};
 
 const COLUMNS: u16 = 4;
@@ -171,6 +174,7 @@ impl PowerModeOption {
 #[derive(Clone, Debug, PartialEq)]
 struct RatingRow {
     label: &'static str,
+    explanation: &'static str,
     text: String,
     percent: f32,
 }
@@ -188,15 +192,20 @@ fn rating_rows(ratings: &Ratings) -> Option<[RatingRow; 3]> {
     let Ratings::Estimated(scores) = ratings else {
         return None;
     };
-    let row = |label: &'static str, score: Score| RatingRow {
+    let row = |label: &'static str, explanation: &'static str, score: Score| RatingRow {
         label,
+        explanation,
         text: format!("{label} {} of {}", score.get(), Score::MAX),
         percent: score.percent(),
     };
     Some([
-        row("Noise", scores.noise),
-        row("Performance", scores.performance),
-        row("Heat", scores.heat),
+        row("Noise", explanations::rating::NOISE, scores.noise),
+        row(
+            "Performance",
+            explanations::rating::PERFORMANCE,
+            scores.performance,
+        ),
+        row("Heat", explanations::rating::HEAT, scores.heat),
     ])
 }
 
@@ -205,20 +214,67 @@ fn rating_rows(ratings: &Ratings) -> Option<[RatingRow; 3]> {
 pub fn power_mode_picker(
     modes: &[PowerModeOption],
     selected: Option<usize>,
-    cx: &App,
+    reveal: &Reveal,
 ) -> impl IntoElement {
     div()
         .grid()
         .grid_cols(COLUMNS)
         .gap(SPACE_2)
         .children(modes.iter().enumerate().map(|(index, mode)| {
-            div()
-                .min_w_0()
-                .child(mode_card(index, mode, selected == Some(index), cx))
+            div().min_w_0().child(ModeCard {
+                index,
+                mode: mode.clone(),
+                current: selected == Some(index),
+                reveal: reveal.clone(),
+            })
         }))
 }
 
-fn mode_card(index: usize, mode: &PowerModeOption, current: bool, cx: &App) -> impl IntoElement {
+#[derive(gpui_kit::IntoElement)]
+struct ModeCard {
+    index: usize,
+    mode: PowerModeOption,
+    current: bool,
+    reveal: Reveal,
+}
+
+impl RenderOnce for ModeCard {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // The explanation of the header stays clear of the whole card.
+        let area = window
+            .use_keyed_state(("power-mode-area", self.index), cx, |_, _| Area::default())
+            .read(cx)
+            .clone();
+        let card = mode_card(self.index, &self.mode, self.current, area, cx);
+        self.reveal
+            .block(("reveal-mode", self.index), window, cx)
+            .h_full()
+            .child(card)
+    }
+}
+
+/// The name and description, which explain the mode.
+fn card_intro(mode: &PowerModeOption, current: bool, cx: &App) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(SPACE_2)
+        .child(card_header(&mode.plain_name, current, cx))
+        .child(
+            div()
+                .text_size(TYPE_LABEL)
+                .text_color(cx.theme().muted_foreground)
+                .child(mode.description.clone()),
+        )
+}
+
+fn mode_card(
+    index: usize,
+    mode: &PowerModeOption,
+    current: bool,
+    area: Area,
+    cx: &App,
+) -> impl IntoElement + use<> {
     let theme = cx.theme();
     let faint = theme::tokens(cx).text_faint;
     let body = match rating_rows(&mode.ratings) {
@@ -244,12 +300,16 @@ fn mode_card(index: usize, mode: &PowerModeOption, current: bool, cx: &App) -> i
         .border_1()
         .border_color(if current { theme.primary } else { theme.border })
         .bg(theme.group_box)
-        .child(card_header(&mode.plain_name, current, cx))
         .child(
-            div()
-                .text_size(TYPE_LABEL)
-                .text_color(theme.muted_foreground)
-                .child(mode.description.clone()),
+            explain(
+                ("explain-mode", index),
+                mode.plain_name.clone(),
+                explanations::power_mode(mode.raw),
+                card_intro(mode, current, cx),
+            )
+            .tab_stop()
+            .above()
+            .clear_of(area.clone()),
         )
         .child(body)
         .child(
@@ -259,6 +319,7 @@ fn mode_card(index: usize, mode: &PowerModeOption, current: bool, cx: &App) -> i
                 .text_color(faint)
                 .child(format!("Original level: {}", mode.original_level)),
         )
+        .on_prepaint(move |bounds, _, _| area.set(bounds))
 }
 
 fn card_header(plain_name: &SharedString, current: bool, cx: &App) -> impl IntoElement {
@@ -297,7 +358,7 @@ fn estimated_rows(
     cx: &App,
 ) -> impl IntoElement {
     let mode_name = mode_name.clone();
-    let theme = cx.theme();
+    let progress = cx.theme().progress_bar;
     div()
         .flex()
         .flex_col()
@@ -312,18 +373,25 @@ fn estimated_rows(
             let id = SharedString::from(format!("power-mode-{index}-{}", row.label));
             let spoken = SharedString::from(format!("{mode_name}: {}", row.text));
             let text = SharedString::from(row.text);
-            div()
+            let bar = div()
                 .flex()
                 .flex_col()
                 .gap(SPACE_1)
                 .child(div().text_size(TYPE_LABEL).child(text))
                 .child(
-                    Progress::new(id)
+                    Progress::new(id.clone())
                         .h(METER_HEIGHT)
-                        .color(theme.progress_bar)
+                        .color(progress)
                         .value(row.percent)
-                        .accessibility_label(spoken),
-                )
+                        .accessibility_label(spoken.clone()),
+                );
+            explain(
+                (ElementId::from(id), "explain"),
+                spoken,
+                row.explanation,
+                bar,
+            )
+            .tab_stop()
         }))
 }
 

@@ -10,6 +10,8 @@ use super::data::{Problem, SENSOR_SLOTS, Thermal, fan_summary, listed_modes};
 use crate::components::banner::{BannerKind, banner};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
+use crate::components::explain::explain;
+use crate::components::explanations::overview as texts;
 use crate::components::metric_tile::{Metric, metric_tile};
 use crate::components::power_mode::power_mode_picker;
 use crate::theme::{self, size::*};
@@ -50,8 +52,11 @@ impl Render for Page {
         } else {
             heights.plot
         };
+        let tiles = self.tiles(heights.tile, gap, cx);
+        let tiles = self.reveal.block("reveal-tiles", window, cx).child(tiles);
         let content = div()
             .id("overview")
+            .track_scroll(&self.reveal.scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -59,7 +64,7 @@ impl Render for Page {
             .flex()
             .flex_col()
             .gap(gap)
-            .child(self.tiles(heights.tile, gap, cx))
+            .child(tiles)
             .child(self.middle_rows(plot, heights.lighting, gap, window, cx))
             .child(self.power_modes(cx));
         div()
@@ -87,6 +92,26 @@ impl Page {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let history = self.history_card(plot, cx);
+        let history = self
+            .reveal
+            .block("reveal-history", window, cx)
+            .child(history);
+        let summary = self.lighting_card(cx);
+        let summary = filled(lighting).child(summary);
+        let summary = self
+            .reveal
+            .block("reveal-lighting", window, cx)
+            .child(summary);
+        let cooling = self.cooling_card(cx);
+        let cooling = self
+            .reveal
+            .block("reveal-cooling", window, cx)
+            .grid()
+            .grid_cols(1)
+            .flex_1()
+            .min_w_0()
+            .child(cooling);
         let left = div()
             .flex_grow(2.)
             .flex_basis(px(0.))
@@ -94,13 +119,9 @@ impl Page {
             .flex()
             .flex_col()
             .gap(gap)
-            .child(self.history_card(plot, window, cx))
-            .child(filled(lighting).child(self.lighting_card(cx)));
-        div()
-            .flex()
-            .gap(gap)
-            .child(left)
-            .child(filled(px(0.)).flex_1().child(self.cooling_card(cx)))
+            .child(history)
+            .child(summary);
+        div().flex().gap(gap).child(left).child(cooling)
     }
 
     pub(super) fn thermal(&self) -> Option<Result<&Thermal, Problem>> {
@@ -130,7 +151,7 @@ impl Page {
             Some(Err(Problem::NotAdministrator)) => CardState::Empty(NEEDS_ADMINISTRATOR.into()),
             Some(Err(_)) => CardState::Error {
                 message: "Fan data could not be read".into(),
-                retry: self.retry_button(retry_id, "Retry", cx),
+                retry: self.retry_button(retry_id, "Retry", texts::RETRY, cx),
             },
         })
     }
@@ -139,14 +160,15 @@ impl Page {
         &self,
         id: &'static str,
         label: &'static str,
+        explanation: &'static str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        secondary_button(id, label, cx)
-            .on_click(cx.listener(|page, _, _, cx| page.retry(cx)))
-            .into_any_element()
+        let button =
+            secondary_button(id, label, cx).on_click(cx.listener(|page, _, _, cx| page.retry(cx)));
+        explain((id, 0usize), label, explanation, button).into_any_element()
     }
 
-    fn tiles(&self, height: Pixels, gap: Pixels, cx: &App) -> impl IntoElement {
+    fn tiles(&self, height: Pixels, gap: Pixels, cx: &App) -> impl IntoElement + use<> {
         let row = div().flex().gap(gap);
         if self.reading.is_none() {
             return row.children(["Temperature", "Temperature", "Temperature", "Fans"].map(
@@ -160,7 +182,21 @@ impl Page {
         let metrics = (0..SENSOR_SLOTS)
             .map(|slot| self.temperature_metric(slot, cx))
             .chain([self.fan_metric(cx)]);
-        row.children(metrics.map(|metric| filled(height).flex_1().child(metric_tile(metric, cx))))
+        let explanations = [
+            texts::TEMPERATURE,
+            texts::TEMPERATURE,
+            texts::TEMPERATURE,
+            texts::FASTEST_FAN,
+        ];
+        let tiles = metrics.zip(explanations).enumerate();
+        row.children(tiles.map(|(index, (metric, explanation))| {
+            let label = metric.label.clone();
+            let tile = metric_tile(metric, cx);
+            let id = ("explain-tile", index);
+            filled(height)
+                .flex_1()
+                .child(explain(id, label, explanation, tile).tab_stop())
+        }))
     }
 
     fn temperature_metric(&self, slot: usize, cx: &App) -> Metric {
@@ -197,7 +233,7 @@ impl Page {
         }
     }
 
-    fn history_card(&self, plot: Pixels, window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn history_card(&self, plot: Pixels, cx: &App) -> AnyElement {
         let state = match self.thermal() {
             None => CardState::Loading,
             _ if self
@@ -208,11 +244,9 @@ impl Page {
             {
                 CardState::Empty("No history yet".into())
             }
-            _ => {
-                CardState::Ready(history_chart(&self.history, plot, window, cx).into_any_element())
-            }
+            _ => CardState::Ready(history_chart(&self.history, plot, cx).into_any_element()),
         };
-        card("Temperature history", state, cx)
+        card("Temperature history", state, cx).into_any_element()
     }
 
     fn power_modes(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -224,7 +258,7 @@ impl Page {
                 ),
                 _ => listed_modes(false, None),
             };
-            CardState::Ready(power_mode_picker(&modes, current, cx).into_any_element())
+            CardState::Ready(power_mode_picker(&modes, current, &self.reveal).into_any_element())
         });
         card("Power modes (sample list)", state, cx)
     }

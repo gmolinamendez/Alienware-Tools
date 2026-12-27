@@ -2,11 +2,12 @@
 //! style per sensor so the series do not rely on colour.
 
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Bounds, Hsla, PathBuilder, Pixels, Role, Window, canvas, div, point, px};
+use gpui_kit::{App, Bounds, Hsla, PathBuilder, Pixels, Window, canvas, div, point, px};
 
 use super::data::{HISTORY_SAMPLES, History, SENSOR_SLOTS, Slot};
+use crate::components::explain::explain;
+use crate::components::explanations::overview as texts;
 use crate::theme::{self, size::*};
 
 const LINE_WIDTH: Pixels = SPACE_1;
@@ -66,20 +67,8 @@ fn legend(text: Vec<String>, cx: &App) -> impl Iterator<Item = gpui_kit::Div> {
 }
 
 /// `height` is the height of the plot below the legend.
-/// It is one tab stop, and shows its summary on keyboard focus as on hover.
-pub fn history_chart(
-    history: &History,
-    height: Pixels,
-    window: &mut Window,
-    cx: &mut App,
-) -> impl IntoElement {
-    let focus = window
-        .use_keyed_state("history-focus", cx, |_, cx| {
-            cx.focus_handle().tab_stop(true)
-        })
-        .read(cx)
-        .clone();
-    let focused = focus.is_focused(window);
+/// It is one tab stop, and its explanation ends with the summary of the values.
+pub fn history_chart(history: &History, height: Pixels, cx: &App) -> impl IntoElement + use<> {
     let text: Vec<String> = history.slots.iter().map(summary).collect();
     let spoken = text.join("; ");
     let series: Vec<Line> = history
@@ -106,48 +95,38 @@ pub fn history_chart(
     )
     .size_full();
 
-    div()
-        .id("temperature-history")
-        .track_focus(&focus)
-        .relative()
-        .border(FOCUS_RING)
-        .border_color(if focused {
-            cx.theme().ring
-        } else {
-            cx.theme().transparent
-        })
-        .rounded(cx.theme().radius)
-        .role(Role::Image)
-        .aria_label(spoken.clone())
-        .flex()
-        .flex_col()
-        .gap(SPACE_2)
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap(SPACE_4)
-                .text_size(TYPE_LABEL)
-                .text_color(cx.theme().muted_foreground)
-                .children(legend(text, cx)),
-        )
-        .child(
-            div()
-                .h(height)
-                .flex()
-                .gap(SPACE_2)
-                .child(axis(cx))
-                .child(div().flex_1().child(if enough {
+    let chart =
+        div()
+            .flex()
+            .flex_col()
+            .gap(SPACE_2)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(SPACE_4)
+                    .text_size(TYPE_LABEL)
+                    .text_color(cx.theme().muted_foreground)
+                    .children(legend(text, cx)),
+            )
+            .child(div().h(height).flex().gap(SPACE_2).child(axis(cx)).child(
+                div().flex_1().child(if enough {
                     plot.into_any_element()
                 } else {
                     div()
                         .text_color(cx.theme().muted_foreground)
                         .child("Collecting data")
                         .into_any_element()
-                })),
-        )
-        .when(focused, |chart| chart.child(focus_hint(spoken.clone(), cx)))
-        .tooltip(move |window, cx| Tooltip::new(spoken.clone()).build(window, cx))
+                }),
+            ));
+    explain(
+        "explain-history",
+        "Temperature history",
+        texts::TEMPERATURE_HISTORY,
+        chart,
+    )
+    .tab_stop()
+    .then(spoken)
 }
 
 fn axis(cx: &App) -> impl IntoElement {
@@ -159,22 +138,6 @@ fn axis(cx: &App) -> impl IntoElement {
         .text_size(TYPE_LABEL)
         .text_color(theme::tokens(cx).text_faint)
         .children(AXIS_LABELS.map(|label| div().child(label)))
-}
-
-/// The tooltip text, placed over the chart for keyboard users.
-fn focus_hint(text: String, cx: &App) -> impl IntoElement {
-    div()
-        .absolute()
-        .top(SPACE_6)
-        .left(AXIS_WIDTH + SPACE_4)
-        .px(SPACE_2)
-        .py(SPACE_1)
-        .rounded(cx.theme().radius)
-        .border_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().popover)
-        .text_size(TYPE_LABEL)
-        .child(text)
 }
 
 fn line_sample(color: Hsla, dash: &'static [Pixels]) -> impl IntoElement {

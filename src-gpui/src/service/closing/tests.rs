@@ -63,3 +63,17 @@ fn a_failed_save_is_said_before_closing() {
 
     assert_eq!(step, Step::AskSaveFailed("disk full".to_owned()));
 }
+
+#[test]
+fn changes_that_cannot_be_saved_are_not_dropped_without_asking() {
+    let off = Control::default();
+    let mut unusable = edited();
+    unusable.set_unusable_for_test();
+    let discard = Answers {
+        discard: true,
+        ..NOTHING
+    };
+
+    assert_eq!(next_step(&off, &unusable, NOTHING), Step::AskCannotSave);
+    assert_eq!(next_step(&off, &unusable, discard), Step::Close);
+}

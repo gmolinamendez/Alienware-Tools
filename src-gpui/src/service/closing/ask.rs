@@ -72,6 +72,22 @@ pub(super) fn save_failed(problem: String, window: &mut Window, cx: &mut App) {
     show(question, window, cx);
 }
 
+/// Trying again cannot help here: the banner offers what can.
+pub(super) fn cannot_save(window: &mut Window, cx: &mut App) {
+    let question = Question {
+        title: "Your changes cannot be saved",
+        detail: "The settings file cannot be used. To keep them, cancel and see the message at \
+                 the top of the window."
+            .into(),
+        choices: &[
+            (Choice::Stay, "Cancel"),
+            (Choice::Discard, "Quit without saving"),
+        ],
+        destructive: true,
+    };
+    show(question, window, cx);
+}
+
 fn show(question: Question, window: &mut Window, cx: &mut App) {
     let Question {
         title,
@@ -108,6 +124,11 @@ fn show(question: Question, window: &mut Window, cx: &mut App) {
             .bg(cx.theme().popover)
             .title(title)
             .on_ok(|_, _, _| false)
+            // Esc, a click beside the dialog and its cross: all cancel.
+            .on_cancel(|_, _, cx| {
+                answer(Choice::Stay, cx);
+                true
+            })
             .child(div().child(detail.clone()))
             .footer(DialogFooter::new().children(buttons))
     });
@@ -115,6 +136,7 @@ fn show(question: Question, window: &mut Window, cx: &mut App) {
 }
 
 fn answer(choice: Choice, cx: &mut App) {
+    state(cx).update(cx, |service, _| service.closing.asking = false);
     let set = |change: fn(&mut Answers), cx: &mut App| {
         state(cx).update(cx, |service: &mut Service, cx| {
             change(&mut service.closing.answers);

@@ -676,6 +676,7 @@ and writes nothing else.
 | Manual or unconfirmed mode, full not confirmed | "The computer may be in manual fan mode, and neither a normal power mode nor fans at full could be confirmed. Watch the temperatures, and shut down if they keep rising." | Try again |
 | Manual mode not set since the app opened | "Manual fan mode is on, but was not set since the app opened. Nothing was changed; another program may control the fans." | Dismiss |
 | Same, mode unreadable | "The power mode could not be read, so the app cannot tell whether manual fan mode is on. Nothing was changed." | Try again |
+| Manual mode the app did not set, noticed by a later reading while control is on and no curves run | "Manual fan mode is on, but the app did not set it, and nothing is watching the fans. Another program may be controlling them." | Dismiss |
 | G-mode needs the keyboard key | "G-Mode is still on. Turn it off with the G-Mode key on the keyboard." plus "No fan boost from this app remains." or "Fan boost could not be reset." | Try again |
 | Restore incomplete: mode | "The power mode was not restored. No fan boost from this app remains." | Try again |
 | Restore incomplete: boost | "Fan boost could not be reset." | Try again |
@@ -686,6 +687,7 @@ and writes nothing else.
 | Reason | Text |
 |---|---|
 | Control off | "Cooling control is off." |
+| A power mode change still running | "The power mode is still changing." |
 | G-Mode on | "Turn G-Mode off first." |
 | G-Mode needs the keyboard key | "Turn G-Mode off with the G-Mode key on the keyboard." |
 | No return mode | "Choose a normal power mode first." |

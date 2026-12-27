@@ -3,12 +3,16 @@
 mod all_fans;
 mod draft;
 mod geometry;
+mod overclocking;
 mod paint;
 mod plot;
+mod processor;
 mod side;
 mod table;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tuning_tests;
 mod view;
 
 use std::cell::Cell;
@@ -17,7 +21,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use alien_backend::{BackendError, ReadBackend};
-use alien_core::{Capabilities, CurvePoint, ThermalSnapshot};
+use alien_core::{Capabilities, CpuBoost, CurvePoint, ThermalSnapshot};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Bounds, Context, FocusHandle, Hsla, Pixels, ScrollHandle, Task, Window};
 
@@ -26,7 +30,9 @@ use crate::components::confirm::{Confirmation, confirm};
 use crate::components::reveal::Reveal;
 use crate::theme;
 use draft::{Draft, Refusal};
+use overclocking::Overclocking;
 use plot::Drag;
+use processor::Menu;
 use table::Column;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
@@ -35,6 +41,8 @@ const POLL_INTERVAL: Duration = Duration::from_secs(5);
 struct Data {
     capabilities: Capabilities,
     snapshot: ThermalSnapshot,
+    /// Kept apart: without it the rest of the page still works.
+    boost: Result<CpuBoost, BackendError>,
 }
 
 pub struct Page {
@@ -60,6 +68,9 @@ pub struct Page {
     table_scroll: ScrollHandle,
     reveal: Reveal,
     hover: Option<CurvePoint>,
+    /// Plugged in and on battery. Built by the first draw with data.
+    boost_menus: Option<[Menu; 2]>,
+    overclocking: Overclocking,
 }
 
 impl Page {
@@ -96,6 +107,8 @@ impl Page {
             table_scroll: ScrollHandle::new(),
             reveal: Reveal::default(),
             hover: None,
+            boost_menus: None,
+            overclocking: Overclocking::default(),
         };
         page.read(cx);
         page
@@ -127,6 +140,7 @@ impl Page {
             Ok::<_, BackendError>(Data {
                 capabilities: backend.capabilities()?,
                 snapshot: backend.thermal_snapshot()?,
+                boost: backend.cpu_boost(),
             })
         });
         self.reading = Some(cx.spawn(async move |page, cx| {

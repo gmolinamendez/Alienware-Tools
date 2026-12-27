@@ -12,6 +12,7 @@ mod refusals;
 mod sending;
 
 use super::*;
+use crate::power_cfg::PowerCfg;
 use crate::{CliBackend, ProcessError, ProcessOutput};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -86,7 +87,9 @@ fn control(status_text: String) -> (LightingControl, Arc<Script>) {
         .ok_or(ProcessError::Timeout(Duration::from_secs(1)))
     });
     let run_fan = Box::new(|_: &std::path::Path, _: &[&str]| Err(ProcessError::StillRunning));
-    let backend = CliBackend::with_runners("fan".into(), "rgb".into(), run_fan, run_rgb, || true);
+    let no_powercfg = PowerCfg::new(None, Box::new(|_, _| Err(ProcessError::StillRunning)));
+    let (fan, rgb) = ("fan".into(), "rgb".into());
+    let backend = CliBackend::with_runners(fan, rgb, run_fan, run_rgb, || true, no_powercfg);
     (LightingControl::new(Arc::new(backend)), script)
 }
 

@@ -1,5 +1,5 @@
 use super::*;
-use alien_core::{CpuBoostMode, Readback, XmpProfile};
+use alien_core::{Readback, XmpProfile};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -64,8 +64,6 @@ fn reports_what_the_machine_says_after_guarded_writes() -> TestResult {
     let accepted = rig.control.set_tcc(&permit, confirmer.confirm_tcc(90))?;
     let too_low = rig.control.set_tcc(&permit, confirmer.confirm_tcc(70));
     let locked = rig.control.set_xmp(&permit, confirmer.confirm_xmp(profile));
-    rig.control
-        .set_cpu_boost_mode(&permit, CpuBoostMode::Aggressive, CpuBoostMode::Disabled)?;
 
     assert_eq!(accepted, Readback::Confirmed(90));
     assert!(matches!(
@@ -73,10 +71,7 @@ fn reports_what_the_machine_says_after_guarded_writes() -> TestResult {
         Err(BackendError::TccOutOfRange { min: 85, max: 100 })
     ));
     assert!(matches!(locked, Err(BackendError::Rejected)));
-    assert_eq!(
-        rig.writes(),
-        ["settcc=90", "settcc=70", "setxmp=1", "setperf=2,0"]
-    );
+    assert_eq!(rig.writes(), ["settcc=90", "settcc=70", "setxmp=1"]);
     Ok(())
 }
 
@@ -102,6 +97,7 @@ fn refuses_to_enable_without_a_readable_power_mode() {
         Box::new(run_fan),
         Box::new(run_rgb),
         || false,
+        cpu_boost::power_cfg(Arc::default()),
     );
 
     let result = CoolingControl::new(Arc::new(backend)).enable(false);

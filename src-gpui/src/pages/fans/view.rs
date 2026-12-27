@@ -20,6 +20,7 @@ const WIDE_SIDE_WIDTH: Pixels = px(360.);
 const NARROW_SIDE_WIDTH: Pixels = px(200.);
 /// Below this window width the side lists narrow.
 const NARROW_WINDOW: Pixels = px(1280.);
+const MESSAGE_HEIGHT: Pixels = px(160.);
 const CANNOT_APPLY: &str = "Fan curves cannot be applied yet.";
 
 impl Render for Page {
@@ -203,13 +204,19 @@ impl Page {
         let retry = secondary_button("retry", "Retry", cx)
             .disabled(self.reading.is_some())
             .on_click(cx.listener(|page, _, _, cx| page.read(cx)));
+        // The message gets a fixed height so that Retry stays beside it.
+        let message =
+            div()
+                .w_full()
+                .h(MESSAGE_HEIGHT)
+                .child(empty_state(IconName::Fan, title, detail, cx));
         div()
             .size_full()
             .flex()
             .flex_col()
             .items_center()
-            .pb(SPACE_6)
-            .child(empty_state(IconName::Fan, title, detail, cx))
+            .justify_center()
+            .child(message)
             .child(retry)
             .into_any_element()
     }
@@ -217,12 +224,18 @@ impl Page {
 
 fn describe(error: &BackendError) -> (&'static str, String) {
     match error {
-        BackendError::NoFanDevice => ("No supported fan hardware", String::new()),
+        BackendError::NoFanDevice => (
+            "No supported fan hardware",
+            "This computer has no fan controller that the app can use.".to_string(),
+        ),
         BackendError::NotAdministrator => (
             "Fan data needs administrator",
             "Close the app and start it as administrator.".to_string(),
         ),
-        BackendError::Unavailable => ("Hardware service not running", String::new()),
+        BackendError::Unavailable => (
+            "Hardware service not running",
+            "Start the service, then choose Retry.".to_string(),
+        ),
         other => ("Fan data could not be read", other.to_string()),
     }
 }

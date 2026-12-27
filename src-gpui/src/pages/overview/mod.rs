@@ -91,7 +91,6 @@ impl Page {
 
 #[cfg(test)]
 mod tests {
-    use super::data::Sensor;
     use super::*;
     use alien_backend::{MockBackend, MockScenario};
     use gpui_kit::{Entity, TestAppContext, VisualTestContext};
@@ -108,7 +107,7 @@ mod tests {
     }
 
     fn samples(page: &Page) -> usize {
-        page.history.temperature(Sensor::Cpu).known().len()
+        page.history.slots[0].series.known().len()
     }
 
     #[gpui_kit::test]

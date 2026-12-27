@@ -45,6 +45,8 @@ pub enum Request {
         shared_fans: Box<FanSettings>,
     },
     SaveConfig,
+    /// Write what the latest failed save was writing.
+    RetrySave,
     /// For a file that cannot be used: keep it under another name and save
     /// the configuration in memory in its place.
     KeepOldAndStartNew,
@@ -129,6 +131,7 @@ impl Service {
                 shared_fans,
             } => self.change_profiles(*profiles, *shared_fans, cx),
             Request::SaveConfig => self.save_config(cx),
+            Request::RetrySave => self.retry_save(cx),
             Request::KeepOldAndStartNew => self.keep_old_and_start_new(cx),
         }
     }

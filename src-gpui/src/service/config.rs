@@ -37,6 +37,8 @@ pub struct ConfigState {
     has_store: bool,
     load_problem: Option<Arc<LoadError>>,
     save_problem: Option<String>,
+    /// What the latest failed save was writing.
+    failed: Option<Scope>,
     saving: Option<Scope>,
     save_next: Option<Scope>,
     autosave: Task<()>,
@@ -51,6 +53,7 @@ impl ConfigState {
             has_store,
             load_problem: None,
             save_problem: (!has_store).then(|| NO_FOLDER.to_owned()),
+            failed: None,
             saving: None,
             save_next: None,
             autosave: Task::ready(()),
@@ -89,7 +92,7 @@ impl ConfigState {
         matches!(&self.load_problem, Some(problem) if !matches!(**problem, LoadError::Folder(_)))
     }
 
-    /// Why the latest save failed. [`SaveConfig`](super::Request) tries again.
+    /// Why the latest save failed. [`RetrySave`](super::Request) tries again.
     pub fn save_problem(&self) -> Option<&str> {
         self.save_problem.as_deref()
     }
@@ -204,6 +207,13 @@ impl Service {
         self.save(Scope::All, cx);
     }
 
+    /// Writes what failed to be written, and no more.
+    pub(super) fn retry_save(&mut self, cx: &mut Context<Self>) {
+        if let Some(scope) = self.config.failed {
+            self.save(scope, cx);
+        }
+    }
+
     /// One save at a time, and the newest configuration ends up in the file.
     fn save(&mut self, scope: Scope, cx: &mut Context<Self>) {
         let Some(store) = self.store.clone() else {
@@ -227,22 +237,35 @@ impl Service {
         cx.spawn(async move |service, cx| {
             let (config, saved) = written.await;
             // Fails only if the service is gone.
-            let _ = service.update(cx, |service, cx| service.saved(config, saved, cx));
+            let _ = service.update(cx, |service, cx| service.saved(scope, config, saved, cx));
         })
         .detach();
     }
 
-    fn saved(&mut self, written: AppConfig, saved: Result<(), SaveError>, cx: &mut Context<Self>) {
+    fn saved(
+        &mut self,
+        scope: Scope,
+        written: AppConfig,
+        saved: Result<(), SaveError>,
+        cx: &mut Context<Self>,
+    ) {
         let state = &mut self.config;
         state.saving = None;
         match saved {
             Ok(()) => {
                 state.saved = written;
-                state.save_problem = None;
+                // Saving less than what failed leaves the failure standing.
+                if state.failed.is_none_or(|failed| failed <= scope) {
+                    state.failed = None;
+                    state.save_problem = None;
+                }
             }
             // The file has become unusable since it was loaded.
             Err(SaveError::ExistingFile(error)) => state.load_problem = Some(Arc::new(error)),
-            Err(error) => state.save_problem = Some(describe(&error)),
+            Err(error) => {
+                state.failed = state.failed.max(Some(scope));
+                state.save_problem = Some(describe(&error));
+            }
         }
         if let Some(scope) = state.save_next.take() {
             self.save(scope, cx);
@@ -289,6 +312,7 @@ impl Service {
             Ok(_) => {
                 self.config.load_problem = None;
                 self.config.save_problem = None;
+                self.config.failed = None;
                 self.save(Scope::All, cx);
             }
             Err(error) => {

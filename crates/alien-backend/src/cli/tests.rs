@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use alien_core::{Capabilities, FanRole, Rpm};
 
 use super::*;
+use crate::control::ThermalWriter;
 
 const PROBE: &str = "AlienFan-CLI v10.2.0
 Supported hardware (2933) detected, 2 fans, 5 sensors, 4 power states, G-Mode, TCC, XMP.
@@ -314,4 +315,14 @@ Power mode: {mode}
         assert_eq!(fan_output::parse_snapshot(&text)?.g_mode, expected);
     }
     Ok(())
+}
+
+#[test]
+fn the_longest_read_allows_two_process_timeouts() {
+    let idle = || Box::new(|_: &Path, _: &[&str]| Err(ProcessError::StillRunning));
+    let mut backend =
+        CliBackend::with_runners("fan".into(), "rgb".into(), idle(), idle(), || false);
+    backend.process_timeout = Duration::from_secs(30);
+
+    assert!(backend.max_read_time() >= Duration::from_secs(60));
 }

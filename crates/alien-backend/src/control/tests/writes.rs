@@ -106,7 +106,10 @@ fn refuses_to_enable_without_a_readable_power_mode() {
 
     let result = CoolingControl::new(Arc::new(backend)).enable(false);
 
-    assert!(matches!(result, Err(BackendError::Unreadable(_))));
+    assert!(matches!(
+        result,
+        Err(EnableError::Backend(BackendError::Unreadable(_)))
+    ));
 }
 
 #[test]

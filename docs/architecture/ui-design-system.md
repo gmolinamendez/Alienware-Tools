@@ -119,7 +119,7 @@ Dark theme only in v1. A light theme is out of scope.
 
 `theme.rs` sets `gpui_component::Theme` (`cx.theme()`) from these values and adds one
 `AlienTokens` global for what the library theme lacks. Components never use literal colours,
-sizes or durations.
+sizes or durations. A size used by one page only may be a named constant in that page.
 
 ### 2.1 Colour: library theme
 
@@ -237,8 +237,8 @@ are bundled. Live numbers use the OpenType `tnum` feature so digits do not shift
 | Token | Size / line | Weight | Use |
 |---|---|---|---|
 | `type_display` | 30 / 36 | 400 | Metric tile value |
-| `type_title` | 18 / 24 | 600 | Page and dialog titles |
-| `type_heading` | 14 / 20 | 600 | Card headers |
+| `type_title` | 18 / 24 | 600 | Page titles |
+| `type_heading` | 14 / 20 | 600 | Card headers and dialog titles |
 | `type_body` | 14 / 20 | 400 | Default; set `Theme::font_size = 14` |
 | `type_label` | 12 / 16 | 400 | Labels, units, ticks, status bar |
 | `type_mono` | 13 / 18 | 400 | IDs, paths, key codes |
@@ -375,12 +375,21 @@ The point table is horizontal: a 72 wide label column ("°C", "%"), then one 56 
 point with two 28 high number inputs and a remove button in a 24 high footer. It scrolls
 sideways and keeps the selected point visible.
 
-**Power mode list.** The machine reports how many power states it has, not their names. An entry
-reads "Power state 2" until the user has applied it and the machine has confirmed it; from then on
-it reads "Balanced (state 2)", using the name the machine reported. Names are never guessed. State
-0 reads "Power state 0 (usually manual)" until its name is known. The current mode line always
-shows the name read from the machine, or "--" if it could not be read. Names learned this way are
-kept until the app closes.
+**Power mode list.** Names follow the raw firmware ID, never the list position. See
+[power-modes.md](power-modes.md) for the ID table and what is not yet proven on the owner's PC.
+
+- Raw ID 0 is always "Manual".
+- A known ID reads as the Linux driver name, with the original level still visible in small text:
+  "Balanced" over "Level 160".
+- An unknown ID stays "Level N".
+- An entry whose ID has not been read yet reads "Power state 2".
+
+The current mode line follows the same rules for the ID read from the machine, or shows "--" if it
+could not be read.
+
+**Power mode ratings.** One scale for noise, performance and heat, 1 to 5: 5 is the loudest,
+fastest and hottest. Ratings say "Estimated" until measured on this machine. An unknown ID has no
+rating. "Max" is G-Mode, shown as "Max (G-Mode)" and only if supported; it is not a separate mode.
 
 **Fan readings.** A fan reads "2400 RPM · 46 % of BIOS maximum". The percentage is speed
 relative to the maximum the BIOS reports and can exceed 100. It is not the boost value, and the
@@ -603,7 +612,7 @@ power states on its own to find one.
 Until then, the Manual mode control, the boost inputs and curve **Apply** are locked, with this
 line above them on the Fans tab: "Before using manual fan control, choose a normal power mode. The
 app returns to it when you turn control off." and a button "Choose power mode" that moves focus to
-the mode list. Power state 0 is locked the same way. This lock has its own tooltip, "Choose a normal power mode first.", not the
+the mode list. Manual is locked the same way. This lock has its own tooltip, "Choose a normal power mode first.", not the
 read-only one. A profile applied by enabling control or by an automatic path skips its fan boost
 and reports: "Skipped: fan boost. Choose a normal power mode on the Fans tab."
 
@@ -696,12 +705,16 @@ override every other rule in this document, including the pause-when-hidden rule
   the tray. Only painting may stop.
 - **The control interval is separate** from the display interval and is still to be measured. The
   5 s display default must not be assumed safe for it, and the polling setting does not change it.
-- **A needed sensor is never left out.** A sensor is needed if an active curve uses it. If it
-  cannot be read, the app does not compute a boost from the remaining sensors. After 3 failed
+- **An unread sensor may only raise a fan, never lower it.** A sensor is needed if an active curve
+  uses it. While it cannot be read, a boost computed from the remaining sensors is applied only if
+  it is higher than the current one. After 3 failed
   reads in a row (a proposal, to be checked against the measured interval) it leaves manual mode
-  through disable and shows the matching banner from 6.3, plus "Fan control stopped because a needed reading failed." A read that is still running when the next one is due counts as
-  failed. If disable cannot leave manual mode, the fans are set to full (6.3). Once the control
-  interval is measured, this document must also state the longest time without a reading.
+  through disable and shows the matching banner from 6.3, plus "Fan control stopped because a
+  needed reading failed." If the time since the last good reading passes a set limit, the app
+  leaves manual mode. The limit must be longer than the control interval plus the longest possible
+  read. The value is a proposal until measured. If disable cannot leave manual mode, the fans are
+  set to full (6.3). Once the control interval is measured, this document must also state the
+  longest time without a reading.
 - **A fixed boost with no curve** follows the same 3-failures rule for the power mode and
   temperature readings.
 - **Before the computer sleeps**, the app leaves manual mode through disable. Whether Windows

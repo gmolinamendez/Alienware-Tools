@@ -184,13 +184,13 @@ pub fn power_button_devices(inventory: &LightingInventory) -> Vec<&DetectedDevic
 
 pub fn power_refusal(devices: &[&DetectedDevice]) -> Option<String> {
     first_refusal(devices.iter().copied(), |version| {
-        power_button_refusal(version).map(|_| NO_POWER_COLOURS)
+        power_button_refusal(version).map(|_| NO_POWER_COLOURS.to_owned())
     })
 }
 
 fn first_refusal<'a>(
     mut devices: impl Iterator<Item = &'a DetectedDevice>,
-    advice: impl Fn(Option<u8>) -> Option<&'static str>,
+    advice: impl Fn(Option<u8>) -> Option<String>,
 ) -> Option<String> {
     devices.find_map(|device| {
         let advice = advice(device.api_version)?;

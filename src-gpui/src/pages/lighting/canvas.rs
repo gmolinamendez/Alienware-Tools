@@ -72,7 +72,8 @@ impl Page {
                         page.sync_controls(window, cx);
                         cx.notify();
                     }));
-                self.reveals
+                let line = self
+                    .reveals
                     .rail
                     .block(("reveal-zone", u64::from(id)), window, cx)
                     .flex()
@@ -83,7 +84,15 @@ impl Page {
                             .h(CONTROL_HEIGHT)
                             .when(selected, |bar| bar.bg(cx.theme().primary)),
                     )
-                    .child(div().flex_1().child(row))
+                    .child(div().flex_1().child(row));
+                if !layout.stacked {
+                    return line.into_any_element();
+                }
+                // The page scrolls too, and one row at a time: the whole list
+                // can be taller than the window.
+                let stack = &self.reveals.stack;
+                let block = stack.block(("reveal-zone-stack", u64::from(id)), window, cx);
+                block.flex_none().child(line).into_any_element()
             })
             .collect();
         let empty = rows.is_empty();

@@ -212,12 +212,6 @@ impl Page {
             };
         }
         let rail = self.zone_rail(layout, window, cx).into_any_element();
-        let rail = if layout.stacked {
-            let block = self.reveals.stack.block("reveal-rail", window, cx);
-            block.flex().flex_none().child(rail).into_any_element()
-        } else {
-            rail
-        };
         let grid = self.light_grid(cx).into_any_element();
         let strip = self.strip(layout, window, cx).into_any_element();
         let strip = if layout.stacked {

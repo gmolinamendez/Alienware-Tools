@@ -1,4 +1,4 @@
-use alien_core::{Effect, EffectSpeed};
+use alien_core::{DetectedZone, Effect, EffectSpeed};
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::{App, Entity, SharedString, TestAppContext, VisualTestContext};
@@ -104,4 +104,51 @@ fn choosing_in_the_step_menu_edits_that_step(cx: &mut TestAppContext) {
 
 fn selected_row(state: &Entity<SelectState<Vec<SharedString>>>, cx: &App) -> Option<usize> {
     state.read(cx).selected_index(cx).map(|index| index.row)
+}
+
+#[gpui_kit::test]
+fn tab_keeps_each_zone_row_in_view_when_the_page_is_stacked(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    cx.simulate_resize(gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(480.)));
+    page.update_in(cx, |page, window, cx| {
+        window.activate_window();
+        let zone = |id| DetectedZone {
+            id,
+            name: format!("Zone {id}"),
+            light_count: 1,
+        };
+        if let Some(inventory) = page.lights.inventory.as_mut() {
+            inventory.zones = (1..=30).map(zone).collect();
+        }
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // A key press makes the focus changes keyboard ones.
+    cx.simulate_keystrokes("a");
+
+    let mut seen = 0;
+    for step in 0..40 {
+        page.update(cx, |page, _| page.reveals.stack.focused_block.set(None));
+        cx.update(|window, cx| window.focus_next(cx));
+        cx.run_until_parked();
+        // Draw again, at the position the page scrolled to.
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+
+        let (block, view) = page.update(cx, |page, _| {
+            let reveal = &page.reveals.stack;
+            (reveal.focused_block.get(), reveal.scroll.bounds())
+        });
+        // Not every stop on this page sits in a block that scrolls it.
+        let Some(block) = block else {
+            continue;
+        };
+        seen += 1;
+        assert!(
+            block.top() >= view.top() - gpui_kit::px(1.)
+                && block.bottom() <= view.bottom() + gpui_kit::px(1.),
+            "step {step}: {block:?} is outside {view:?}"
+        );
+    }
+    assert!(seen >= 30, "only {seen} stops were in a block");
 }

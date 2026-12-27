@@ -36,7 +36,17 @@ impl Render for Page {
                 self.ready(&profiles, rail, stacked, window, cx)
             }
         };
-        div().w_full().p(SPACE_4).child(body)
+        div()
+            .w_full()
+            .p(SPACE_4)
+            .flex()
+            .flex_col()
+            .gap(SPACE_3)
+            .child(
+                "A profile is a saved set of power, fan, light and screen settings that you can \
+                 switch to in one step.",
+            )
+            .child(body)
     }
 }
 
@@ -49,8 +59,8 @@ impl Page {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let list = self.list(profiles, cx);
-        let detail = self.detail(stacked, window, cx);
+        let list = self.list(profiles, stacked, cx);
+        let detail = self.detail(window, cx);
         div()
             .flex()
             .gap(SPACE_3)
@@ -66,7 +76,12 @@ impl Page {
             .into_any_element()
     }
 
-    fn list(&self, profiles: &Profiles, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn list(
+        &self,
+        profiles: &Profiles,
+        stacked: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let rows: Vec<_> = profiles
             .list()
             .iter()
@@ -74,12 +89,14 @@ impl Page {
             .map(|(position, profile)| {
                 let name = profile.name.clone();
                 let selected = name == self.selected;
-                let label = if name == profiles.default_name() {
-                    format!("{name} (default)")
-                } else {
-                    name.clone()
-                };
-                secondary_button(("profile", position), label, cx)
+                let mark = (name == profiles.default_name()).then(|| {
+                    let mark = div().text_size(TYPE_LABEL).child("Default");
+                    mark.when(!selected, |mark| {
+                        mark.text_color(cx.theme().muted_foreground)
+                    })
+                });
+                secondary_button(("profile", position), name.clone(), cx)
+                    .children(mark)
                     .when(selected, |button| button.primary())
                     .selected(selected)
                     .on_click(cx.listener(move |page, _, window, cx| {
@@ -98,7 +115,14 @@ impl Page {
             .flex()
             .flex_col()
             .gap(SPACE_2)
-            .children(rows)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(SPACE_2)
+                    .when(!stacked, |rows| rows.flex_col())
+                    .children(rows),
+            )
             .child(div().flex().gap(SPACE_2).child(add).child(remove))
             .when(profiles.list().len() == 1, |body| {
                 body.child(note("Add a copy to make a second profile."))

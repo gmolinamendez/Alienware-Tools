@@ -1,3 +1,4 @@
+use std::num::NonZeroU8;
 use std::sync::Arc;
 
 use alien_backend::{MockBackend, MockScenario};
@@ -5,6 +6,7 @@ use gpui_kit::{Entity, TestAppContext, VisualTestContext};
 
 use super::actions::Group;
 use super::hardware::probe;
+use super::menus::Menu;
 use super::{Page, Source};
 
 fn page(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
@@ -48,7 +50,7 @@ fn a_path_that_is_not_local_is_refused(cx: &mut TestAppContext) {
         });
         page.add_application(window, cx);
 
-        assert!(page.notice.is_some());
+        assert!(page.path_error.is_some());
         let paths = page
             .profile()
             .map(|p| p.triggers.applications.paths().len());
@@ -81,7 +83,40 @@ fn resetting_a_group_leaves_the_others() {
     let Some(mut gaming) = config.profiles.list().get(1).cloned() else {
         panic!("the sample lost its second profile");
     };
-    Group::Fans.reset(&mut gaming);
+    Group::Power.reset(&mut gaming);
     assert!(gaming.fans.is_none());
     assert!(gaming.priority && gaming.triggers.ac_power);
+    Group::Automatic.reset(&mut gaming);
+    assert!(!gaming.priority && !gaming.triggers.ac_power);
+    assert!(!gaming.software_effects);
+}
+
+#[gpui_kit::test]
+fn menus_follow_the_profile_and_keep_an_unlisted_value(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    let shown = |menu, page: &Page, cx: &gpui_kit::App| {
+        page.menus.state(menu).read(cx).selected_value().cloned()
+    };
+
+    page.update_in(cx, |page, window, cx| {
+        page.select("Gaming".into(), window, cx);
+    });
+    cx.run_until_parked();
+    page.update(cx, |page, cx| {
+        assert_eq!(shown(Menu::Battery, page, cx), Some("Quiet".into()));
+        // A key saved by hand that the menu does not offer.
+        page.change(|profile| profile.triggers.key = NonZeroU8::new(65), cx);
+    });
+    cx.run_until_parked();
+    page.update(cx, |page, cx| {
+        assert_eq!(shown(Menu::Key, page, cx), Some("Key code 65".into()));
+        page.pick(Menu::PluggedIn, None, cx);
+    });
+    cx.run_until_parked();
+    page.update(cx, |page, cx| {
+        assert_eq!(
+            shown(Menu::Battery, page, cx),
+            Some("Same as plugged in".into())
+        );
+    });
 }

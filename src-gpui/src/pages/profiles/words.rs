@@ -1,6 +1,8 @@
 //! How stored values read on screen.
 
-use alien_core::{CurveData, CurveError, Effect, LightSetting, PowerMode, Rgb, SavedCurve};
+use alien_core::{
+    CurveData, CurveError, Effect, LightSetting, PowerMode, Rgb, SavedCurve, Triggers,
+};
 
 use crate::components::power_mode::PowerModeOption;
 
@@ -26,10 +28,13 @@ pub fn trigger_key(code: u8) -> String {
     }
 }
 
-pub fn curve(saved: &SavedCurve) -> String {
-    let head = format!("Fan {} from {}", saved.fan + 1, saved.sensor_name);
+pub fn curve(saved: &SavedCurve, fan_names: &[String]) -> String {
+    let fan = fan_names
+        .get(saved.fan)
+        .cloned()
+        .unwrap_or_else(|| format!("Fan {}", saved.fan + 1));
     match &saved.curve {
-        CurveData::Usable(curve) => format!("{head}: {} points", curve.points().len()),
+        CurveData::Usable(_) => format!("{fan}: custom curve, follows {}", saved.sensor_name),
         CurveData::Refused { reason, .. } => {
             let reason = match reason {
                 CurveError::TooFewPoints => "it has fewer than 2 points",
@@ -37,8 +42,29 @@ pub fn curve(saved: &SavedCurve) -> String {
                 CurveError::Unordered => "its temperatures go down",
                 _ => "it does not start at 0 °C and end at 100 °C",
             };
-            format!("{head}: not used, {reason}. It will not be applied.")
+            format!("{fan}: custom curve not used, {reason}. It will not be applied.")
         }
+    }
+}
+
+/// What switches to a profile, in a few words.
+pub fn triggers(triggers: &Triggers) -> String {
+    let programs = triggers.applications.paths().len();
+    let parts = [
+        triggers.ac_power.then(|| "plugged in".to_string()),
+        triggers.battery_power.then(|| "on battery".to_string()),
+        triggers.lock_screen.then(|| "lock screen".to_string()),
+        (programs == 1).then(|| "1 program".to_string()),
+        (programs > 1).then(|| format!("{programs} programs")),
+        triggers
+            .key
+            .map(|key| format!("{} key", trigger_key(key.get()))),
+    ];
+    let parts: Vec<String> = parts.into_iter().flatten().collect();
+    if parts.is_empty() {
+        "Not set".to_string()
+    } else {
+        format!("On: {}", parts.join(", "))
     }
 }
 

@@ -1,0 +1,144 @@
+//! What selects the profile, closed until asked for. All of it is data:
+//! nothing is started or opened.
+
+use alien_core::{Profile, Triggers};
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::input::Input;
+use gpui_kit::prelude::*;
+use gpui_kit::{AnyElement, Context, div};
+
+use super::detail::{column, explained, note, row, section};
+use super::menus::Menu;
+use super::{Page, words};
+use crate::components::button::secondary_button;
+use crate::theme::size::SPACE_1;
+
+impl Page {
+    pub(super) fn automatic(&self, profile: &Profile, cx: &mut Context<Self>) -> AnyElement {
+        let open = self.automatic_open;
+        let label = if open { "Hide options" } else { "Show options" };
+        let toggle =
+            secondary_button("automatic", label, cx).on_click(cx.listener(|page, _, _, cx| {
+                page.automatic_open = !page.automatic_open;
+                cx.notify();
+            }));
+        let summary = words::triggers(&profile.triggers);
+        let header = row().child(toggle).child(note(summary, cx));
+        let body = column()
+            .child(header)
+            .when(open, |body| body.child(self.triggers(profile, cx)));
+        section("Switch to this profile automatically", body, cx)
+    }
+
+    fn triggers(&self, profile: &Profile, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let triggers = &profile.triggers;
+        let plugged_in = self.switch(
+            "on-ac",
+            "When the computer is plugged in",
+            triggers.ac_power,
+            |profile, on| profile.triggers.ac_power = on,
+            cx,
+        );
+        let battery = self.switch(
+            "on-battery",
+            "When it runs on battery",
+            triggers.battery_power,
+            |profile, on| profile.triggers.battery_power = on,
+            cx,
+        );
+        let lock = self.switch(
+            "on-lock",
+            "On the lock screen",
+            triggers.lock_screen,
+            |profile, on| profile.triggers.lock_screen = on,
+            cx,
+        );
+        column()
+            .child(note(
+                "Works when \"Switch profiles automatically\" is on in Settings.",
+                cx,
+            ))
+            .child(plugged_in)
+            .child(battery)
+            .child(lock)
+            .child(self.programs(profile, cx))
+            .child(self.menu("With a shortcut key", Menu::Key, false))
+    }
+
+    fn programs(&self, profile: &Profile, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let Triggers {
+            applications,
+            only_when_active,
+            ..
+        } = &profile.triggers;
+        let paths = applications.paths();
+        let rows: Vec<_> = paths
+            .iter()
+            .enumerate()
+            .map(|(position, path)| {
+                let remove = secondary_button(("remove-path", position), "Remove", cx).on_click(
+                    cx.listener(move |page, _, _, cx| page.remove_application(position, cx)),
+                );
+                let path = div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(path.as_str().to_string());
+                row().flex_nowrap().child(path).child(remove)
+            })
+            .collect();
+        let add = secondary_button("add-path", "Add program", cx)
+            .on_click(cx.listener(|page, _, window, cx| page.add_application(window, cx)));
+        let field = div()
+            .flex_1()
+            .child(Input::new(&self.application).aria_label("Program or folder path"));
+        let error = self.path_error.clone();
+        let warning = cx.theme().warning;
+        column()
+            .gap(SPACE_1)
+            .child("When a program is open")
+            .children(rows)
+            .child(row().child(field).child(add))
+            .children(error.map(|error| div().text_color(warning).child(error)))
+            .child(note(
+                "Type the full path of a program or a folder, for example C:\\Games\\game.exe. A \
+                 folder counts for every program in it.",
+                cx,
+            ))
+            .child(note(
+                "The app only checks whether the program is open. It never starts it.",
+                cx,
+            ))
+            .when(!paths.is_empty(), |body| {
+                body.child(self.program_rules(*only_when_active, profile.priority, cx))
+            })
+    }
+
+    /// These two only mean something once a program is listed.
+    fn program_rules(
+        &self,
+        only_when_active: bool,
+        priority: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let active = self.switch(
+            "only-active",
+            "Only while the program's window is in front",
+            only_when_active,
+            |profile, on| profile.triggers.only_when_active = on,
+            cx,
+        );
+        let priority = self.switch(
+            "priority",
+            "Win over other profiles",
+            priority,
+            |profile, on| profile.priority = on,
+            cx,
+        );
+        column().child(active).child(explained(
+            priority,
+            "If programs of several profiles are open, this one is chosen.",
+            cx,
+        ))
+    }
+}

@@ -2,12 +2,15 @@
 //! stay editable whatever it says.
 
 use alien_backend::{BackendError, ReadBackend};
+use alien_core::FanReading;
 
 /// `None` in a field means the options can be used.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Hardware {
     pub fans: Option<&'static str>,
     pub lights: Option<&'static str>,
+    /// In the order saved curves count fans. Empty if they cannot be read.
+    pub fan_names: Vec<String>,
 }
 
 /// Blocks, so call it off the UI thread.
@@ -18,6 +21,10 @@ pub fn probe(backend: &dyn ReadBackend) -> Hardware {
             .lighting_inventory()
             .err()
             .map(|error| reason(&error)),
+        fan_names: backend
+            .thermal_snapshot()
+            .map(|snapshot| snapshot.fans.iter().map(FanReading::name).collect())
+            .unwrap_or_default(),
     }
 }
 

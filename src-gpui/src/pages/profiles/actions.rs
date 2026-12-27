@@ -1,40 +1,42 @@
 //! What the buttons do.
 
-use alien_core::{Applications, Profile, ProfileLights, Triggers};
+use alien_core::{Applications, Profile};
 use gpui_kit::{App, Context, SharedString, Window};
 
 use super::{Page, edit};
 use crate::components::confirm::{Confirmation, confirm};
 
-/// A group of values that can be put back to what a new profile holds.
+/// The values of one part of the page, to put back to what a new profile holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
-    General,
-    Fans,
-    Lighting,
-    Triggers,
+    Power,
+    Lights,
+    Screen,
+    Automatic,
 }
 
 impl Group {
     pub const ALL: [(Self, &'static str); 4] = [
-        (Self::General, "Reset general"),
-        (Self::Fans, "Reset fans"),
-        (Self::Lighting, "Reset lighting"),
-        (Self::Triggers, "Reset triggers and applications"),
+        (Self::Power, "Reset power and fans"),
+        (Self::Lights, "Reset lights"),
+        (Self::Screen, "Reset screen"),
+        (Self::Automatic, "Reset automatic switching"),
     ];
 
     pub fn reset(self, profile: &mut Profile) {
+        let fresh = Profile::new(profile.name.clone());
         match self {
-            Self::General => {
-                let fresh = Profile::new(profile.name.clone());
-                profile.priority = fresh.priority;
+            Self::Power => profile.fans = fresh.fans,
+            Self::Lights => {
+                profile.lights = fresh.lights;
                 profile.dim_lights = fresh.dim_lights;
                 profile.software_effects = fresh.software_effects;
-                profile.refresh_rate = fresh.refresh_rate;
             }
-            Self::Fans => profile.fans = None,
-            Self::Lighting => profile.lights = ProfileLights::default(),
-            Self::Triggers => profile.triggers = Triggers::default(),
+            Self::Screen => profile.refresh_rate = fresh.refresh_rate,
+            Self::Automatic => {
+                profile.triggers = fresh.triggers;
+                profile.priority = fresh.priority;
+            }
         }
     }
 }
@@ -90,12 +92,13 @@ impl Page {
         paths.push(typed);
         match Applications::try_from(paths) {
             Ok(applications) => {
+                self.path_error = None;
                 self.change(|profile| profile.triggers.applications = applications, cx);
                 self.application
                     .update(cx, |input, cx| input.set_value("", window, cx));
             }
             Err(error) => {
-                self.notice = Some(error.to_string().into());
+                self.path_error = Some(error.to_string().into());
                 cx.notify();
             }
         }

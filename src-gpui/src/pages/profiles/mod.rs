@@ -2,22 +2,28 @@
 //! applies nothing.
 
 mod actions;
+mod automatic;
 mod detail;
 mod edit;
 mod hardware;
+mod look;
+mod menus;
+mod power;
 mod sample;
 #[cfg(test)]
 mod tests;
-mod triggers;
 mod view;
 mod words;
 
-use alien_core::{AppConfig, Profile, ProfileError, Profiles};
+use std::num::NonZeroU8;
+
+use alien_core::{AppConfig, Profile, ProfileError, Profiles, RefreshRate};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, Entity, SharedString, Subscription, Task, Window};
 
 use hardware::Hardware;
+use menus::{Menu, Menus};
 
 /// The saved file, as far as the page knows it.
 enum Source {
@@ -33,6 +39,11 @@ pub struct Page {
     hardware: Hardware,
     name: Entity<InputState>,
     application: Entity<InputState>,
+    menus: Menus,
+    /// Whether the automatic switching options are shown.
+    automatic_open: bool,
+    /// Why the typed program was not added.
+    path_error: Option<SharedString>,
     /// Why the last edit did nothing.
     notice: Option<SharedString>,
     _probe: Task<()>,
@@ -72,6 +83,9 @@ impl Page {
             hardware: Hardware::default(),
             name,
             application,
+            menus: Menus::new(window, cx),
+            automatic_open: false,
+            path_error: None,
             notice: None,
             _probe: probe,
             _subscriptions: subscriptions,
@@ -115,11 +129,13 @@ impl Page {
         self.name
             .update(cx, |input, cx| input.set_value(name, window, cx));
         self.notice = None;
+        self.path_error = None;
         cx.notify();
     }
 
     fn select(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
         self.selected = name;
+        self.automatic_open = false;
         self.application
             .update(cx, |input, cx| input.set_value("", window, cx));
         self.show_selected(window, cx);
@@ -138,6 +154,22 @@ impl Page {
         }
         cx.notify();
         accepted
+    }
+
+    /// Stores what was chosen in a menu.
+    fn pick(&mut self, menu: Menu, value: Option<u16>, cx: &mut Context<Self>) {
+        let byte = value.and_then(|value| u8::try_from(value).ok());
+        match menu {
+            Menu::Refresh => {
+                let rate = value.and_then(|hz| RefreshRate::try_from(hz).ok());
+                self.change(|profile| profile.refresh_rate = rate, cx);
+            }
+            Menu::PluggedIn | Menu::Battery => self.set_mode(menu, byte, cx),
+            Menu::Key => {
+                let key = byte.and_then(NonZeroU8::new);
+                self.change(|profile| profile.triggers.key = key, cx);
+            }
+        }
     }
 
     /// Changes the selected profile.

@@ -60,6 +60,7 @@ impl Page {
         let chips: Vec<_> = (0..chain.len())
             .map(|index| {
                 secondary_button(("action", index), (index + 1).to_string(), cx)
+                    .accessibility_label(chain.action_label(index))
                     .selected(index == chain.selected_index())
                     .on_click(cx.listener(move |page, _, window, cx| {
                         page.change_chain(window, cx, |chain| chain.select(index));

@@ -131,7 +131,7 @@ impl Page {
                     .flex_1()
                     .text_size(TYPE_LABEL)
                     .text_color(cx.theme().muted_foreground)
-                    .child("Only Colour mode and no Devices view are available yet."),
+                    .child("Only Colour mode is available for now."),
             )
             .child(
                 Button::new("lighting-devices")
@@ -149,7 +149,7 @@ impl Page {
 
     fn banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let message = match &self.lights.status {
-            Status::Unavailable => "Hardware service not running".into(),
+            Status::Unavailable => "Hardware tool not found".into(),
             Status::Failed(message) => message.clone(),
             _ => return None,
         };

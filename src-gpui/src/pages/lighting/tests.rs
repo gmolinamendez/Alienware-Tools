@@ -24,6 +24,33 @@ fn the_first_zone_is_selected_and_drawn(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_translucent_pick_is_made_opaque_in_the_picker(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    let pickers = page.update(cx, |page, _| {
+        let controls = &page.controls;
+        [
+            &controls.colour,
+            &controls.power_ac,
+            &controls.power_battery,
+        ]
+        .map(Clone::clone)
+    });
+
+    for picker in &pickers {
+        picker.update_in(cx, |picker, window, cx| {
+            picker.update_color(gpui_kit::hsla(0., 1., 0.5, 0.25), window, cx);
+        });
+    }
+    cx.run_until_parked();
+
+    for picker in &pickers {
+        picker.update(cx, |picker, _| {
+            assert_eq!(picker.value().map(|colour| colour.a), Some(1.));
+        });
+    }
+}
+
+#[gpui_kit::test]
 fn edits_stay_with_their_action(cx: &mut TestAppContext) {
     let (page, cx) = page(cx);
 

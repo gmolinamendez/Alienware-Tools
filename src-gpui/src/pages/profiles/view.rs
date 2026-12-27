@@ -66,7 +66,7 @@ impl Page {
             .into_any_element()
     }
 
-    fn list(&self, profiles: &Profiles, cx: &mut Context<Self>) -> impl IntoElement {
+    fn list(&self, profiles: &Profiles, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let rows: Vec<_> = profiles
             .list()
             .iter()
@@ -106,6 +106,6 @@ impl Page {
             .child(note(
                 "Sample profiles. Changes are not saved yet and are lost when the app closes.",
             ));
-        card("Profiles", CardState::Ready(body.into_any_element()), cx)
+        card("Profiles", CardState::Ready(body.into_any_element()), cx).into_any_element()
     }
 }

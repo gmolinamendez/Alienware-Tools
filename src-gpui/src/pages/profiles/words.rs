@@ -53,7 +53,6 @@ pub fn light(setting: &LightSetting) -> String {
             Effect::Breath => "Breath",
             Effect::Spectrum => "Spectrum",
             Effect::Rainbow => "Rainbow",
-            _ => "Effect",
         };
         format!("{effect} #{red:02X}{green:02X}{blue:02X}")
     });

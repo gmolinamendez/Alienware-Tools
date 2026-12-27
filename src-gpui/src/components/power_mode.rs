@@ -10,9 +10,11 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, FontWeight, SharedString, div};
+use gpui_kit::{App, FontWeight, Role, SharedString, div};
 
 use crate::theme::{self, size::*};
+
+const COLUMNS: u16 = 4;
 
 /// A rating from 1 to 5.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +62,9 @@ pub enum Ratings {
     Estimated(Scores),
     /// The app has no estimate for this level.
     UnknownLevel,
+    /// Manual mode: noise and speed follow the user's curve, so there is
+    /// nothing to rate.
+    FollowsCurve,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,7 +81,7 @@ type KnownEntry = (u8, &'static str, &'static str, &'static str, (u8, u8, u8));
 
 /// Known firmware mode codes from the Linux `alienware-wmi-wmax` driver table,
 /// with provisional estimated Noise / Performance / Heat scores.
-const KNOWN_MODES: [KnownEntry; 6] = [
+const KNOWN_MODES: [KnownEntry; 7] = [
     (
         160,
         "Balanced",
@@ -113,6 +118,13 @@ const KNOWN_MODES: [KnownEntry; 6] = [
         (4, 4, 4),
     ),
     (
+        165,
+        "Low Power",
+        "Lowest power limits to save energy.",
+        "Level 165",
+        (1, 1, 1),
+    ),
+    (
         PowerMode::G_MODE_RAW,
         "Max (G-Mode)",
         "Maximum fans and performance.",
@@ -124,6 +136,15 @@ const KNOWN_MODES: [KnownEntry; 6] = [
 impl PowerModeOption {
     /// Looks up a mode strictly by its raw firmware ID, never by list position.
     pub fn from_raw(raw: u8) -> Self {
+        if raw == PowerMode::MANUAL_RAW {
+            return Self {
+                raw,
+                plain_name: "Manual".into(),
+                description: "Fans follow your curve.".into(),
+                original_level: "Manual (0)".into(),
+                ratings: Ratings::FollowsCurve,
+            };
+        }
         if let Some(&(_, plain, desc, level, (n, p, h))) =
             KNOWN_MODES.iter().find(|&&(id, ..)| id == raw)
         {
@@ -154,6 +175,15 @@ struct RatingRow {
     percent: f32,
 }
 
+/// What a screen reader says for a card.
+fn card_label(mode: &PowerModeOption, current: bool) -> SharedString {
+    if current {
+        format!("{}, current power mode", mode.plain_name).into()
+    } else {
+        mode.plain_name.clone()
+    }
+}
+
 fn rating_rows(ratings: &Ratings) -> Option<[RatingRow; 3]> {
     let Ratings::Estimated(scores) = ratings else {
         return None;
@@ -170,7 +200,7 @@ fn rating_rows(ratings: &Ratings) -> Option<[RatingRow; 3]> {
     ])
 }
 
-/// Modes side by side. `selected` is the index of the current mode, if the
+/// Modes in a grid of four columns, so eight fit the minimum window. `selected` is the index of the current mode, if the
 /// machine reported one.
 pub fn power_mode_picker(
     modes: &[PowerModeOption],
@@ -178,11 +208,11 @@ pub fn power_mode_picker(
     cx: &App,
 ) -> impl IntoElement {
     div()
-        .flex()
-        .gap(SPACE_3)
+        .grid()
+        .grid_cols(COLUMNS)
+        .gap(SPACE_2)
         .children(modes.iter().enumerate().map(|(index, mode)| {
             div()
-                .flex_1()
                 .min_w_0()
                 .child(mode_card(index, mode, selected == Some(index), cx))
         }))
@@ -192,13 +222,19 @@ fn mode_card(index: usize, mode: &PowerModeOption, current: bool, cx: &App) -> i
     let theme = cx.theme();
     let faint = theme::tokens(cx).text_faint;
     let body = match rating_rows(&mode.ratings) {
-        Some(rows) => estimated_rows(index, rows, cx).into_any_element(),
+        Some(rows) => estimated_rows(index, &mode.plain_name, rows, cx).into_any_element(),
         None => div()
             .text_color(theme.muted_foreground)
-            .child("No rating for this level")
+            .child(match mode.ratings {
+                Ratings::FollowsCurve => "Depends on your fan curve",
+                _ => "No rating for this level",
+            })
             .into_any_element(),
     };
     div()
+        .id(("power-mode", index))
+        .role(Role::Group)
+        .aria_label(card_label(mode, current))
         .h_full()
         .flex()
         .flex_col()
@@ -254,12 +290,18 @@ fn card_header(plain_name: &SharedString, current: bool, cx: &App) -> impl IntoE
         })
 }
 
-fn estimated_rows(index: usize, rows: [RatingRow; 3], cx: &App) -> impl IntoElement {
+fn estimated_rows(
+    index: usize,
+    mode_name: &SharedString,
+    rows: [RatingRow; 3],
+    cx: &App,
+) -> impl IntoElement {
+    let mode_name = mode_name.clone();
     let theme = cx.theme();
     div()
         .flex()
         .flex_col()
-        .gap(SPACE_2)
+        .gap(SPACE_1)
         .child(
             div()
                 .text_size(TYPE_LABEL)
@@ -268,96 +310,39 @@ fn estimated_rows(index: usize, rows: [RatingRow; 3], cx: &App) -> impl IntoElem
         )
         .children(rows.into_iter().map(move |row| {
             let id = SharedString::from(format!("power-mode-{index}-{}", row.label));
+            let spoken = SharedString::from(format!("{mode_name}: {}", row.text));
             let text = SharedString::from(row.text);
             div()
                 .flex()
                 .flex_col()
                 .gap(SPACE_1)
-                .child(div().child(text.clone()))
+                .child(div().text_size(TYPE_LABEL).child(text))
                 .child(
                     Progress::new(id)
                         .h(METER_HEIGHT)
                         .color(theme.progress_bar)
                         .value(row.percent)
-                        .accessibility_label(text),
+                        .accessibility_label(spoken),
                 )
         }))
 }
 
-/// Sample modes (160 to 164 plus G-Mode, with 161 at index 1 as current) for
-/// the gallery and the Overview page.
+/// The modes reported for the owner's machine (Manual, 160 to 164, G-Mode),
+/// used as a sample list: the backend can only count the modes so far.
 pub fn sample_modes() -> Vec<PowerModeOption> {
-    [160, 161, 162, 163, 164, PowerMode::G_MODE_RAW]
-        .into_iter()
-        .map(PowerModeOption::from_raw)
-        .collect()
+    [
+        PowerMode::MANUAL_RAW,
+        160,
+        161,
+        162,
+        163,
+        164,
+        PowerMode::G_MODE_RAW,
+    ]
+    .into_iter()
+    .map(PowerModeOption::from_raw)
+    .collect()
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scores_outside_one_to_five_are_refused() {
-        assert_eq!(Score::new(0), None);
-        assert_eq!(Score::new(6), None);
-        assert_eq!(Score::new(1).map(Score::get), Some(1));
-        assert_eq!(Score::new(5).map(Score::get), Some(5));
-        assert_eq!(Scores::new(3, 0, 3), None);
-    }
-
-    #[test]
-    fn known_id_maps_to_real_name_and_estimated_heat_rows() {
-        let quiet = PowerModeOption::from_raw(163);
-        assert_eq!(quiet.plain_name.as_ref(), "Quiet");
-        assert_eq!(quiet.original_level.as_ref(), "Level 163");
-        assert_eq!(quiet.ratings, Ratings::Estimated(scores(1, 2, 2)));
-        let texts: Vec<String> = rating_rows(&quiet.ratings)
-            .into_iter()
-            .flatten()
-            .map(|row| row.text)
-            .collect();
-        assert_eq!(texts, ["Noise 1 of 5", "Performance 2 of 5", "Heat 2 of 5"]);
-    }
-
-    #[test]
-    fn unknown_id_keeps_level_name_and_has_no_ratings() {
-        let unknown = PowerModeOption::from_raw(165);
-        assert_eq!(unknown.plain_name.as_ref(), "Level 165");
-        assert_eq!(unknown.original_level.as_ref(), "Level 165");
-        assert_eq!(unknown.ratings, Ratings::UnknownLevel);
-        assert_eq!(rating_rows(&unknown.ratings), None);
-    }
-
-    #[test]
-    fn g_mode_is_single_max_card_and_ids_ignore_list_order() {
-        let modes: Vec<PowerModeOption> = [PowerMode::G_MODE_RAW, 160]
-            .into_iter()
-            .map(PowerModeOption::from_raw)
-            .collect();
-        assert_eq!(modes[0].plain_name.as_ref(), "Max (G-Mode)");
-        assert_eq!(
-            modes[0].description.as_ref(),
-            "Maximum fans and performance."
-        );
-        assert_eq!(modes[0].ratings, Ratings::Estimated(scores(5, 5, 4)));
-        assert_eq!(modes[1].plain_name.as_ref(), "Balanced");
-        assert_eq!(modes[1].ratings, Ratings::Estimated(scores(3, 3, 3)));
-    }
-
-    #[test]
-    fn sample_data_has_six_cards_with_161_at_selected_index() {
-        let modes = sample_modes();
-        let ids: Vec<u8> = modes.iter().map(|mode| mode.raw).collect();
-        assert_eq!(ids, [160, 161, 162, 163, 164, PowerMode::G_MODE_RAW]);
-        assert_eq!(modes[1].plain_name.as_ref(), "Balanced Performance");
-        assert_eq!(modes[1].ratings, Ratings::Estimated(scores(3, 4, 4)));
-    }
-
-    fn scores(noise: u8, performance: u8, heat: u8) -> Scores {
-        match Scores::new(noise, performance, heat) {
-            Some(scores) => scores,
-            None => unreachable!("test scores are in 1..=5"),
-        }
-    }
-}
+mod tests;

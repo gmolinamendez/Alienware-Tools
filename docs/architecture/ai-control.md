@@ -63,11 +63,14 @@ Proposed security descriptor, to be proven by tests on Windows before use:
 do not say whether a normal process can make Administrators the owner of its own object; the fake
 pipe test must show it cannot.
 
-**Session token.** After approval the app returns a random token that every change must carry. It
-is kept in memory only and stops working when AI control goes off, so a request queued before Stop
-cannot run after it. It is **not** a defence against other programs of the same user: they can run
-`alienctl` themselves. The real limits are the closed command set, the server-side checks and the
-approval click.
+**Session token.** The app gives an approved connection a random token, and every change except
+`off` must carry it. `off` needs an approved connection but no token, so it works when AI control
+is already off. A token is issued when a connection is approved while AI control is on, and a new
+one each time AI control is switched on while an approved connection stays; the agent gets it with
+its next `status`. A token is kept in memory only and stops working when AI control goes off, so a
+request queued before Stop cannot run after it. It is **not** a defence against other programs of
+the same user: they can run `alienctl` themselves. The real limits are the closed command set, the
+server-side checks and the approval click.
 
 ## 4. Commands
 
@@ -83,7 +86,7 @@ A change with several parts answers for each part. Asking for what is already in
 
 | Command | Needs AI control | Input limits | Refused when | Agent gets |
 |---|---|---|---|---|
-| `status` | No | none | never | The app's latest readings **and their age**, power modes by raw code with whether each can be chosen, CPU boost values, cooling and AI state. It never starts a hardware read |
+| `status` | No | none | never | The app's latest readings **and their age**, how many power modes there are, the raw codes already seen with whether each can be chosen, CPU boost values, cooling and AI state. It never starts a hardware read |
 | `profiles list`, `profile show <name>` | No | name up to 64 characters | unknown name | Names, power modes, curves. No application paths or triggers |
 | `draft set` | No | name up to 40 letters, digits, spaces, `-`, `_`; at most 10 drafts; per curve 2 to 16 points; one curve per fan and sensor | a limit is broken, unknown fan or sensor | The stored draft and why it could not be applied now, if so |
 | `apply <draft or profile>` | Yes | name as above | see below | One result for the power mode, one for the curves, and a list of skipped parts |
@@ -98,7 +101,8 @@ Notes:
   always apply.
 - **Power modes** are addressed by raw code. The app knows the tool's index for a code only after
   the owner has chosen that mode (`control/session.rs`, `known_modes`), so an agent can use only
-  modes the owner has used since the app started. Index guessing is never done.
+  modes the owner has used since the app started. Index guessing is never done. For the same
+  reason `status` can list only codes already seen; the other modes appear in its count only.
 - **An agent's mode change must not become the return mode.** `set_power_mode` records every
   confirmed normal mode as `return_mode` and `known_modes`, both documented as the user's own
   choices (`control/session.rs:133-156`). The agent path must record neither.
@@ -128,6 +132,9 @@ Checked when applied, and enforced while the curve runs:
    | Temperature | under 60 °C | 60 °C | 70 °C | 80 °C | 90 °C and up |
    |---|---|---|---|---|---|
    | Least boost | 0 % | 30 % | 50 % | 75 % | 100 % |
+
+   The table is stepped: each value holds from its temperature up to the next one, so 85 °C still
+   means 75 %.
 
    **Below 80 °C** the table is read with the hotter of the CPU and GPU sensors. **From 80 °C** it
    is read with the hottest of every readable sensor. Some other sensors run warm at light use (on
@@ -213,6 +220,8 @@ Today's code cannot do the first two:
 8. Cached readings and CPU boost values with their age, and an event for the first confirmed write
    of a new plan.
 9. From the CPU boost control: whether anything was stored before an error.
+10. A read of the power-mode codes already seen, for `status`. `known_modes` is private to
+    `alien-backend` (`control/session.rs`), and capabilities only count the power states.
 
 **Code and dependencies.** The workspace denies `unsafe`, and a pipe with its own security
 descriptor needs Windows calls. Candidates, to be approved before use: `interprocess`

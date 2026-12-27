@@ -64,12 +64,14 @@ impl Reveal {
     }
 }
 
-/// How far the content moves up to show `block`. Its top is never pushed out of
-/// `view`, which matters for a block taller than the view.
+/// How far the content moves up to show `block`. A block taller than the view is
+/// lined up with its top, and no block has its top pushed out of `view`.
 fn scroll_up(block: Bounds<Pixels>, view: Bounds<Pixels>) -> Pixels {
     let below = block.bottom() - view.bottom();
     let above = view.top() - block.top();
-    if below > px(0.) {
+    if block.size.height > view.size.height {
+        -above
+    } else if below > px(0.) {
         below.min(-above).max(px(0.))
     } else {
         -above.max(px(0.))
@@ -95,6 +97,8 @@ mod tests {
         assert_eq!(moved(200., 50.), px(0.));
         // Taller than the view: up to its top, not to its bottom.
         assert_eq!(moved(300., 900.), px(200.));
-        assert_eq!(moved(0., 900.), px(0.));
+        assert_eq!(moved(0., 900.), px(-100.));
+        // Entered from below with Shift+Tab: its bottom shows, its top does not.
+        assert_eq!(moved(-500., 900.), px(-600.));
     }
 }

@@ -8,6 +8,7 @@ use alien_gpui::components::confirm::{Confirmation, confirm};
 use alien_gpui::components::locked::locked_control;
 use alien_gpui::components::meter::{Level, meter};
 use alien_gpui::components::metric_tile::{Metric, metric_tile};
+use alien_gpui::components::power_mode::{power_mode_picker, sample_modes};
 use alien_gpui::components::slider_field::SliderField;
 use alien_gpui::components::status_pill::{ControlState, Domains, status_pill};
 use alien_gpui::theme::{self, size::*};
@@ -152,6 +153,7 @@ impl Render for Gallery {
             .child(Self::cards(cx))
             .child(Self::tiles(cx))
             .child(Self::meters(cx))
+            .child(power_mode_picker(&sample_modes(), Some(1), cx))
             .child(div().w(px(480.)).child(self.limit.clone()))
             .child(
                 row()

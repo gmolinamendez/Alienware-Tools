@@ -1,8 +1,8 @@
-//! The settings being edited, held in memory only. Field names and defaults
-//! match the storage crate's `AppSettings`, so that it can replace these types
-//! when the two are connected.
+//! The settings being edited, held in memory only. The settings and defaults
+//! are those of the storage work's `AppSettings`; some fields are shaped
+//! differently here.
 
-/// Power and idle limits for the two numbers a user can type.
+/// Dim level and idle time limits.
 pub const DIM_LEVELS: (u32, u32) = (0, 255);
 pub const OFF_AFTER_SECONDS: (u32, u32) = (1, 3600);
 

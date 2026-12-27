@@ -20,6 +20,10 @@ use crate::theme::size::*;
 const LIST_WIDTH: Pixels = px(200.);
 const FORM_WIDTH: Pixels = px(720.);
 const ROW_HEIGHT: Pixels = px(48.);
+/// The line heights of the body and label text, so that a row with one line of
+/// help stays at the row height.
+const LABEL_LINE: Pixels = px(20.);
+const HELP_LINE: Pixels = px(16.);
 const SELECT_WIDTH: Pixels = px(160.);
 const SELECTED_BAR: Pixels = px(2.);
 
@@ -120,7 +124,13 @@ impl Page {
                     .gap(SPACE_2)
                     .child(self.heading(cx))
                     .when(failed, |form| form.child(self.read_error(cx)))
-                    .children(rows.iter().map(|row| self.form_row(row, cx))),
+                    // No gap between rows: the dividers separate them.
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .children(rows.iter().map(|row| self.form_row(row, cx))),
+                    ),
             )
     }
 
@@ -138,7 +148,7 @@ impl Page {
                 div()
                     .text_size(TYPE_LABEL)
                     .text_color(cx.theme().muted_foreground)
-                    .child("Test data. Changes are not saved."),
+                    .child("Test data. Changes are not saved and have no effect yet."),
             )
     }
 
@@ -242,11 +252,13 @@ fn row_text(row: &'static Row, locked: Option<&'static str>, cx: &App) -> impl I
         .min_w_0()
         .flex()
         .flex_col()
+        .line_height(LABEL_LINE)
         .child(row.label)
         .when(!row.help.is_empty(), |text| {
             text.child(
                 div()
                     .text_size(TYPE_LABEL)
+                    .line_height(HELP_LINE)
                     .text_color(theme.muted_foreground)
                     .child(row.help),
             )
@@ -259,6 +271,7 @@ fn row_text(row: &'static Row, locked: Option<&'static str>, cx: &App) -> impl I
                     .items_center()
                     .gap(SPACE_1)
                     .text_size(TYPE_LABEL)
+                    .line_height(HELP_LINE)
                     .text_color(theme.warning)
                     .child(Icon::new(IconName::Lock).size(SPACE_3))
                     .child(div().flex_1().min_w_0().child(reason)),

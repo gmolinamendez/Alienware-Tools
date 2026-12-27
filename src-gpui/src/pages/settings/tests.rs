@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use alien_backend::{BackendError, MockBackend, MockScenario};
-use gpui_kit::{Entity, TestAppContext, VisualTestContext};
+use gpui_kit::{Entity, Focusable as _, KeyUpEvent, Keystroke, TestAppContext, VisualTestContext};
 
 use super::Page;
 use super::availability::{FanSide, Hardware, LightSide, Need};
 use super::catalog::{Control, Section};
-use super::draft::{Draft, Number, Toggle};
+use super::draft::{Choice, Draft, Number, Toggle};
 
 fn page(scenario: MockScenario, cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
     cx.update(|cx| {
@@ -176,4 +176,45 @@ fn arrows_move_through_the_sections_and_stop_at_the_ends(cx: &mut TestAppContext
     cx.simulate_keystrokes("up down down");
 
     page.update(cx, |page, _| assert_eq!(page.section, Section::Cooling));
+}
+
+#[gpui_kit::test]
+fn up_in_the_dim_level_input_steps_the_draft(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::Normal, cx);
+    cx.update(|window, cx| {
+        page.update(cx, |page, cx| page.show(Section::Lighting, cx));
+        let input = page.read(cx).fields.input(Number::DimLevel).clone();
+        input.update(cx, |input, cx| input.focus(window, cx));
+    });
+    cx.run_until_parked();
+
+    cx.simulate_keystrokes("up");
+    cx.run_until_parked();
+
+    page.update(cx, |page, _| assert_eq!(page.draft.lighting.dim_level, 165));
+}
+
+#[gpui_kit::test]
+fn picking_a_polling_interval_changes_the_draft(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::Normal, cx);
+    cx.update(|window, cx| {
+        page.update(cx, |page, cx| page.show(Section::Monitoring, cx));
+        let select = page.read(cx).fields.select(Choice::PollingInterval).clone();
+        select.focus_handle(cx).focus(window, cx);
+    });
+    cx.run_until_parked();
+
+    // Open, move one row down from "5 seconds" and confirm.
+    for key in ["enter", "down", "enter"] {
+        cx.simulate_keystrokes(key);
+        let Ok(keystroke) = Keystroke::parse(key) else {
+            panic!("{key} is not a keystroke");
+        };
+        cx.simulate_event(KeyUpEvent { keystroke });
+        cx.run_until_parked();
+    }
+
+    page.update(cx, |page, _| {
+        assert_eq!(page.draft.monitoring.polling_milliseconds, 10_000);
+    });
 }

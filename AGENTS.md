@@ -65,8 +65,18 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-Run the app with test data: `cargo run -p alien-gpui`. Component gallery:
-`cargo run -p alien-gpui --example gallery`.
+Run the app with test data, always with your own data folder:
+
+```
+cargo run -p alien-gpui -- --data-folder "$PWD/target/app-data"
+```
+
+**Agents always start the app with their own `--data-folder`, never without.** Without it the app
+uses the owner's real settings, and only one copy can run on them. The path must be absolute and
+have no `..` or link in it; the line above works in PowerShell and Git Bash from the top of your
+worktree. Each folder has its own settings and its own single running copy.
+
+Component gallery: `cargo run -p alien-gpui --example gallery`.
 
 A build folder can reach about 13 GB per worktree. Remove worktrees after their branch is merged.
 

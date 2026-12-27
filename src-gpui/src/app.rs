@@ -15,6 +15,7 @@ use gpui_kit::{
 use crate::components::status_pill::{ControlState, status_pill};
 use crate::pages::PageId;
 use crate::service::instance::{self, Instance};
+use crate::service::options::Options;
 use crate::theme::size::*;
 
 actions!(
@@ -31,9 +32,15 @@ actions!(
 const APP_NAME: &str = "Alienware Tools";
 const KEY_CONTEXT: &str = "Shell";
 
-/// Runs the app, unless a copy of it is already running.
+/// Runs the app, unless a copy of it is already running on the same data.
 pub fn start() -> ExitCode {
-    let store = Store::for_current_user();
+    let store = match Options::read(std::env::args_os().skip(1)) {
+        Ok(options) => options.store(),
+        Err(error) => {
+            eprintln!("Not started: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let path = store.as_ref().map(Store::path);
     let folder = path.as_deref().and_then(std::path::Path::parent);
     let guard = match folder.map(instance::claim) {

@@ -12,6 +12,7 @@
 mod banner;
 mod config;
 pub mod instance;
+pub mod options;
 mod telemetry;
 #[cfg(test)]
 mod tests;

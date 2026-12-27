@@ -445,8 +445,9 @@ Gradient.
 At 720 the Haptics display is 116 high above its input row.
 
 Colour mode offers only what can be sent: speed and length belong to the whole chain, and length
-stops at 5. When a connected device cannot take the chain, the reason stands next to Apply. A saved
-chain with other values is shown as it is and refused, never changed. Follow Windows accent has no
+stops at 5. When a connected device cannot take the chain, the reason stands next to Apply. When
+saved profiles are loaded into this page, a chain with other values must be shown as it is and
+refused, never changed. Follow Windows accent has no
 control until it works. Reverse and Gradient show only while the level meter is on. The page states
 no limits that the controls already enforce.
 

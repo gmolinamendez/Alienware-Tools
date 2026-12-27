@@ -1,5 +1,6 @@
 use alien_core::{Effect, EffectSpeed};
-use gpui_kit::component::select::SelectState;
+use gpui_kit::component::IndexPath;
+use gpui_kit::component::select::{SelectEvent, SelectState};
 use gpui_kit::{App, Entity, SharedString, TestAppContext, VisualTestContext};
 
 use super::*;
@@ -72,6 +73,32 @@ fn each_action_keeps_its_effect_and_the_menu_follows(cx: &mut TestAppContext) {
         assert_eq!(selected_row(&page.controls.action, cx), Some(0));
         assert_eq!(selected_row(&page.controls.effect, cx), Some(0));
         assert_eq!(page.controls.speed.read(cx).value(), 9);
+    });
+}
+
+#[gpui_kit::test]
+fn choosing_in_the_action_menu_edits_that_action(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    let menu = page.update_in(cx, |page, window, cx| {
+        page.edit_zone(cx, |draft| {
+            draft.chain.add();
+            draft.chain.edit(|action| action.effect = Effect::Pulse);
+            draft.chain.select(0);
+        });
+        page.sync_controls(window, cx);
+        page.controls.action.clone()
+    });
+
+    menu.update_in(cx, |state, window, cx| {
+        state.set_selected_index(Some(IndexPath::new(1)), window, cx);
+        cx.emit(SelectEvent::<Vec<SharedString>>::Confirm(None));
+    });
+    cx.run_until_parked();
+
+    page.update(cx, |page, cx| {
+        let draft = page.zone_draft();
+        assert_eq!(draft.map(|draft| draft.chain.selected_index()), Some(1));
+        assert_eq!(selected_row(&page.controls.effect, cx), Some(1));
     });
 }
 

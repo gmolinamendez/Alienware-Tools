@@ -51,7 +51,12 @@ impl Lights {
                 None => Status::Loading,
             },
         };
-        let lost = matches!(status, Status::NoDevice | Status::Unsafe);
+        // Not from `status`: a new read must not bring back lights that the
+        // last one lost.
+        let lost = matches!(
+            error,
+            Some(BackendError::NoLightDevice | BackendError::LightingUnavailable)
+        ) || inventory.is_some_and(|inventory| inventory.devices.is_empty());
         Self {
             status,
             inventory: inventory.filter(|_| !lost).cloned(),
@@ -98,6 +103,9 @@ mod tests {
 
         let lost = Lights::new(false, Some(&inventory), Some(&BackendError::NoLightDevice));
         assert!(lost.inventory.is_none());
+
+        let reading = Lights::new(true, Some(&inventory), Some(&BackendError::NoLightDevice));
+        assert!(reading.inventory.is_none());
         Ok(())
     }
 }

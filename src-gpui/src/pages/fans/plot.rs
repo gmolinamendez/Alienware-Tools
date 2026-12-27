@@ -95,8 +95,9 @@ impl Page {
             .track_focus(&self.plot_focus)
             .flex_1()
             .relative()
-            .border_1()
-            .border_color(border)
+            // Always this wide, so that focus moves nothing.
+            .border_2()
+            .border_color(if focused { ring } else { border })
             .on_key_down(cx.listener(Self::on_key))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_press))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::on_secondary_press))
@@ -122,19 +123,6 @@ impl Page {
                 )
                 .size_full(),
             )
-            // Drawn over the plot so that focus does not move anything.
-            .when(focused, |plot| {
-                plot.child(
-                    div()
-                        .absolute()
-                        .top(-FOCUS_RING)
-                        .bottom(-FOCUS_RING)
-                        .left(-FOCUS_RING)
-                        .right(-FOCUS_RING)
-                        .border_2()
-                        .border_color(ring),
-                )
-            })
     }
 
     fn scene(&self, cx: &Context<Self>) -> Scene {

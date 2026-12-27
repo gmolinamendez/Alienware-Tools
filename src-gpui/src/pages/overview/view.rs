@@ -1,0 +1,234 @@
+//! Layout of the page, section 4.1 of the design.
+
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::prelude::*;
+use gpui_kit::{AnyElement, App, Context, Pixels, Window, div, px};
+
+use super::Page;
+use super::chart::history_chart;
+use super::data::{Problem, Sensor, Thermal, fan_name};
+use crate::components::banner::{BannerKind, banner};
+use crate::components::button::secondary_button;
+use crate::components::card::{CardState, card};
+use crate::components::metric_tile::{Metric, metric_tile};
+use crate::components::power_mode::{power_mode_picker, sample_modes};
+use crate::theme::{self, size::*};
+
+/// Heights of the design at 1280x720 and, when wide, at 1920x1080.
+struct Heights {
+    tile: Pixels,
+    plot: Pixels,
+    lighting: Pixels,
+}
+
+const NORMAL: Heights = Heights {
+    tile: px(132.),
+    plot: px(192.),
+    lighting: px(136.),
+};
+const WIDE: Heights = Heights {
+    tile: px(176.),
+    plot: px(408.),
+    lighting: px(212.),
+};
+
+const NEEDS_ADMINISTRATOR: &str = "Fan data needs administrator";
+const NO_FANS: &str = "No supported fan hardware";
+
+impl Render for Page {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let wide = window.viewport_size().width >= WIDE_WINDOW;
+        let (heights, padding, gap) = if wide {
+            (&WIDE, SPACE_5, SPACE_4)
+        } else {
+            (&NORMAL, SPACE_4, SPACE_3)
+        };
+        div()
+            .id("overview")
+            .size_full()
+            .overflow_y_scroll()
+            .p(padding)
+            .flex()
+            .flex_col()
+            .gap(gap)
+            .bg(cx.theme().background)
+            .children(self.problem_banner(cx))
+            .child(self.tiles(heights.tile, gap, cx))
+            .child(self.middle_rows(heights, gap, cx))
+            .child(self.power_modes(cx))
+    }
+}
+
+impl Page {
+    /// History and lighting on the left, cooling on the right.
+    fn middle_rows(
+        &self,
+        heights: &Heights,
+        gap: Pixels,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let left = div()
+            .flex_grow(2.)
+            .flex_basis(px(0.))
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(gap)
+            .child(self.history_card(heights.plot, cx))
+            .child(div().min_h(heights.lighting).child(self.lighting_card(cx)));
+        div()
+            .flex()
+            .items_start()
+            .gap(gap)
+            .child(left)
+            .child(div().flex_1().min_w_0().child(self.cooling_card(cx)))
+    }
+
+    pub(super) fn thermal(&self) -> Option<Result<&Thermal, Problem>> {
+        let reading = self.reading.as_ref()?;
+        Some(reading.thermal.as_ref().map_err(|&problem| problem))
+    }
+
+    fn problem_banner(&self, cx: &App) -> Option<AnyElement> {
+        let message = match self.thermal()? {
+            Err(Problem::Unavailable) => "Hardware service not running",
+            Err(Problem::NotAdministrator) => NEEDS_ADMINISTRATOR,
+            _ => return None,
+        };
+        Some(banner(BannerKind::Error, message, None, cx).into_any_element())
+    }
+
+    /// Why a card that needs fan data has none. `None` when it has data.
+    pub(super) fn missing_thermal(
+        &self,
+        retry_id: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Option<CardState> {
+        Some(match self.thermal() {
+            None => CardState::Loading,
+            Some(Ok(_)) => return None,
+            Some(Err(Problem::NoDevice)) => CardState::Empty(NO_FANS.into()),
+            Some(Err(Problem::NotAdministrator)) => CardState::Empty(NEEDS_ADMINISTRATOR.into()),
+            Some(Err(_)) => CardState::Error {
+                message: "Fan data could not be read".into(),
+                retry: self.retry_button(retry_id, "Retry", cx),
+            },
+        })
+    }
+
+    pub(super) fn retry_button(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        secondary_button(id, label, cx)
+            .on_click(cx.listener(|page, _, _, cx| page.retry(cx)))
+            .into_any_element()
+    }
+
+    fn tiles(&self, height: Pixels, gap: Pixels, cx: &App) -> impl IntoElement {
+        let row = div().flex().gap(gap);
+        if self.reading.is_none() {
+            return row.children(["CPU", "GPU", "Board", "Fans"].map(|title| {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h(height)
+                    .child(card(title, CardState::Loading, cx))
+            }));
+        }
+        let metrics = Sensor::ALL
+            .into_iter()
+            .map(|sensor| self.temperature_metric(sensor, cx))
+            .chain([self.fan_metric(cx)]);
+        row.children(metrics.map(|metric| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .min_h(height)
+                .child(metric_tile(metric, cx))
+        }))
+    }
+
+    fn temperature_metric(&self, sensor: Sensor, cx: &App) -> Metric {
+        let tokens = theme::tokens(cx);
+        let series = self.history.temperature(sensor);
+        let value = series.samples().last().flatten();
+        let detail = match (value, series.session_max) {
+            (Some(_), Some(max)) => format!("Maximum {max:.0} °C"),
+            _ => "No reading".to_owned(),
+        };
+        Metric {
+            label: format!("{} temperature", sensor.name()).into(),
+            series: match sensor {
+                Sensor::Cpu => tokens.series_cpu,
+                Sensor::Gpu => tokens.series_gpu,
+                Sensor::Board => tokens.series_board,
+            },
+            value: value.map(|degrees| format!("{degrees:.0}").into()),
+            unit: "°C".into(),
+            detail: detail.into(),
+            history: series.known(),
+        }
+    }
+
+    fn fan_metric(&self, cx: &App) -> Metric {
+        let fans = match self.thermal() {
+            Some(Ok(read)) => read.snapshot.fans.as_slice(),
+            _ => &[],
+        };
+        let fastest = fans.iter().filter_map(|fan| fan.rpm).max();
+        let detail: Vec<String> = fans
+            .iter()
+            .map(|fan| {
+                let rpm = fan
+                    .rpm
+                    .map_or_else(|| "--".to_owned(), |rpm| rpm.get().to_string());
+                format!("{} {rpm}", fan_name(fan))
+            })
+            .collect();
+        Metric {
+            label: "Fastest fan".into(),
+            series: theme::tokens(cx).series_memory,
+            value: fastest.map(|rpm| rpm.get().to_string().into()),
+            unit: "RPM".into(),
+            detail: if detail.is_empty() {
+                "No reading".into()
+            } else {
+                detail.join(" · ").into()
+            },
+            history: self.history.fans.known(),
+        }
+    }
+
+    fn history_card(&self, plot: Pixels, cx: &App) -> impl IntoElement {
+        let state = match self.thermal() {
+            None => CardState::Loading,
+            _ if Sensor::ALL
+                .iter()
+                .all(|&sensor| self.history.temperature(sensor).known().is_empty()) =>
+            {
+                CardState::Empty("No history yet".into())
+            }
+            _ => CardState::Ready(history_chart(&self.history, plot, cx).into_any_element()),
+        };
+        card("Temperature history", state, cx)
+    }
+
+    fn power_modes(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let state = self.missing_thermal("retry-modes", cx).unwrap_or_else(|| {
+            let modes = sample_modes();
+            let current = match self.thermal() {
+                Some(Ok(read)) => read
+                    .snapshot
+                    .power_mode
+                    .as_ref()
+                    .and_then(|current| modes.iter().position(|mode| mode.raw == current.raw)),
+                _ => None,
+            };
+            CardState::Ready(power_mode_picker(&modes, current, cx).into_any_element())
+        });
+        card("Power modes (sample list)", state, cx)
+    }
+}

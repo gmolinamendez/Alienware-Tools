@@ -28,12 +28,9 @@ impl Page {
         let draft = self.zone_draft();
         let refusal = draft.as_ref().and_then(|draft| {
             let inventory = self.lights.inventory.as_ref()?;
-            zone_refusal(inventory, &draft.chain)
+            zone_refusal(inventory, draft)
         });
-        let body = draft.map(|draft| {
-            self.chain_editor(&draft.chain, window, cx)
-                .into_any_element()
-        });
+        let body = draft.map(|chain| self.chain_editor(&chain, window, cx).into_any_element());
         let reveal = &self.reveals.strip;
         let header = reveal.block("reveal-effect", window, cx);
         let refusal = refusal.map(|reason| note(reason, cx));
@@ -73,12 +70,12 @@ impl Page {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let add: Button = secondary_button("action-add", "Add action", cx)
+        let add: Button = secondary_button("action-add", "Add step", cx)
             .disabled(!chain.can_add())
             .on_click(cx.listener(|page, _, window, cx| {
                 page.change_chain(window, cx, ChainDraft::add);
             }));
-        let remove: Button = secondary_button("action-remove", "Remove action", cx)
+        let remove: Button = secondary_button("action-remove", "Remove step", cx)
             .disabled(!chain.can_remove())
             .on_click(cx.listener(|page, _, window, cx| {
                 page.change_chain(window, cx, ChainDraft::remove);
@@ -101,7 +98,7 @@ impl Page {
                         div().w(sizes::ACTION_MENU_WIDTH).child(
                             Select::new(&controls.action)
                                 .large()
-                                .accessibility_label("Action to edit"),
+                                .accessibility_label("Step to edit"),
                         ),
                     )
                     .child(add)
@@ -138,7 +135,7 @@ impl Page {
         cx: &mut Context<Self>,
         change: impl FnOnce(&mut ChainDraft),
     ) {
-        self.edit_zone(cx, |draft| change(&mut draft.chain));
+        self.edit_zone(cx, change);
         self.sync_controls(window, cx);
     }
 }

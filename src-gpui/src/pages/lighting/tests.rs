@@ -55,15 +55,15 @@ fn a_translucent_pick_is_made_opaque_in_the_picker(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn each_action_keeps_its_effect_and_the_menu_follows(cx: &mut TestAppContext) {
+fn each_step_keeps_its_effect_and_the_menu_follows(cx: &mut TestAppContext) {
     let (page, cx) = page(cx);
 
     page.update_in(cx, |page, window, cx| {
-        page.edit_zone(cx, |draft| {
-            draft.chain.add();
-            draft.chain.edit(|action| action.effect = Effect::Pulse);
-            draft.chain.set_speed(EffectSpeed(9));
-            draft.chain.select(0);
+        page.edit_zone(cx, |chain| {
+            chain.add();
+            chain.edit(|action| action.effect = Effect::Pulse);
+            chain.set_speed(EffectSpeed(9));
+            chain.select(0);
         });
         page.sync_controls(window, cx);
     });
@@ -77,13 +77,13 @@ fn each_action_keeps_its_effect_and_the_menu_follows(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn choosing_in_the_action_menu_edits_that_action(cx: &mut TestAppContext) {
+fn choosing_in_the_step_menu_edits_that_step(cx: &mut TestAppContext) {
     let (page, cx) = page(cx);
     let menu = page.update_in(cx, |page, window, cx| {
-        page.edit_zone(cx, |draft| {
-            draft.chain.add();
-            draft.chain.edit(|action| action.effect = Effect::Pulse);
-            draft.chain.select(0);
+        page.edit_zone(cx, |chain| {
+            chain.add();
+            chain.edit(|action| action.effect = Effect::Pulse);
+            chain.select(0);
         });
         page.sync_controls(window, cx);
         page.controls.action.clone()
@@ -97,7 +97,7 @@ fn choosing_in_the_action_menu_edits_that_action(cx: &mut TestAppContext) {
 
     page.update(cx, |page, cx| {
         let draft = page.zone_draft();
-        assert_eq!(draft.map(|draft| draft.chain.selected_index()), Some(1));
+        assert_eq!(draft.map(|chain| chain.selected_index()), Some(1));
         assert_eq!(selected_row(&page.controls.effect, cx), Some(1));
     });
 }

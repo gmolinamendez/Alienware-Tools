@@ -8,7 +8,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{Context, Entity, Hsla, Rgba, SharedString, Subscription, Window};
 
 use super::Page;
-use super::draft::{EFFECTS, GAUGES, new_action};
+use super::draft::{ChainDraft, EFFECTS, new_action};
 use crate::components::slider_field::{DraftChanged, SliderField};
 
 type Choice = Entity<SelectState<Vec<SharedString>>>;
@@ -18,10 +18,9 @@ type Choice = Entity<SelectState<Vec<SharedString>>>;
 const MAX_LENGTH: i32 = 5;
 
 pub struct Controls {
-    /// Which action of the chain is being edited.
+    /// Which step of the chain is being edited.
     pub action: Choice,
     pub effect: Choice,
-    pub gauge: Choice,
     pub colour: Entity<ColorPickerState>,
     pub speed: Entity<SliderField>,
     pub length: Entity<SliderField>,
@@ -37,7 +36,6 @@ impl Controls {
         };
         let action = choice(Vec::new(), cx);
         let effect = choice(EFFECTS.iter().map(|(_, name)| (*name).into()).collect(), cx);
-        let gauge = choice(GAUGES.iter().map(|&name| name.into()).collect(), cx);
         let white = to_hsla(new_action().colour);
         let mut picker = |cx: &mut Context<Page>| {
             cx.new(|cx| ColorPickerState::new(window, cx).default_value(white))
@@ -66,16 +64,11 @@ impl Controls {
                     let index = state.read(cx).selected_index(cx).map(|index| index.row);
                     if let Some(&(effect, _)) = index.and_then(|index| EFFECTS.get(index)) {
                         page.edit_action(cx, |action| action.effect = effect);
-                        // The action menu names the effect of each action.
+                        // The step menu names the effect of each step.
                         page.sync_controls(window, cx);
                     }
                 },
             ),
-            cx.subscribe_in(&gauge, window, |page, state, _: &SelectEvent<_>, _, cx| {
-                if let Some(index) = state.read(cx).selected_index(cx) {
-                    page.edit_zone(cx, |draft| draft.gauge = index.row);
-                }
-            }),
             cx.subscribe_in(&colour, window, |page, picker, event, window, cx| {
                 if let Some(colour) = picked(picker, event, window, cx) {
                     page.edit_action(cx, |action| action.colour = colour);
@@ -95,17 +88,16 @@ impl Controls {
             }),
             cx.subscribe_in(&speed, window, |page, field, _: &DraftChanged, _, cx| {
                 let speed = EffectSpeed(byte(field.read(cx).value()));
-                page.edit_zone(cx, |draft| draft.chain.set_speed(speed));
+                page.edit_zone(cx, |chain| chain.set_speed(speed));
             }),
             cx.subscribe_in(&length, window, |page, field, _: &DraftChanged, _, cx| {
                 let length = EffectLength(byte(field.read(cx).value()));
-                page.edit_zone(cx, |draft| draft.chain.set_length(length));
+                page.edit_zone(cx, |chain| chain.set_length(length));
             }),
         ];
         Self {
             action,
             effect,
-            gauge,
             colour,
             speed,
             length,
@@ -120,7 +112,7 @@ impl Page {
     pub(super) fn edit_zone(
         &mut self,
         cx: &mut Context<Self>,
-        change: impl FnOnce(&mut super::draft::ZoneDraft),
+        change: impl FnOnce(&mut ChainDraft),
     ) {
         if let Some(zone) = self.zone {
             change(self.drafts.entry(zone).or_default());
@@ -129,19 +121,18 @@ impl Page {
     }
 
     fn edit_action(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut EffectAction)) {
-        self.edit_zone(cx, |draft| draft.chain.edit(change));
+        self.edit_zone(cx, |chain| chain.edit(change));
     }
 
-    /// Shows the selected action and zone in the controls.
+    /// Shows the selected step in the controls.
     pub(super) fn sync_controls(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let draft = self.zone_draft().unwrap_or_default();
-        let action = draft.chain.selected();
+        let chain = self.zone_draft().unwrap_or_default();
+        let action = chain.selected();
         let effect = EFFECTS
             .iter()
             .position(|(effect, _)| *effect == action.effect);
         let controls = &self.controls;
-        let entries: Vec<SharedString> = draft
-            .chain
+        let entries: Vec<SharedString> = chain
             .menu_entries()
             .into_iter()
             .map(SharedString::from)
@@ -150,9 +141,8 @@ impl Page {
             state.set_items(entries, window, cx);
         });
         for (state, row) in [
-            (&controls.action, draft.chain.selected_index()),
+            (&controls.action, chain.selected_index()),
             (&controls.effect, effect.unwrap_or(0)),
-            (&controls.gauge, draft.gauge),
         ] {
             state.update(cx, |state, cx| {
                 state.set_selected_index(Some(IndexPath::new(row)), window, cx);

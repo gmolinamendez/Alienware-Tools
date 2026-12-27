@@ -25,7 +25,7 @@ pub use fan_loop::{
 };
 pub(crate) use lighting::Steps;
 pub use lighting::{
-    LightCommand, LightWriteError, LightingControl, LightingDisabled, LightingPermit,
+    LightCommand, LightRefusal, LightWriteError, LightingControl, LightingDisabled, LightingPermit,
     LightingState, LightingWriter, LightsSent, effect_refusal, power_button_refusal,
     power_button_warning,
 };

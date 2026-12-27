@@ -1,6 +1,7 @@
-//! Lighting page, Colour mode. It reads the lights and edits drafts; it has no
+//! Lighting page: colours and effects. It reads the lights and edits drafts; it has no
 //! way to write them.
 
+mod advice;
 mod canvas;
 mod controls;
 mod data;
@@ -11,9 +12,6 @@ mod sizes;
 
 use std::collections::HashMap;
 
-use gpui_kit::component::button::Button;
-use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, Pixels, Subscription, Window, div};
 
@@ -25,7 +23,7 @@ use crate::service::Request;
 use crate::theme::size::*;
 use controls::Controls;
 use data::{Lights, Status};
-use draft::{PowerDraft, ZoneDraft};
+use draft::{ChainDraft, PowerDraft};
 
 /// One per part of the page that scrolls.
 #[derive(Default)]
@@ -40,7 +38,7 @@ struct Reveals {
 pub struct Page {
     lights: Lights,
     /// Drafts by zone id. A zone gets one when it is first edited.
-    drafts: HashMap<u32, ZoneDraft>,
+    drafts: HashMap<u32, ChainDraft>,
     zone: Option<u32>,
     power: PowerDraft,
     controls: Controls,
@@ -128,42 +126,19 @@ impl Page {
         }
     }
 
-    fn zone_draft(&self) -> Option<ZoneDraft> {
+    fn zone_draft(&self) -> Option<ChainDraft> {
         let zone = self.zone?;
         Some(self.drafts.get(&zone).cloned().unwrap_or_default())
     }
 
     fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let modes = TabBar::new("lighting-modes")
-            .segmented()
-            .selected_index(0)
-            .child(Tab::new().label("Colour"))
-            .children(
-                ["Events", "Ambient", "Haptics", "Grid"]
-                    .map(|mode| Tab::new().label(mode).disabled(true)),
-            );
         let loading = self.lights.status == Status::Loading;
         div()
             .h(sizes::HEADER_HEIGHT)
             .flex_none()
             .flex()
             .items_center()
-            .gap(SPACE_2)
-            .child(modes)
-            .child(
-                div()
-                    .flex_1()
-                    .text_size(TYPE_LABEL)
-                    .text_color(cx.theme().muted_foreground)
-                    .child("Only Colour mode is available for now."),
-            )
-            .child(
-                Button::new("lighting-devices")
-                    .label("Devices")
-                    .large()
-                    .h(CONTROL_HEIGHT)
-                    .disabled(true),
-            )
+            .justify_end()
             .child(
                 secondary_button("lighting-refresh", "Refresh", cx)
                     .loading(loading)
@@ -251,7 +226,7 @@ impl Page {
         } else {
             strip
         };
-        let inspector = self.inspector(layout, window, cx).into_any_element();
+        let inspector = self.inspector(layout, window, cx);
         let main = div()
             .flex_1()
             .min_w_0()
@@ -271,10 +246,10 @@ impl Page {
                 .flex_col()
                 .gap(layout.gap)
                 .child(columns.flex_none())
-                .child(div().flex_none().child(inspector))
+                .children(inspector.map(|panel| div().flex_none().child(panel)))
                 .into_any_element()
         } else {
-            columns.h_full().child(inspector).into_any_element()
+            columns.h_full().children(inspector).into_any_element()
         }
     }
 }

@@ -414,9 +414,9 @@ header of its own, because the heights above only fit that way. The side columns
 ### 4.3 Lighting
 
 ```
-| mode: Colour | Events | Ambient | Haptics | Grid |  [Devices]  [Refresh] |
+|                                                              [Refresh] |
 | zones rail  | light grid canvas                        | inspector         |
-|             | mode editor strip                        |                   |
+|             | editor strip                             |                   |
 ```
 
 | | 1280 x 720 | 1920 x 1080 |
@@ -430,12 +430,17 @@ Devices view replaces the rail with a device list and the inspector with light p
 
 The strip has padding 12, a 24 header and an 8 gap below it, leaving 156 (four 32 rows with 8
 gaps) at 720 and 232 (six rows) at 1080. Inspector and strip scroll vertically on their own;
-the canvas does not scroll. Every mode inspector starts with the zone's gauge type, Reverse and
-Gradient.
+the canvas does not scroll. Once gauges can be sent, every mode inspector starts with the zone's
+gauge type, Reverse and Gradient.
 
-| Mode | Editor strip | Inspector, below the gauge controls |
+**What the page shows today.** Only what works: Colour mode without a mode switch, no Devices view
+button, and no gauge, Reverse or Gradient, because the lighting writes cannot send them. Each
+comes back with the thing it controls. The inspector holds the power button and is left out when
+there is none.
+
+| Mode | Editor strip | Inspector |
 |---|---|---|
-| Colour | Row 1: a menu of the actions (1 to 9) with Add action and Remove action. Row 2: effect menu, colour. Row 3: speed and length, shown only when an effect uses them | Power button: two colours and the confirmation wording |
+| Colour | Row 1: a menu of the steps (1 to 9) with Add step and Remove step. Row 2: effect menu, colour. Row 3: speed and length, shown only when an effect uses them | Power button: two colours and the confirmation wording |
 | Events | Left: chain list (scrolls) with Add, Remove, Up, Down. Right: type, source, From, To, trigger level, Blink | "Use default colour", current source value |
 | Ambient | Screen zone grid with column and row steppers | Display choice, Medium or Prevailing, dimming, Restart capture |
 | Haptics | 20 band level display, full strip height, drag sets low and high; level inputs in one row under it | Output or input, group list (scrolls), Add and Remove group, low and high colours, Random |
@@ -448,8 +453,8 @@ Colour mode offers only what can be sent: speed and length belong to the whole c
 stops at 5. When a connected device cannot take the chain, the reason stands next to Apply. When
 saved profiles are loaded into this page, a chain with other values must be shown as it is and
 refused, never changed. Follow Windows accent has no
-control until it works. Reverse and Gradient show only while the level meter is on. The page states
-no limits that the controls already enforce.
+control until it works. The page states no limits that the controls already enforce. A refusal
+says what to change, in the user's words, not the write guard's.
 
 ### 4.4 Profiles
 

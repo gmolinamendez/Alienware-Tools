@@ -33,13 +33,13 @@ fn chain_stays_between_1_and_9_actions() {
 }
 
 #[test]
-fn the_menu_names_each_action_by_position_and_effect() {
+fn the_menu_names_each_step_by_position_and_effect() {
     let mut chain = ChainDraft::default();
     chain.add();
     chain.edit(|action| action.effect = Effect::Pulse);
     assert_eq!(
         chain.menu_entries(),
-        ["Action 1 of 2: Colour", "Action 2 of 2: Pulse"]
+        ["Step 1 of 2: Colour", "Step 2 of 2: Pulse"]
     );
 }
 
@@ -73,7 +73,9 @@ fn a_refusal_names_the_connected_device_that_refuses() {
     assert_eq!(zone_refusal(&inventory(None), &chain), None);
     assert_eq!(
         zone_refusal(&inventory(Some(6)), &chain).as_deref(),
-        Some("Cannot apply to Keyboard: the tool cannot choose a light on this device.")
+        Some(
+            "Keyboard: single lights cannot be chosen on this device, so it cannot be changed here."
+        )
     );
 }
 

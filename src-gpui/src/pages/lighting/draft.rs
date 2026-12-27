@@ -7,6 +7,8 @@ use alien_core::{
     LightWrite, LightingInventory, Rgb,
 };
 
+use super::advice::advice;
+
 pub const EFFECTS: [(Effect, &str); 6] = [
     (Effect::Color, "Colour"),
     (Effect::Pulse, "Pulse"),
@@ -14,15 +16,6 @@ pub const EFFECTS: [(Effect, &str); 6] = [
     (Effect::Breath, "Breath"),
     (Effect::Spectrum, "Spectrum"),
     (Effect::Rainbow, "Rainbow"),
-];
-
-pub const GAUGES: [&str; 6] = [
-    "Off",
-    "Horizontal",
-    "Vertical",
-    "Diagonal (left)",
-    "Diagonal (right)",
-    "Radial",
 ];
 
 pub const fn new_action() -> EffectAction {
@@ -82,7 +75,7 @@ impl ChainDraft {
         self.selected = index.min(self.actions.len().saturating_sub(1));
     }
 
-    /// The entries of the menu that chooses the action to edit.
+    /// The entries of the menu that chooses the step to edit.
     pub fn menu_entries(&self) -> Vec<String> {
         let count = self.len();
         self.actions
@@ -90,7 +83,7 @@ impl ChainDraft {
             .enumerate()
             .map(|(index, action)| {
                 let name = effect_name(action.effect);
-                format!("Action {} of {count}: {name}", index + 1)
+                format!("Step {} of {count}: {name}", index + 1)
             })
             .collect()
     }
@@ -146,15 +139,6 @@ impl ChainDraft {
     }
 }
 
-/// What one zone shows while it is edited.
-#[derive(Clone, Debug, Default)]
-pub struct ZoneDraft {
-    pub chain: ChainDraft,
-    pub gauge: usize,
-    pub reverse: bool,
-    pub gradient: bool,
-}
-
 /// The power button holds exactly two actions: on AC and on battery.
 #[derive(Clone, Copy, Debug)]
 pub struct PowerDraft {
@@ -183,7 +167,9 @@ impl PowerDraft {
 pub fn zone_refusal(inventory: &LightingInventory, chain: &ChainDraft) -> Option<String> {
     let chain = EffectChain::new(chain.actions.clone()).ok()?;
     let present = inventory.devices.iter().filter(|d| d.is_present());
-    first_refusal(present, |version| effect_refusal(&chain, version))
+    first_refusal(present, |version| {
+        effect_refusal(&chain, version).map(|refusal| advice(refusal, &chain))
+    })
 }
 
 /// The devices whose power button would be written.
@@ -197,16 +183,18 @@ pub fn power_button_devices(inventory: &LightingInventory) -> Vec<&DetectedDevic
 }
 
 pub fn power_refusal(devices: &[&DetectedDevice]) -> Option<String> {
-    first_refusal(devices.iter().copied(), power_button_refusal)
+    first_refusal(devices.iter().copied(), |version| {
+        power_button_refusal(version).map(|_| "this device cannot save power button colours.")
+    })
 }
 
 fn first_refusal<'a>(
     mut devices: impl Iterator<Item = &'a DetectedDevice>,
-    refusal: impl Fn(Option<u8>) -> Option<&'static str>,
+    advice: impl Fn(Option<u8>) -> Option<&'static str>,
 ) -> Option<String> {
     devices.find_map(|device| {
-        let reason = refusal(device.api_version)?;
-        Some(format!("Cannot apply to {}: {reason}.", device.name))
+        let advice = advice(device.api_version)?;
+        Some(format!("{}: {advice}", device.name))
     })
 }
 

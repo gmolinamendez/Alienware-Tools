@@ -1,12 +1,11 @@
-//! Zone settings and the power button, which is confirmed on its own.
+//! The power button, which is confirmed on its own. The panel is left out
+//! when no connected device has one.
 
 use alien_backend::power_button_warning;
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::color_picker::ColorPicker;
-use gpui_kit::component::select::Select;
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, Window, div};
+use gpui_kit::{AnyElement, Context, Window, div};
 
 use super::canvas::{heading, note};
 use super::draft::{power_button_devices, power_buttons, power_refusal};
@@ -21,26 +20,25 @@ impl Page {
         layout: Layout,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> Option<AnyElement> {
         let has_power = self
             .lights
             .inventory
             .as_ref()
             .is_some_and(|inventory| !power_buttons(inventory).is_empty());
-        let power = has_power.then(|| self.power_section(window, cx).into_any_element());
-        let zone = self
-            .zone_draft()
-            .map(|_| self.zone_section(cx).into_any_element());
+        if !has_power {
+            return None;
+        }
+        let power = self.power_section(window, cx).into_any_element();
         // Stacked, the whole body scrolls instead of this panel.
         let reveal = if layout.stacked {
             &self.reveals.stack
         } else {
             &self.reveals.inspector
         };
-        let zone = zone.map(|zone| reveal.block("reveal-gauge", window, cx).child(zone));
-        let power = power.map(|power| reveal.block("reveal-power", window, cx).child(power));
+        let power = reveal.block("reveal-power", window, cx).child(power);
         let theme = cx.theme();
-        div()
+        let panel = div()
             .id("inspector")
             .track_scroll(&self.reveals.inspector.scroll)
             .when(!layout.stacked, |panel| {
@@ -54,44 +52,8 @@ impl Page {
             .flex()
             .flex_col()
             .gap(SPACE_4)
-            .children(zone)
-            .children(power)
-    }
-
-    fn zone_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let draft = self.zone_draft().unwrap_or_default();
-        let metered = draft.gauge != 0;
-        let toggle = |id: &'static str, label: &'static str, on: bool| {
-            Switch::new(id).label(label).checked(on)
-        };
-        div()
-            .flex()
-            .flex_col()
-            .gap(SPACE_2)
-            .child(heading("Level meter"))
-            .child(
-                Select::new(&self.controls.gauge)
-                    .large()
-                    .accessibility_label("Level meter direction"),
-            )
-            // Neither means anything while the meter is off.
-            .when(metered, |section| {
-                section
-                    .child(
-                        toggle("reverse", "Reverse", draft.reverse).on_click(cx.listener(
-                            |page, &on: &bool, _, cx| {
-                                page.edit_zone(cx, |draft| draft.reverse = on)
-                            },
-                        )),
-                    )
-                    .child(
-                        toggle("gradient", "Gradient", draft.gradient).on_click(cx.listener(
-                            |page, &on: &bool, _, cx| {
-                                page.edit_zone(cx, |draft| draft.gradient = on)
-                            },
-                        )),
-                    )
-            })
+            .child(power);
+        Some(panel.into_any_element())
     }
 
     fn power_section(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

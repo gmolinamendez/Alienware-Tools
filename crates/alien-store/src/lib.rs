@@ -14,7 +14,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use alien_core::AppConfig;
 
-pub use folder::{FolderError, FolderPin, open_in_place, pin_folder};
+pub use folder::{FolderError, FolderPin, open_in_place, pin_folder, refuse_links};
 
 const APP_FOLDER: &str = "Alienware Tools";
 const FILE_NAME: &str = "settings.json";

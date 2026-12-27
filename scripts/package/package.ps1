@@ -1,0 +1,116 @@
+# Builds the release package into target\package. It starts none of the programs it packs.
+# Run:  powershell -ExecutionPolicy Bypass -File scripts\package\package.ps1
+# Without cargo-about, -SkipNotices makes a package for testing that must not be handed out.
+
+[CmdletBinding()]
+param([switch]$SkipNotices)
+
+Set-StrictMode -Version 2
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$work = Join-Path $root 'target\package'
+$stage = Join-Path $work 'Alienware Tools'
+$zip = Join-Path $work 'alienware-tools-preview.zip'
+. (Join-Path $PSScriptRoot 'common.ps1')
+
+$release = 'https://github.com/T-Troll/alienfx-tools/releases/download/10.2.1/alien-tools.zip'
+$releaseSha256 = '18647529C8FE5C3C194E8CD8B33872E766F9FEC2DE1417F539C4C9FFE7460E4A'
+
+function Invoke-Checked([string]$what, [scriptblock]$command) {
+    & $command
+    if ($LASTEXITCODE -ne 0) { throw "$what failed (exit $LASTEXITCODE)." }
+}
+
+# The official release is downloaded once into the build folder.
+function Get-Release {
+    $file = Join-Path $work 'alien-tools-10.2.1.zip'
+    if (-not (Test-Path -LiteralPath $file)) {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -UseBasicParsing -Uri $release -OutFile $file
+    }
+    Assert-Hash $file $releaseSha256
+    return $file
+}
+
+# The release is compressed in a way that .NET cannot read, and tar.exe of Windows can.
+function Copy-VendorTools([string]$archive) {
+    $tar = Join-Path ([Environment]::GetFolderPath('System')) 'tar.exe'
+    $tools = @($VendorTools.Keys)
+    Invoke-Checked 'tar' { & $tar -xf $archive -C $stage @tools }
+    foreach ($tool in $tools) { Assert-Hash (Join-Path $stage $tool) $VendorTools[$tool] }
+}
+
+function Find-ManifestTool {
+    $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+    $found = @(Get-ChildItem -Path (Join-Path $kits '10.*\x64\mt.exe') | Sort-Object FullName)
+    if ($found.Count -eq 0) { throw 'mt.exe of the Windows SDK was not found.' }
+    return $found[-1].FullName
+}
+
+# mt.exe only rewrites the resources of the program. It does not start it.
+function Set-AdminManifest([string]$program) {
+    $mt = Find-ManifestTool
+    $manifest = Join-Path $root 'src-gpui\resources\app.manifest'
+    Invoke-Checked 'mt (write)' { & $mt -nologo -manifest $manifest "-outputresource:$program;#1" }
+    $written = Join-Path $work 'written.manifest'
+    Invoke-Checked 'mt (read)' { & $mt -nologo "-inputresource:$program;#1" "-out:$written" }
+    if ((Get-Content -Raw -LiteralPath $written) -notmatch 'level="requireAdministrator"') {
+        throw 'the program does not ask for administrator rights.'
+    }
+}
+
+function Assert-Package([string]$program) {
+    $details = [Diagnostics.FileVersionInfo]::GetVersionInfo($program)
+    if ($details.FileDescription -ne 'Alienware Tools (preview) - unofficial, not from Dell') {
+        throw "unexpected description: $($details.FileDescription)"
+    }
+    # The subsystem field of the program header: 2 is a window program without a console.
+    $bytes = [IO.File]::ReadAllBytes($program)
+    $header = [BitConverter]::ToInt32($bytes, 0x3C)
+    if ([BitConverter]::ToUInt16($bytes, $header + 0x5C) -ne 2) { throw 'the program opens a console window.' }
+
+    $expected = @($PackageFiles + 'SHA256SUMS')
+    if ($SkipNotices) { $expected = @($expected | Where-Object { $_ -ne 'THIRD-PARTY-NOTICES.txt' }) }
+    $found = @(Get-ChildItem -LiteralPath $stage | ForEach-Object { $_.Name })
+    $difference = @(Compare-Object ($expected | Sort-Object) ($found | Sort-Object))
+    if ($difference.Count) { throw "unexpected package contents: $($found -join ', ')" }
+}
+
+New-Item -ItemType Directory -Force -Path $work | Out-Null
+if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+New-Item -ItemType Directory -Path $stage | Out-Null
+
+Push-Location $root
+try {
+    # The C runtime goes into the program, so that nothing else has to be installed.
+    $env:RUSTFLAGS = '-C target-feature=+crt-static'
+    Invoke-Checked 'cargo build' { cargo build --release --locked -p alien-gpui --features packaged --target x86_64-pc-windows-msvc }
+    $program = Join-Path $stage 'alienware-tools.exe'
+    Copy-Item -LiteralPath (Join-Path $root 'target\x86_64-pc-windows-msvc\release\alien-gpui.exe') -Destination $program
+    Set-AdminManifest $program
+    Copy-VendorTools (Get-Release)
+    Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $stage
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'readme.txt') -Destination (Join-Path $stage 'README.txt')
+    foreach ($script in 'install.ps1', 'uninstall.ps1', 'common.ps1') {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $script) -Destination $stage
+    }
+    if (-not $SkipNotices) {
+        $notices = Join-Path $stage 'THIRD-PARTY-NOTICES.txt'
+        Invoke-Checked 'cargo about' {
+            cargo about generate --fail --locked -m src-gpui\Cargo.toml --features packaged -c about.toml -o $notices scripts\package\about.hbs
+        }
+    }
+}
+finally { Pop-Location }
+
+$sums = foreach ($file in Get-ChildItem -LiteralPath $stage | Sort-Object Name) {
+    "$(Get-Sha256 $file.FullName)  $($file.Name)"
+}
+Set-Content -LiteralPath (Join-Path $stage 'SHA256SUMS') -Value $sums -Encoding ASCII
+Assert-Package $program
+if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip }
+[IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, 'Optimal', $true)
+Write-Host "Package: $zip"
+Get-Content -LiteralPath (Join-Path $stage 'SHA256SUMS')

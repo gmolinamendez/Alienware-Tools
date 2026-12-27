@@ -294,6 +294,12 @@ pub(super) const SYSTEM: &[Row] = &[switch(
 
 pub(super) const ABOUT: &[Row] = &[
     row(
+        "About this app",
+        "An unofficial project, not from Dell. This is a test version.",
+        Need::Nothing,
+        Control::Text("Preview"),
+    ),
+    row(
         "Version",
         "The version of this app.",
         Need::Nothing,

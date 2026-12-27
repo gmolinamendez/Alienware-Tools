@@ -29,7 +29,7 @@ actions!(
     ]
 );
 
-const APP_NAME: &str = "Alienware Tools";
+const APP_NAME: &str = "Alienware Tools (preview)";
 const KEY_CONTEXT: &str = "Shell";
 
 /// Runs the app, unless a copy of it is already running on the same data.

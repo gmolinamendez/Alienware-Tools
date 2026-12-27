@@ -7,6 +7,14 @@ publish.workspace = true
 # Version pinned in rust-toolchain.toml; GPUI does not build with 1.98.
 rust-version = "1.101"
 
+[features]
+# The build that goes into the release package. It never runs in tests.
+packaged = []
+
+[build-dependencies]
+# Icon and version details of the package. GPUI already builds with it.
+embed-resource = "=3.0.12"
+
 [dependencies]
 alien-backend = { path = "../crates/alien-backend" }
 alien-core = { path = "../crates/alien-core" }

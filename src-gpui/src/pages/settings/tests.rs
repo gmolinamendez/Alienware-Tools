@@ -352,6 +352,7 @@ fn only_rows_with_an_effect_are_listed() {
         [
             "Read temperatures and fan speeds",
             "Polling interval",
+            "About this app",
             "Version",
             "License",
             "Homepage",

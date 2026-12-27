@@ -237,6 +237,7 @@ dependencies = [
  "alien-backend",
  "alien-core",
  "alien-store",
+ "embed-resource",
  "gpui-kit",
  "gpui_platform_windows",
  "windows 0.62.2",

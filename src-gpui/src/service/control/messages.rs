@@ -53,6 +53,9 @@ fn after_disable(error: &DisableError) -> (String, Option<Action>) {
             let text = "G-Mode is still on. Turn it off with the G-Mode key on the keyboard.";
             (format!("{text} {boost}"), retry)
         }
+        DisableError::CpuBoostNotRestored => {
+            ("The CPU boost mode was not restored.".to_owned(), retry)
+        }
         DisableError::Incomplete {
             mode_restored,
             boost_reset,

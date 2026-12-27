@@ -8,7 +8,7 @@ use alien_core::{Capabilities, LightingInventory};
 const LIGHTING_UNSAFE: &str = "Lighting is unavailable. It cannot be read on this computer \
                                without risking a change to the lights.";
 const CHECKING: &str = "Checking hardware…";
-const NOT_RUNNING: &str = "Hardware service not running.";
+const NOT_RUNNING: &str = "Hardware tool not found.";
 const UNREADABLE: &str = "Hardware could not be read.";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

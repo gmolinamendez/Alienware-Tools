@@ -20,6 +20,8 @@ pub enum ModeSource {
 pub struct DisableReport {
     /// The power mode code disabling returned to, if it had to change it.
     pub applied_mode: Option<(u8, ModeSource)>,
+    /// Something else changed the CPU boost mode, so it was not put back.
+    pub cpu_boost_left: bool,
 }
 
 /// Control is off, but the machine needs attention.
@@ -35,6 +37,10 @@ pub enum DisableError {
     /// Fans were set to full instead of being reset.
     #[error("the machine is still in manual mode (fans at full: {fans_at_full})")]
     StillInManualMode { fans_at_full: bool },
+    /// Everything else was restored. Nothing retries this by itself: offer the
+    /// user "Try again", which calls [`CoolingControl::disable`] once more.
+    #[error("the CPU boost mode was not restored")]
+    CpuBoostNotRestored,
     #[error("not everything was restored (mode: {mode_restored}, fan boost: {boost_reset})")]
     Incomplete {
         mode_restored: bool,
@@ -59,18 +65,21 @@ impl CoolingControl {
     /// Revokes the permit, then returns to a BIOS power mode and resets fan
     /// boost. `restore_previous_mode` is the user's setting. It only decides
     /// between BIOS modes: manual mode this session changed is always left.
+    /// The CPU boost mode this session changed is put back after the fans.
     /// After an error that left changes behind, call it again.
     pub fn disable(&self, restore_previous_mode: bool) -> Result<DisableReport, DisableError> {
-        let state = self.revoke();
-        self.restore(state, restore_previous_mode)
+        let cooling = self.restore(self.revoke(), restore_previous_mode);
+        self.finish_disable(cooling)
     }
 
-    /// Undoes the changes of a session that has already been revoked.
+    /// Undoes the fan and power mode changes of a session that has already
+    /// been revoked. [`finish_disable`](Self::finish_disable) has to follow.
     pub(super) fn restore(
         &self,
         mut state: MutexGuard<'_, State>,
         restore_previous_mode: bool,
     ) -> Result<DisableReport, DisableError> {
+        let state = &mut *state;
         let Some(changes) = &state.changes else {
             return Ok(DisableReport::default());
         };
@@ -85,12 +94,12 @@ impl CoolingControl {
             return Ok(DisableReport::default());
         }
 
-        let outcome = self.restore_mode(&state, restore_previous_mode);
+        let outcome = self.restore_mode(state, restore_previous_mode);
         if is_manual(self.current_mode()) {
-            let fans_at_full = self.hold_fans_full(&mut state);
+            let fans_at_full = self.hold_fans_full(state);
             return Err(DisableError::StillInManualMode { fans_at_full });
         }
-        let boost_reset = !boost_changed || self.reset_boost(&mut state)?;
+        let boost_reset = !boost_changed || self.reset_boost(state)?;
         let applied_mode = match outcome {
             ModeOutcome::Restored(applied) if boost_reset => applied,
             ModeOutcome::NeedsKeyboard => {
@@ -104,7 +113,10 @@ impl CoolingControl {
             }
         };
         state.changes = None;
-        Ok(DisableReport { applied_mode })
+        Ok(DisableReport {
+            applied_mode,
+            ..DisableReport::default()
+        })
     }
 
     /// Like [`restore`](Self::restore), for when there may be no time for a

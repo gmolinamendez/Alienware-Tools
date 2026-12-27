@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use alien_core::{PowerMode, Readback, ThermalSnapshot};
 
-use super::ending::{Claim, disable_session};
+use super::ending::{Claim, disable_session, finish_disable};
 use super::requests::{Message, next_before};
 use super::step::{Decision, LoopState};
 use super::{FanPlan, LoopExit};
@@ -241,7 +241,7 @@ fn abandon(
         Restore::AlreadyDisabled => cause,
         restore => StartError::Undone {
             cause: Box::new(cause),
-            restore,
+            restore: finish_disable(control, restore),
         },
     }
 }

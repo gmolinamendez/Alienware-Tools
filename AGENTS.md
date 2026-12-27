@@ -32,6 +32,9 @@ settings on a real computer.
 - A success message or exit code 0 from the vendor tools proves nothing. Read the value back, and
   say "unknown" when it cannot be read.
 - The owner may have other fan or light tools running. Do not stop them.
+- The settings file can be edited by a normal program while the app runs as administrator. Never
+  change Windows or the hardware because of a saved value alone; it needs a click in the app
+  during that session.
 
 ## Layout
 
@@ -39,7 +42,9 @@ settings on a real computer.
 |---|---|
 | `crates/alien-core` | Pure types and rules: units, telemetry, fan curves, lighting. No I/O |
 | `crates/alien-backend` | `ReadBackend`, `MockBackend`, `CliBackend`, and all guarded writes in `control/` |
+| `crates/alien-store` | The settings and profiles file, and the protection of its folder |
 | `src-gpui` | The app (`alien-gpui`): window, theme, `components/`, one file or folder per page in `pages/` |
+| `src-gpui/src/service` | What pages share: readings, configuration, requests, the single running copy. Pages read it and send requests; they do not read hardware or files themselves |
 | `docs/architecture/backend-contract.md` | What the C++ tools do, with source references |
 | `docs/architecture/ui-design-system.md` | Look, layouts, user-facing text and safety behaviour of the app |
 | `docs/architecture/power-modes.md` | BIOS power modes, G-Mode, the "Max" plan, and the power-mode test plan |
@@ -61,8 +66,18 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-Run the app with test data: `cargo run -p alien-gpui`. Component gallery:
-`cargo run -p alien-gpui --example gallery`.
+Run the app with test data, always with your own data folder:
+
+```
+cargo run -p alien-gpui -- --data-folder "$PWD/target/app-data"
+```
+
+**Agents always start the app with their own `--data-folder`, never without.** Without it the app
+uses the owner's real settings, and only one copy can run on them. The path must be absolute and
+have no `..` or link in it; the line above works in PowerShell and Git Bash from the top of your
+worktree. Each folder has its own settings and its own single running copy.
+
+Component gallery: `cargo run -p alien-gpui --example gallery`.
 
 A build folder can reach about 13 GB per worktree. Remove worktrees after their branch is merged.
 

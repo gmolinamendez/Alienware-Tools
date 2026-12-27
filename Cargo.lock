@@ -236,6 +236,7 @@ version = "0.1.0"
 dependencies = [
  "alien-backend",
  "alien-core",
+ "alien-store",
  "gpui-kit",
  "gpui_platform_windows",
  "windows 0.62.2",
@@ -246,6 +247,7 @@ name = "alien-store"
 version = "0.1.0"
 dependencies = [
  "alien-core",
+ "dirs 6.0.0",
  "serde",
  "serde_json",
  "thiserror 2.0.24",

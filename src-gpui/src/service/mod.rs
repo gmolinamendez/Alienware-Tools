@@ -10,25 +10,31 @@
 //! ```
 
 mod banner;
+mod closing;
 mod config;
+mod control;
 pub mod instance;
 mod lighting;
 pub mod options;
 mod telemetry;
 #[cfg(test)]
 mod tests;
+pub(crate) mod timing;
 
 use std::sync::Arc;
 
-use alien_backend::ReadBackend;
-use alien_core::{AppSettings, FanSettings, Profiles};
+use alien_backend::{ReadBackend, ThermalWriter};
+use alien_core::{AppSettings, CpuBoostMode, FanSettings, Profiles, SavedCurve, XmpProfile};
 use alien_store::Store;
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task, Window};
 
 pub use banner::{banner, has_banner};
 pub use config::ConfigState;
+pub use control::{Control, CurveRefusal, LastWrite, Phase, Setting, WriteOutcome};
 pub use lighting::Lighting;
 pub use telemetry::Telemetry;
+
+use control::Operation;
 
 /// Something a page asks for. The result shows up in [`Service`]. Every check
 /// is made by the service, whoever sends the request.
@@ -54,6 +60,32 @@ pub enum Request {
     /// For a file that cannot be used: keep it under another name and save
     /// the configuration in memory in its place.
     KeepOldAndStartNew,
+    /// Send only from the enable dialog, once the user has confirmed.
+    EnableControl,
+    /// Also the retry after a disable that failed, and how curves are stopped.
+    DisableControl,
+    /// Close the message about how control ended.
+    DismissControlMessage,
+    /// `index` counts the power states the machine reports.
+    ApplyPowerMode {
+        index: usize,
+    },
+    /// Hold the fans on these curves, or change to them while curves run.
+    ApplyCurves(Vec<SavedCurve>),
+    ApplyCpuBoost {
+        plugged_in: CpuBoostMode,
+        on_battery: CpuBoostMode,
+    },
+    /// Send only from its own confirmation dialog, which names the value.
+    ApplyTcc {
+        celsius: u8,
+    },
+    /// Send only from its own confirmation dialog, which names the profile.
+    ApplyXmp {
+        profile: XmpProfile,
+    },
+    /// Read the CPU boost mode. It is never polled.
+    ReadCpuBoost,
 }
 
 pub struct Service {
@@ -61,6 +93,9 @@ pub struct Service {
     store: Option<Store>,
     telemetry: Telemetry,
     lighting: Lighting,
+    control: Control,
+    driver: control::Driver,
+    closing: closing::Closing,
     config: ConfigState,
     window_visible: bool,
     reading: bool,
@@ -75,14 +110,29 @@ impl Global for Handle {}
 /// loaded or saved.
 pub fn init(store: Option<Store>, cx: &mut App) {
     let backend = crate::backend::backend(cx);
-    let service = cx.new(|cx| Service::new(backend, store, cx));
+    let writer = crate::backend::writer(cx);
+    let service = cx.new(|cx| Service::new(backend, writer, store, cx));
     cx.set_global(Handle(service.clone()));
+    let sleeping = service.clone();
+    cx.on_system_sleep(move |cx| {
+        sleeping.update(cx, |service, cx| service.end_now(timing::SLEEP_WAIT, cx));
+    })
+    .detach();
     cx.on_app_quit(move |cx| {
         // In the closure itself: the future is given only a moment.
-        service.update(cx, |service, _| service.flush());
+        service.update(cx, |service, cx| {
+            service.end_now(timing::QUIT_WAIT, cx);
+            service.flush();
+        });
         std::future::ready(())
     })
     .detach();
+}
+
+/// Call when this is known to be the only running copy. Until then control
+/// cannot be enabled.
+pub fn single_copy_held(cx: &mut App) {
+    state(cx).update(cx, |service, _| service.set_single_copy());
 }
 
 pub fn state(cx: &App) -> Entity<Service> {
@@ -93,9 +143,14 @@ pub fn send(request: Request, cx: &mut App) {
     state(cx).update(cx, |service, cx| service.handle(request, cx));
 }
 
-/// Readings pause while the window cannot be seen.
+/// Readings pause while the window cannot be seen, and it does not close
+/// while this app controls the fans or has unsaved edits.
 pub fn watch_window(window: &mut Window, cx: &mut App) {
     let service = state(cx);
+    let closing = service.clone();
+    window.on_window_should_close(cx, move |window, cx| {
+        closing.update(cx, |service, cx| service.should_close(window, cx))
+    });
     window
         .observe_window_visibility(move |visibility, _, cx| {
             let visible = visibility.is_visible();
@@ -105,13 +160,21 @@ pub fn watch_window(window: &mut Window, cx: &mut App) {
 }
 
 impl Service {
-    fn new(backend: Arc<dyn ReadBackend>, store: Option<Store>, cx: &mut Context<Self>) -> Self {
+    fn new(
+        backend: Arc<dyn ReadBackend>,
+        writer: Option<Arc<dyn ThermalWriter>>,
+        store: Option<Store>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mut service = Self {
             backend,
             config: ConfigState::new(store.is_some()),
             store,
             telemetry: Telemetry::default(),
             lighting: Lighting::default(),
+            control: Control::default(),
+            driver: control::Driver::new(writer),
+            closing: closing::Closing::default(),
             window_visible: true,
             reading: false,
             polling: Task::ready(()),
@@ -126,6 +189,10 @@ impl Service {
 
     pub fn lighting(&self) -> &Lighting {
         &self.lighting
+    }
+
+    pub fn control(&self) -> &Control {
+        &self.control
     }
 
     pub fn config(&self) -> &ConfigState {
@@ -144,6 +211,19 @@ impl Service {
             Request::SaveConfig => self.save_config(cx),
             Request::RetrySave => self.retry_save(cx),
             Request::KeepOldAndStartNew => self.keep_old_and_start_new(cx),
+            Request::EnableControl => self.enable_control(cx),
+            Request::DisableControl => self.push(Operation::Disable, cx),
+            Request::DismissControlMessage => {
+                self.control.dismiss();
+                cx.notify();
+            }
+            Request::ApplyPowerMode { index } => self.push(Operation::PowerMode(index), cx),
+            Request::ApplyCurves(curves) => self.apply_curves(&curves, cx),
+            // Not carried out yet.
+            Request::ApplyCpuBoost { .. }
+            | Request::ApplyTcc { .. }
+            | Request::ApplyXmp { .. }
+            | Request::ReadCpuBoost => {}
         }
     }
 }

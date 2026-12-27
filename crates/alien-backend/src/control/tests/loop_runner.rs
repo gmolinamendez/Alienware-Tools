@@ -3,6 +3,7 @@
 //! test, so only the first step runs before the stop.
 
 mod boost;
+mod requests;
 mod stuck;
 mod timing;
 

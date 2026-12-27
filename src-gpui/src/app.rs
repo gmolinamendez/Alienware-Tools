@@ -36,6 +36,14 @@ const KEY_CONTEXT: &str = "Shell";
 /// Runs the app, unless a copy of it is already running on the same data.
 pub fn start() -> ExitCode {
     let app = std::env::current_exe().ok();
+    // The installed app runs as administrator: before anything else, it must
+    // be where only an administrator can change it and the tools beside it.
+    if cfg!(feature = "packaged")
+        && let Err(error) = crate::place::check_installed(app.as_deref())
+    {
+        refuse(&error.to_string());
+        return ExitCode::FAILURE;
+    }
     let read = Options::read(std::env::args_os().skip(1))
         .and_then(|options| Ok((options.tools(app.as_deref())?, options.store())));
     let (tools, store) = match read {

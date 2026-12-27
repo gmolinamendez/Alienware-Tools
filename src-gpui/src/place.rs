@@ -81,6 +81,12 @@ fn usable(folder: PathBuf) -> Result<PathBuf, PlaceError> {
     }
 }
 
+/// Whether the program at `app` may use the hardware from where it is.
+pub fn check_installed(app: Option<&Path>) -> Result<(), PlaceError> {
+    let unknown = || PlaceError::Unreadable(io::ErrorKind::NotFound.into());
+    check(app.ok_or_else(unknown)?, &program_files()?)
+}
+
 /// `program_files` must come from [`program_files`].
 pub fn check(app: &Path, program_files: &Path) -> Result<(), PlaceError> {
     let expected = program_files.join(FOLDER);

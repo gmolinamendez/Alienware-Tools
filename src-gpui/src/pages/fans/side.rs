@@ -19,7 +19,7 @@ impl Page {
         data: &Data,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> impl IntoElement + use<> {
         let snapshot = &data.snapshot;
         let current = snapshot
             .power_mode
@@ -62,7 +62,12 @@ impl Page {
             ))
     }
 
-    pub(super) fn fan_list(&self, data: &Data, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn fan_list(
+        &self,
+        data: &Data,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let muted = cx.theme().muted_foreground;
         let rows = data
             .snapshot
@@ -77,7 +82,8 @@ impl Page {
                         page.draft.select_fan(position);
                         page.after_edit(Ok(()), window, cx);
                     }));
-                div()
+                self.reveal
+                    .block(("fan-row", position), window, cx)
                     .flex()
                     .flex_col()
                     .gap(SPACE_1)
@@ -85,10 +91,15 @@ impl Page {
                     .child(div().text_color(muted).child(fan_speed(fan)))
             });
         let body = div().flex().flex_col().gap(SPACE_3).children(rows);
-        card("Fans", CardState::Ready(body.into_any_element()), cx)
+        card("Fans", CardState::Ready(body.into_any_element()), cx).into_any_element()
     }
 
-    pub(super) fn sensor_list(&self, data: &Data, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn sensor_list(
+        &self,
+        data: &Data,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let sensors = &data.snapshot.temperatures;
         if sensors.is_empty() {
             let message = "No temperature sensors".into();
@@ -98,7 +109,12 @@ impl Page {
         let rows: Vec<_> = sensors
             .iter()
             .enumerate()
-            .map(|(index, sensor)| self.sensor_row(index, sensor, cx))
+            .map(|(index, sensor)| {
+                let row = self.sensor_row(index, sensor, cx);
+                self.reveal
+                    .block(("sensor-row", index), window, cx)
+                    .child(row)
+            })
             .collect();
         let body = div().flex().flex_col().gap(SPACE_2).children(rows).child(
             div()
@@ -118,7 +134,7 @@ impl Page {
         let maximum = self.maxima.get(index).copied().flatten();
         let reading = format!(
             "{} · max {}",
-            degrees(sensor.temperature.map(|celsius| celsius.get())),
+            degrees(super::reading(sensor)),
             degrees(maximum)
         );
         let drives = Checkbox::new(("drives", index))

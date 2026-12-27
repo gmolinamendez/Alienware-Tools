@@ -4,6 +4,7 @@ mod draft;
 mod geometry;
 mod paint;
 mod plot;
+mod reveal;
 mod side;
 mod table;
 #[cfg(test)]
@@ -16,7 +17,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use alien_backend::{BackendError, ReadBackend};
-use alien_core::{Capabilities, CurvePoint, ThermalSnapshot};
+use alien_core::{Capabilities, CurvePoint, TemperatureReading, ThermalSnapshot};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Bounds, Context, FocusHandle, Hsla, Pixels, ScrollHandle, Task, Window};
 
@@ -25,6 +26,7 @@ use crate::components::confirm::{Confirmation, confirm};
 use crate::theme;
 use draft::{Draft, Refusal};
 use plot::Drag;
+use reveal::Reveal;
 use table::Column;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
@@ -56,6 +58,7 @@ pub struct Page {
     plot_bounds: Rc<Cell<Bounds<Pixels>>>,
     drag: Option<Drag>,
     table_scroll: ScrollHandle,
+    reveal: Reveal,
     hover: Option<CurvePoint>,
 }
 
@@ -91,6 +94,7 @@ impl Page {
             plot_bounds: Rc::default(),
             drag: None,
             table_scroll: ScrollHandle::new(),
+            reveal: Reveal::default(),
             hover: None,
         };
         page.read(cx);
@@ -106,8 +110,10 @@ impl Page {
     fn record_maxima(&mut self, snapshot: &ThermalSnapshot) {
         self.maxima.resize(snapshot.temperatures.len(), None);
         for (maximum, sensor) in self.maxima.iter_mut().zip(&snapshot.temperatures) {
-            let reading = sensor.temperature.map(|celsius| celsius.get());
-            *maximum = (*maximum).into_iter().chain(reading).reduce(f32::max);
+            *maximum = (*maximum)
+                .into_iter()
+                .chain(reading(sensor))
+                .reduce(f32::max);
         }
     }
 
@@ -149,8 +155,8 @@ impl Page {
     }
 
     fn temperature(&self, sensor: usize) -> Option<u8> {
-        let reading = self.data.as_ref()?.snapshot.temperatures.get(sensor)?;
-        Some(reading.temperature?.get().round().clamp(0., 100.) as u8)
+        let sensor = self.data.as_ref()?.snapshot.temperatures.get(sensor)?;
+        Some(reading(sensor)?.round().clamp(0., 100.) as u8)
     }
 
     fn after_edit(
@@ -159,6 +165,7 @@ impl Page {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.drag = None;
         self.notice = result.err();
         self.sync_table(window, cx);
         // The first child of the table is the column of labels.
@@ -185,6 +192,11 @@ impl Page {
         };
         confirm(confirmation, discard, window, cx);
     }
+}
+
+fn reading(sensor: &TemperatureReading) -> Option<f32> {
+    let degrees = sensor.temperature?.get();
+    (degrees > 0.).then_some(degrees)
 }
 
 fn series_color(sensor: usize, cx: &App) -> Hsla {

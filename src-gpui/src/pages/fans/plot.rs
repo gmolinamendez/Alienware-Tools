@@ -70,7 +70,7 @@ fn temperature_axis(color: Hsla) -> impl IntoElement {
 }
 
 impl Page {
-    pub(super) fn plot(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn plot(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let muted = cx.theme().muted_foreground;
         let area = self.plot_area(window, cx);
         div()
@@ -204,16 +204,18 @@ impl Page {
     }
 
     fn on_press(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Before the curve changes under a number still being typed.
+        self.commit_typed(window, cx);
         self.plot_focus.focus(window, cx);
         if let Some(index) = self.handle_at(event.position) {
             self.draft.point = index;
+            self.after_edit(Ok(()), window, cx);
             self.drag = self.value_at(event.position).map(|target| Drag {
                 index,
                 pressed_at: event.position,
                 target,
                 moved: false,
             });
-            self.after_edit(Ok(()), window, cx);
         } else if let Some(at) = self.value_at(event.position) {
             let result = self.draft.add(at);
             self.after_edit(result, window, cx);
@@ -226,6 +228,7 @@ impl Page {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.commit_typed(window, cx);
         if let Some(index) = self.handle_at(event.position) {
             let result = self.draft.remove(index);
             self.after_edit(result, window, cx);

@@ -1,8 +1,10 @@
 use std::sync::Arc;
 
 use alien_backend::{BackendError, MockBackend, MockScenario};
-use alien_core::CurvePoint;
-use gpui_kit::{Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, point};
+use alien_core::{Celsius, CurvePoint, TemperatureReading};
+use gpui_kit::{
+    Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px, size,
+};
 
 use super::Page;
 use super::draft::Command;
@@ -155,4 +157,83 @@ fn a_drag_is_one_undo_step(cx: &mut TestAppContext) {
         assert_eq!(page.draft.run(Command::Undo), Ok(()));
         assert_eq!(middle(page), Some(CurvePoint::new(50, 50)));
     });
+}
+
+#[gpui_kit::test]
+fn delete_during_a_drag_moves_no_other_point(cx: &mut TestAppContext) {
+    let (page, cx) = with_curve(cx);
+    let bounds = page.update(cx, |page, _| page.plot_bounds.get());
+    let at = |across: f32, down: f32| {
+        point(
+            bounds.origin.x + bounds.size.width * across,
+            bounds.origin.y + bounds.size.height * down,
+        )
+    };
+
+    cx.simulate_mouse_down(at(0.5, 0.5), MouseButton::Left, Modifiers::default());
+    cx.simulate_keystrokes("delete");
+    cx.simulate_mouse_move(at(0.7, 0.2), Some(MouseButton::Left), Modifiers::default());
+    cx.simulate_mouse_up(at(0.7, 0.2), MouseButton::Left, Modifiers::default());
+
+    page.update(cx, |page, _| {
+        let points = page.draft.curve().map(|curve| curve.points().to_vec());
+        let ends = vec![CurvePoint::new(0, 0), CurvePoint::new(100, 100)];
+        assert_eq!(points, Some(ends));
+    });
+}
+
+#[gpui_kit::test]
+fn a_typed_number_survives_a_click_on_the_plot(cx: &mut TestAppContext) {
+    let (page, cx) = with_curve(cx);
+    page.update_in(cx, |page, window, cx| {
+        if let Some(column) = page.columns.get(1) {
+            column.boost.clone().update(cx, |input, cx| {
+                input.focus(window, cx);
+                input.set_value("300", window, cx);
+            });
+        }
+    });
+    cx.run_until_parked();
+    let bounds = page.update(cx, |page, _| page.plot_bounds.get());
+    let empty = point(
+        bounds.origin.x + bounds.size.width * 0.8,
+        bounds.origin.y + bounds.size.height * 0.9,
+    );
+
+    cx.simulate_mouse_down(empty, MouseButton::Left, Modifiers::default());
+
+    page.update(cx, |page, _| {
+        assert_eq!(middle(page), Some(CurvePoint::new(50, 100)));
+    });
+}
+
+#[gpui_kit::test]
+fn focus_below_the_fold_scrolls_the_page(cx: &mut TestAppContext) {
+    let (page, cx) = with_curve(cx);
+    cx.simulate_resize(size(px(1024.), px(420.)));
+    cx.run_until_parked();
+
+    page.update_in(cx, |page, window, cx| {
+        if let Some(column) = page.columns.get(1) {
+            column
+                .boost
+                .clone()
+                .update(cx, |input, cx| input.focus(window, cx));
+        }
+    });
+    cx.run_until_parked();
+
+    page.update(cx, |page, _| {
+        assert!(page.reveal.scroll.offset().y < px(0.));
+    });
+}
+
+#[test]
+fn a_reading_of_zero_or_less_is_unread() {
+    let sensor = |degrees| TemperatureReading {
+        name: String::new(),
+        temperature: Celsius::new(degrees).ok(),
+    };
+    assert_eq!(super::reading(&sensor(0.)), None);
+    assert_eq!(super::reading(&sensor(54.)), Some(54.));
 }

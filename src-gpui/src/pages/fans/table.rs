@@ -6,7 +6,9 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, Entity, Pixels, SharedString, Subscription, Window, div, px};
+use gpui_kit::{
+    Context, Entity, Focusable as _, Pixels, SharedString, Subscription, Window, div, px,
+};
 
 use super::Page;
 use crate::theme::size::*;
@@ -18,7 +20,7 @@ const INPUT_HEIGHT: Pixels = px(28.);
 /// The two inputs of one point.
 pub struct Column {
     pub(super) temperature: Entity<InputState>,
-    boost: Entity<InputState>,
+    pub(super) boost: Entity<InputState>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -44,6 +46,23 @@ impl Page {
         for (column, point) in self.columns.iter().zip(points) {
             set_text(&column.temperature, point.temperature, window, cx);
             set_text(&column.boost, point.boost, window, cx);
+        }
+    }
+
+    /// Takes a number typed into the focused cell but not yet entered.
+    pub(super) fn commit_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focused = |input: &Entity<InputState>| input.focus_handle(cx).is_focused(window);
+        let typed = self.columns.iter().enumerate().find_map(|(index, column)| {
+            if focused(&column.temperature) {
+                Some((index, Field::Temperature, column.temperature.clone()))
+            } else if focused(&column.boost) {
+                Some((index, Field::Boost, column.boost.clone()))
+            } else {
+                None
+            }
+        });
+        if let Some((index, field, input)) = typed {
+            self.read_cell(index, field, &input, window, cx);
         }
     }
 
@@ -85,11 +104,12 @@ impl Page {
         let Some(current) = current else {
             return;
         };
-        let result = match typed.trim().parse::<u8>() {
+        let result = match typed.trim().parse::<i64>() {
             Ok(number) => {
+                let number = u8::try_from(number.clamp(0, 100)).unwrap_or(100);
                 let target = match field {
-                    Field::Temperature => CurvePoint::new(number.min(100), current.boost),
-                    Field::Boost => CurvePoint::new(current.temperature, number.min(100)),
+                    Field::Temperature => CurvePoint::new(number, current.boost),
+                    Field::Boost => CurvePoint::new(current.temperature, number),
                 };
                 if target == current {
                     Ok(())
@@ -102,7 +122,7 @@ impl Page {
         self.after_edit(result, window, cx);
     }
 
-    pub(super) fn table(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn table(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let labels = div()
             .w(LABEL_WIDTH)
             .flex_shrink_0()

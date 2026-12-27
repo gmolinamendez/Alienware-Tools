@@ -43,23 +43,31 @@ impl Render for Page {
             .flex()
             .flex_col()
             .gap(SPACE_3)
-            .child(self.fan_list(&data, cx))
-            .child(self.sensor_list(&data, cx));
+            .child(self.fan_list(&data, window, cx))
+            .child(self.sensor_list(&data, window, cx));
         let columns = div()
             .flex_1()
             .flex()
             .gap(SPACE_3)
             .child(lists)
             .child(self.curve_column(&data, window, cx));
+        // Grows to fill a tall window and keeps its height in a short one.
         let content = div()
-            .flex_1()
+            .flex_grow(1.)
+            .flex_shrink_0()
             .flex()
             .flex_col()
             .gap(SPACE_3)
             .p(padding)
-            .child(self.mode_bar(&data, window, cx))
+            .child({
+                let bar = self.mode_bar(&data, window, cx);
+                self.reveal.block("mode-bar", window, cx).child(bar)
+            })
             .child(columns);
         div()
+            .id("fans-page")
+            .track_scroll(&self.reveal.scroll)
+            .overflow_y_scroll()
             .flex()
             .flex_col()
             .size_full()
@@ -96,11 +104,22 @@ impl Page {
             ));
         };
         let drops = curve.boost_drops();
+        let toolbar = self.toolbar(data, window, cx);
+        let toolbar = self.reveal.block("toolbar", window, cx).child(toolbar);
+        let plot = self
+            .reveal
+            .block("plot", window, cx)
+            .flex_1()
+            .flex()
+            .flex_col();
+        let plot = plot.child(self.plot(window, cx));
+        let table = self.table(cx);
+        let table = self.reveal.block("table", window, cx).child(table);
         column
-            .child(self.toolbar(data, window, cx))
+            .child(toolbar)
             .child(self.curve_notes(data, drops, cx))
-            .child(self.plot(window, cx))
-            .child(self.table(cx))
+            .child(plot)
+            .child(table)
     }
 
     /// Warnings and the values that the plot shows only as shapes.
@@ -143,7 +162,7 @@ impl Page {
         data: &Data,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> impl IntoElement + use<> {
         let name = self
             .draft
             .sensor

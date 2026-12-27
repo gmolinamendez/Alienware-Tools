@@ -7,7 +7,7 @@ use alien_backend::{BackendError, ReadBackend};
 use alien_core::{Capabilities, ThermalSnapshot};
 use gpui_kit::{AppContext as _, Context};
 
-use super::Service;
+use super::{Phase, Service};
 
 /// The file may ask for any interval, so it is held to these.
 const SHORTEST_PAUSE: Duration = Duration::from_millis(500);
@@ -48,6 +48,15 @@ impl Telemetry {
     /// Why the latest read failed, if it did.
     pub fn error(&self) -> Option<&Arc<BackendError>> {
         self.error.as_ref()
+    }
+
+    /// A step of the fan loop, which reads for everyone while it runs.
+    pub(super) fn accept_step(&mut self, snapshot: Option<ThermalSnapshot>) {
+        let unread = BackendError::Unreadable("the computer's state");
+        self.accept(Reading {
+            capabilities: None,
+            snapshot: snapshot.ok_or(unread),
+        });
     }
 
     fn accept(&mut self, reading: Reading) {
@@ -99,9 +108,12 @@ impl Service {
         asked.clamp(SHORTEST_PAUSE, LONGEST_PAUSE)
     }
 
-    /// One read at a time. Nothing is read while monitoring is off.
+    /// One read at a time. Nothing is read while the fan loop reads, or while
+    /// monitoring is off and control is too.
     pub(super) fn read(&mut self, cx: &mut Context<Self>) {
-        if self.reading || !self.config.config().settings.monitoring.enabled {
+        let monitoring = self.config.config().settings.monitoring.enabled;
+        let wanted = monitoring || self.control.phase() != Phase::Off;
+        if self.reading || !wanted || self.control.curves_running() {
             return;
         }
         self.reading = true;
@@ -113,6 +125,11 @@ impl Service {
             // Fails only if the service is gone.
             let _ = service.update(cx, |service, cx| {
                 service.reading = false;
+                let read = reading.snapshot.as_ref().ok();
+                let mode = read.and_then(|read| read.power_mode.as_ref());
+                if let Some(mode) = mode {
+                    service.control.notice_mode(mode.raw);
+                }
                 service.telemetry.accept(reading);
                 cx.notify();
             });

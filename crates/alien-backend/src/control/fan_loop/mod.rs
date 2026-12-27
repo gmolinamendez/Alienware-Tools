@@ -4,6 +4,8 @@
 //! [`runner`] is the thread that reads, asks it, and writes.
 
 pub(super) mod ending;
+mod leaving;
+mod requests;
 pub(super) mod runner;
 pub(super) mod step;
 
@@ -65,5 +67,7 @@ pub enum LoopExit {
     HardwareChanged,
     /// The permit stopped being valid.
     Revoked,
+    /// The user chose the power state at this index instead of the curves.
+    PowerMode(usize),
     Panicked,
 }

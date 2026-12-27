@@ -1,0 +1,441 @@
+//! Carries out control requests off the UI thread, one at a time, and keeps
+//! [`Control`](super::Control) up to date from the results and the fan loop.
+
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::Duration;
+
+use alien_backend::{LoopEvent, LoopExit, LoopReport, Restore, ThermalWriter};
+use alien_core::SavedCurve;
+use gpui_kit::{AppContext as _, Context, Task};
+
+use super::session::{Disabled, Operation, Report, Session};
+use super::{LastWrite, Setting, WriteOutcome, plan};
+use crate::service::Service;
+
+/// How often what a running loop reports is taken in.
+const LOOP_REPORTS_EVERY: Duration = Duration::from_millis(200);
+
+const NOT_AVAILABLE: &str = "Cooling control is not available.";
+const OTHER_COPY: &str = "Another copy of the app may be running, so control stays off.";
+const NOT_MONITORING: &str = "Turn monitoring on first.";
+
+#[derive(Default)]
+pub(in crate::service) struct Driver {
+    session: Option<Arc<Mutex<Session>>>,
+    /// Held while this is known to be the only running copy.
+    single_copy: bool,
+    queue: VecDeque<(Operation, u64)>,
+    running: bool,
+    sleeps: Arc<AtomicU64>,
+    events: Option<Receiver<LoopEvent>>,
+    /// The result of an end that took longer than the UI thread waited.
+    late: Option<Receiver<Report>>,
+    /// Which curves' first step has yet to say how their write went.
+    curves_pending: Option<u32>,
+    /// The loop has yet to leave for a power mode.
+    mode_pending: bool,
+    pump: Option<Task<()>>,
+}
+
+impl Driver {
+    pub(in crate::service) fn new(backend: Option<Arc<dyn ThermalWriter>>) -> Self {
+        let sleeps = Arc::<AtomicU64>::default();
+        let session = backend.map(|backend| {
+            let session = Session::new(backend, sleeps.clone());
+            Arc::new(Mutex::new(session))
+        });
+        Self {
+            session,
+            sleeps,
+            ..Self::default()
+        }
+    }
+}
+
+fn locked(session: &Mutex<Session>) -> MutexGuard<'_, Session> {
+    // A panic inside leaves the guarded types in charge of what is safe.
+    session.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Service {
+    pub(in crate::service) fn set_single_copy(&mut self) {
+        self.driver.single_copy = true;
+    }
+
+    pub(in crate::service) fn enable_control(&mut self, cx: &mut Context<Self>) {
+        let settings = &self.config.config().settings;
+        let problem = if self.driver.session.is_none() {
+            Some(NOT_AVAILABLE)
+        } else if !self.driver.single_copy {
+            Some(OTHER_COPY)
+        } else if !settings.monitoring.enabled {
+            Some(NOT_MONITORING)
+        } else {
+            None
+        };
+        self.control.start_problem = problem.map(str::to_owned);
+        if problem.is_none() {
+            let overclocking = settings.cooling.overclocking_controls;
+            self.push(Operation::Enable { overclocking }, cx);
+        }
+        cx.notify();
+    }
+
+    pub(in crate::service) fn apply_curves(
+        &mut self,
+        curves: &[SavedCurve],
+        cx: &mut Context<Self>,
+    ) {
+        match plan::plan(curves, self.telemetry.snapshot()) {
+            Ok(plan) => self.push(Operation::Curves(plan), cx),
+            Err(refusal) => {
+                self.control.last_write = Some(curves_write(WriteOutcome::CurvesRefused(refusal)))
+            }
+        }
+        cx.notify();
+    }
+
+    /// Disabling drops whatever is still waiting, so that it wins.
+    pub(in crate::service) fn push(&mut self, operation: Operation, cx: &mut Context<Self>) {
+        if self.driver.session.is_none() {
+            return;
+        }
+        if matches!(operation, Operation::Disable) {
+            self.driver.queue.clear();
+        }
+        let asked = self.driver.sleeps.load(Ordering::SeqCst);
+        self.driver.queue.push_back((operation, asked));
+        self.run_next(cx);
+    }
+
+    fn run_next(&mut self, cx: &mut Context<Self>) {
+        if self.driver.running {
+            return;
+        }
+        let Some(session) = self.driver.session.clone() else {
+            return;
+        };
+        let Some((operation, asked)) = self.driver.queue.pop_front() else {
+            return;
+        };
+        self.driver.running = true;
+        self.control.in_flight = true;
+        self.control.busy_with(&operation);
+        let settings = &self.config.config().settings.cooling;
+        let restore_previous = settings.restore_previous_power_mode;
+        let done =
+            cx.background_spawn(
+                async move { locked(&session).run(operation, asked, restore_previous) },
+            );
+        cx.spawn(async move |service, cx| {
+            let report = done.await;
+            // Fails only if the service is gone.
+            let _ = service.update(cx, |service, cx| {
+                service.driver.running = false;
+                service.control.in_flight = false;
+                // First, so that it cannot overwrite what came after it.
+                service.take_late(cx);
+                // Overtaken by a sleep, whose own report stands.
+                if asked == service.driver.sleeps.load(Ordering::SeqCst) {
+                    service.take_in(report, cx);
+                } else {
+                    service.control.settle();
+                }
+                service.run_next(cx);
+                service.continue_closing(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn take_in(&mut self, report: Report, cx: &mut Context<Self>) {
+        let control = &mut self.control;
+        control.expect_mode(&report);
+        control.enabled = report.enabled;
+        control.curves_running = report.curves_running;
+        if report.start_problem.is_some() {
+            control.start_problem = report.start_problem;
+        }
+        if let Some(disabled) = report.disabled {
+            control.disabled(disabled);
+        }
+        if let Some(mode) = report.normal_mode {
+            control.return_mode = Some(mode);
+            control.stuck = None;
+        }
+        // A new loop, or new curves for the running one.
+        if report.plan.is_some() {
+            self.driver.curves_pending = report.plan;
+        }
+        if report.leaving {
+            self.driver.mode_pending = true;
+            control.last_write = None;
+        }
+        if let Some(write) = report.write {
+            self.driver.mode_pending = false;
+            control.last_write = Some(write);
+        }
+        if let Some(events) = report.events {
+            self.driver.events = Some(events);
+            self.watch_loop(cx);
+        }
+        if !report.curves_running {
+            self.driver.events = None;
+            self.driver.curves_pending = None;
+            self.driver.mode_pending = false;
+        }
+        self.give_up_on_the_mode();
+        self.control.settle();
+    }
+
+    fn watch_loop(&mut self, cx: &mut Context<Self>) {
+        self.driver.pump = Some(cx.spawn(async move |service, cx| {
+            loop {
+                cx.background_executor().timer(LOOP_REPORTS_EVERY).await;
+                let more = service.update(cx, |service, cx| service.take_reports(cx));
+                if !more.unwrap_or(false) {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// Whether there may be more to come.
+    fn take_reports(&mut self, cx: &mut Context<Self>) -> bool {
+        let events: Vec<LoopEvent> = self
+            .driver
+            .events
+            .as_ref()
+            .map(|events| events.try_iter().collect())
+            .unwrap_or_default();
+        let changed = !events.is_empty();
+        for event in events {
+            self.take_event(event, cx);
+        }
+        self.take_late(cx);
+        if changed {
+            cx.notify();
+        }
+        self.driver.events.is_some() || self.driver.late.is_some()
+    }
+
+    fn take_late(&mut self, cx: &mut Context<Self>) {
+        let late = self.driver.late.as_ref();
+        if let Some(report) = late.and_then(|late| late.try_recv().ok()) {
+            self.driver.late = None;
+            self.take_in(report, cx);
+            cx.notify();
+        }
+    }
+
+    fn take_event(&mut self, event: LoopEvent, cx: &mut Context<Self>) {
+        match event {
+            LoopEvent::Tick {
+                reading,
+                wrote,
+                plan,
+            } => {
+                let asked = self.driver.curves_pending;
+                if asked.is_some_and(|asked| plan >= asked) && reading.is_some() {
+                    self.driver.curves_pending = None;
+                    let outcome = match wrote {
+                        Some(false) => WriteOutcome::Unconfirmed,
+                        _ => WriteOutcome::Confirmed,
+                    };
+                    self.control.last_write = Some(curves_write(outcome));
+                }
+                self.telemetry.accept_step(reading);
+            }
+            LoopEvent::StuckInManualMode(restore) => {
+                if let Restore::Disabled(result) | Restore::DisabledAfterPanic(result) = restore {
+                    self.control.disabled(result);
+                } else {
+                    self.control.stuck = Some(None);
+                }
+                self.give_up_on_the_mode();
+                self.control.settle();
+            }
+            LoopEvent::Ended(report) => self.loop_ended(report, cx),
+        }
+    }
+
+    fn loop_ended(&mut self, report: LoopReport, cx: &mut Context<Self>) {
+        self.control.curves_running = false;
+        self.driver.events = None;
+        self.driver.curves_pending = None;
+        if let Restore::Disabled(result) | Restore::DisabledAfterPanic(result) = report.restore {
+            self.control.enabled = false;
+            self.control.disabled(result);
+            if !matches!(report.exit, LoopExit::Requested(_) | LoopExit::PowerMode(_)) {
+                self.control.curves_stopped = Some(report.exit);
+            }
+        }
+        self.push(Operation::Reap, cx);
+        self.control.settle();
+    }
+
+    /// A change of power mode that left the machine stuck is not confirmed.
+    fn give_up_on_the_mode(&mut self) {
+        if self.control.stuck.is_some() && std::mem::take(&mut self.driver.mode_pending) {
+            self.control.last_write = Some(LastWrite {
+                setting: Setting::PowerMode,
+                outcome: WriteOutcome::Unconfirmed,
+            });
+        }
+    }
+
+    /// Ends control now, for sleep and quit. This is the one place where the
+    /// UI thread waits, and for no longer than `wait`.
+    pub(in crate::service) fn end_now(&mut self, wait: Duration, cx: &mut Context<Self>) {
+        self.driver.sleeps.fetch_add(1, Ordering::SeqCst);
+        self.driver.queue.clear();
+        let Some(session) = self.driver.session.clone() else {
+            return;
+        };
+        if !self.control.enabled && !self.driver.running {
+            return;
+        }
+        let asked = self.driver.sleeps.load(Ordering::SeqCst);
+        let restore = self
+            .config
+            .config()
+            .settings
+            .cooling
+            .restore_previous_power_mode;
+        let (done, received) = mpsc::channel();
+        thread::spawn(move || {
+            // Sent before the lock is freed, so that whatever runs next finds
+            // it here.
+            let mut session = locked(&session);
+            let report = session.run(Operation::EndForSleep, asked, restore);
+            // Fails only if the app is gone.
+            let _ = done.send(report);
+        });
+        match received.recv_timeout(wait) {
+            Ok(report) => self.take_in(report, cx),
+            Err(_) => {
+                self.driver.late = Some(received);
+                self.watch_loop(cx);
+            }
+        }
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+impl Service {
+    /// Holds the session as a slow vendor tool would.
+    pub(in crate::service) fn keep_session_busy(&self, time: Duration) {
+        let Some(session) = self.driver.session.clone() else {
+            return;
+        };
+        let (held, holding) = mpsc::channel();
+        thread::spawn(move || {
+            let _session = locked(&session);
+            let _ = held.send(());
+            thread::sleep(time);
+        });
+        let _ = holding.recv();
+    }
+}
+
+fn curves_write(outcome: WriteOutcome) -> LastWrite {
+    LastWrite {
+        setting: Setting::Curves,
+        outcome,
+    }
+}
+
+impl super::Control {
+    fn busy_with(&mut self, operation: &Operation) {
+        self.phase = match operation {
+            Operation::Enable { .. } => super::Phase::Starting,
+            Operation::Disable | Operation::EndForSleep => super::Phase::Stopping,
+            _ => return,
+        };
+    }
+
+    fn disabled(&mut self, result: Disabled) {
+        self.stuck = match &result {
+            Err(alien_backend::DisableError::StillInManualMode { fans_at_full }) => {
+                Some(Some(*fans_at_full))
+            }
+            _ => None,
+        };
+        self.disable_result = Some(result);
+    }
+
+    /// The phase once nothing is on its way. Stuck outranks everything.
+    fn settle(&mut self) {
+        self.phase = match self.stuck {
+            Some(fans_at_full) => super::Phase::StuckInManual { fans_at_full },
+            None if self.enabled => super::Phase::On,
+            None => super::Phase::Off,
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::TestAppContext;
+
+    use super::*;
+    use crate::service::state;
+
+    /// The loop may still report a step of the curves it had before.
+    #[gpui_kit::test]
+    fn a_step_of_the_old_curves_does_not_confirm_the_new(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            crate::backend::init(cx);
+            crate::service::init(None, cx);
+        });
+        let reading = alien_backend::MockBackend::default();
+        let reading = alien_backend::ReadBackend::thermal_snapshot(&reading).ok();
+        let tick = |plan| LoopEvent::Tick {
+            reading: reading.clone(),
+            wrote: Some(true),
+            plan,
+        };
+
+        let (old, new) = cx.update(|cx| {
+            state(cx).update(cx, |service, cx| {
+                service.driver.curves_pending = Some(1);
+                service.take_event(tick(0), cx);
+                let old = service.control.last_write.is_some();
+                service.take_event(tick(1), cx);
+                (old, service.control.last_write.is_some())
+            })
+        });
+
+        assert_eq!((old, new), (false, true));
+    }
+
+    /// Before the loop is reaped, nothing may be asked of the ended session.
+    #[gpui_kit::test]
+    fn a_loop_that_ends_turns_control_off_at_once(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            crate::backend::init(cx);
+            crate::service::init(None, cx);
+        });
+        let ended = LoopEvent::Ended(LoopReport {
+            exit: LoopExit::ModeChanged,
+            restore: Restore::Disabled(Ok(Default::default())),
+        });
+
+        let enabled = cx.update(|cx| {
+            state(cx).update(cx, |service, cx| {
+                service.control.enabled = true;
+                service.take_event(ended, cx);
+                service.control.enabled
+            })
+        });
+
+        assert!(!enabled);
+    }
+}

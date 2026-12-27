@@ -3,7 +3,11 @@
 use std::collections::VecDeque;
 
 use alien_backend::{BackendError, ReadBackend};
-use alien_core::{Capabilities, FanReading, FanRole, LightingInventory, ThermalSnapshot};
+use alien_core::{
+    Capabilities, FanReading, FanRole, LightingInventory, PowerMode, ThermalSnapshot,
+};
+
+use crate::components::power_mode::{PowerModeOption, sample_modes};
 
 /// Samples kept per series for the history chart.
 pub const HISTORY_SAMPLES: usize = 300;
@@ -96,6 +100,24 @@ impl Sensor {
             .find_map(|reading| reading.temperature)
             .map(|temperature| temperature.get())
     }
+}
+
+/// The cards to show and which one is current. "Max (G-Mode)" shows only where
+/// G-Mode is supported, and the current mode is listed even if the sample list
+/// lacks it.
+pub fn listed_modes(g_mode: bool, current: Option<u8>) -> (Vec<PowerModeOption>, Option<usize>) {
+    let mut modes = sample_modes();
+    modes.retain(|mode| g_mode || mode.raw != PowerMode::G_MODE_RAW);
+    let selected = current.map(|raw| {
+        modes
+            .iter()
+            .position(|mode| mode.raw == raw)
+            .unwrap_or_else(|| {
+                modes.push(PowerModeOption::from_raw(raw));
+                modes.len() - 1
+            })
+    });
+    (modes, selected)
 }
 
 pub fn fan_name(fan: &FanReading) -> String {
@@ -211,6 +233,22 @@ mod tests {
         assert_eq!(cpu.session_max, max);
         assert_eq!(cpu.samples().last(), Some(None));
         assert_eq!(cpu.known().len(), 1);
+    }
+
+    #[test]
+    fn g_mode_card_needs_support() {
+        let has_g_mode = |supported| {
+            let (modes, _) = listed_modes(supported, None);
+            modes.iter().any(|mode| mode.raw == PowerMode::G_MODE_RAW)
+        };
+        assert!(has_g_mode(true));
+        assert!(!has_g_mode(false));
+    }
+
+    #[test]
+    fn a_current_mode_outside_the_sample_list_gets_its_own_card() {
+        let (modes, selected) = listed_modes(true, Some(165));
+        assert_eq!(selected.map(|index| modes[index].raw), Some(165));
     }
 
     #[test]

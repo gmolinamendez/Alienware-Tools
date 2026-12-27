@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use alien_backend::ReadBackend;
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, Task, Window};
+use gpui_kit::{Context, Subscription, Task, Window};
 
 use self::data::{History, Reading};
 use crate::backend::backend;
@@ -26,15 +26,24 @@ pub struct Page {
     history: History,
     /// Dropping it stops the polling.
     polling: Task<()>,
+    _visibility: Subscription,
 }
 
 impl Page {
-    pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::with_backend(backend(cx), cx)
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::with_backend(backend(cx), window, cx)
     }
 
-    fn with_backend(backend: Arc<dyn ReadBackend>, cx: &mut Context<Self>) -> Self {
+    fn with_backend(
+        backend: Arc<dyn ReadBackend>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let visibility = cx.observe_window_visibility(window, |page, visibility, _, cx| {
+            page.set_visible(visibility.is_visible(), cx)
+        });
         Self {
+            _visibility: visibility,
             polling: Self::poll(backend.clone(), cx),
             backend,
             reading: None,
@@ -64,6 +73,16 @@ impl Page {
         cx.notify();
     }
 
+    /// Nothing is read while the window is hidden or minimised. This app only
+    /// reads, so it holds no manual mode that would need watching.
+    fn set_visible(&mut self, visible: bool, cx: &mut Context<Self>) {
+        if visible {
+            self.retry(cx);
+        } else {
+            self.polling = Task::ready(());
+        }
+    }
+
     /// Reads again at once, replacing the running poll.
     fn retry(&mut self, cx: &mut Context<Self>) {
         self.polling = Self::poll(self.backend.clone(), cx);
@@ -72,15 +91,29 @@ impl Page {
 
 #[cfg(test)]
 mod tests {
+    use super::data::Sensor;
     use super::*;
     use alien_backend::{MockBackend, MockScenario};
-    use gpui_kit::TestAppContext;
+    use gpui_kit::{Entity, TestAppContext, VisualTestContext};
+
+    fn page(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::theme::init(cx);
+        });
+        cx.add_window_view(|window, cx| {
+            let backend = Arc::new(MockBackend::new(MockScenario::Normal));
+            Page::with_backend(backend, window, cx)
+        })
+    }
+
+    fn samples(page: &Page) -> usize {
+        page.history.temperature(Sensor::Cpu).known().len()
+    }
 
     #[gpui_kit::test]
     fn the_first_read_fills_the_page(cx: &mut TestAppContext) {
-        let page =
-            cx.new(|cx| Page::with_backend(Arc::new(MockBackend::new(MockScenario::Normal)), cx));
-        page.read_with(cx, |page, _| assert!(page.reading.is_none()));
+        let (page, cx) = page(cx);
 
         cx.run_until_parked();
 
@@ -91,5 +124,20 @@ mod tests {
                     .is_some_and(|read| read.thermal.is_ok())
             );
         });
+    }
+
+    #[gpui_kit::test]
+    fn a_hidden_window_is_not_read(cx: &mut TestAppContext) {
+        let (page, cx) = page(cx);
+        cx.run_until_parked();
+
+        page.update(cx, |page, cx| page.set_visible(false, cx));
+        cx.executor().advance_clock(POLL_INTERVAL * 3);
+        cx.run_until_parked();
+        page.read_with(cx, |page, _| assert_eq!(samples(page), 1));
+
+        page.update(cx, |page, cx| page.set_visible(true, cx));
+        cx.run_until_parked();
+        page.read_with(cx, |page, _| assert_eq!(samples(page), 2));
     }
 }

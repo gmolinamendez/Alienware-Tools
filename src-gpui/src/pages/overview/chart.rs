@@ -14,6 +14,9 @@ const STROKE: Pixels = px(1.5);
 const GRID_STROKE: Pixels = px(1.);
 const GRID_LINES: usize = 4;
 const LEGEND_SWATCH: Pixels = px(24.);
+const AXIS_WIDTH: Pixels = px(40.);
+/// Top to bottom; the first four have a grid line.
+const AXIS_LABELS: [&str; 5] = ["100 °C", "75", "50", "25", "0"];
 
 /// Samples, colour and dash style of one series.
 type Line = (Vec<Option<f32>>, Hsla, &'static [Pixels]);
@@ -62,7 +65,20 @@ fn legend(text: Vec<String>, cx: &App) -> impl Iterator<Item = gpui_kit::Div> {
 }
 
 /// `height` is the height of the plot below the legend.
-pub fn history_chart(history: &History, height: Pixels, cx: &App) -> impl IntoElement {
+/// It is one tab stop, and shows its summary on keyboard focus as on hover.
+pub fn history_chart(
+    history: &History,
+    height: Pixels,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
+    let focus = window
+        .use_keyed_state("history-focus", cx, |_, cx| {
+            cx.focus_handle().tab_stop(true)
+        })
+        .read(cx)
+        .clone();
+    let focused = focus.is_focused(window);
     let text: Vec<String> = Sensor::ALL
         .iter()
         .map(|&sensor| summary(sensor, history.temperature(sensor)))
@@ -92,6 +108,15 @@ pub fn history_chart(history: &History, height: Pixels, cx: &App) -> impl IntoEl
 
     div()
         .id("temperature-history")
+        .track_focus(&focus)
+        .relative()
+        .border(FOCUS_RING)
+        .border_color(if focused {
+            cx.theme().ring
+        } else {
+            cx.theme().transparent
+        })
+        .rounded(cx.theme().radius)
         .role(Role::Image)
         .aria_label(spoken.clone())
         .flex()
@@ -106,15 +131,50 @@ pub fn history_chart(history: &History, height: Pixels, cx: &App) -> impl IntoEl
                 .text_color(cx.theme().muted_foreground)
                 .children(legend(text, cx)),
         )
-        .child(div().h(height).child(if enough {
-            plot.into_any_element()
-        } else {
+        .child(
             div()
-                .text_color(cx.theme().muted_foreground)
-                .child("Collecting data")
-                .into_any_element()
-        }))
+                .h(height)
+                .flex()
+                .gap(SPACE_2)
+                .child(axis(cx))
+                .child(div().flex_1().child(if enough {
+                    plot.into_any_element()
+                } else {
+                    div()
+                        .text_color(cx.theme().muted_foreground)
+                        .child("Collecting data")
+                        .into_any_element()
+                })),
+        )
+        .when(focused, |chart| chart.child(focus_hint(spoken.clone(), cx)))
         .tooltip(move |window, cx| Tooltip::new(spoken.clone()).build(window, cx))
+}
+
+fn axis(cx: &App) -> impl IntoElement {
+    div()
+        .w(AXIS_WIDTH)
+        .flex()
+        .flex_col()
+        .justify_between()
+        .text_size(TYPE_LABEL)
+        .text_color(theme::tokens(cx).text_faint)
+        .children(AXIS_LABELS.map(|label| div().child(label)))
+}
+
+/// The tooltip text, placed over the chart for keyboard users.
+fn focus_hint(text: String, cx: &App) -> impl IntoElement {
+    div()
+        .absolute()
+        .top(SPACE_6)
+        .left(AXIS_WIDTH + SPACE_4)
+        .px(SPACE_2)
+        .py(SPACE_1)
+        .rounded(cx.theme().radius)
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().popover)
+        .text_size(TYPE_LABEL)
+        .child(text)
 }
 
 fn line_sample(color: Hsla, dash: &'static [Pixels]) -> impl IntoElement {

@@ -2,16 +2,16 @@
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Context, Pixels, Window, div, px};
+use gpui_kit::{AnyElement, App, Context, Div, Pixels, Window, div, px};
 
 use super::Page;
 use super::chart::history_chart;
-use super::data::{Problem, Sensor, Thermal, fan_name};
+use super::data::{Problem, Sensor, Thermal, fan_name, listed_modes};
 use crate::components::banner::{BannerKind, banner};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
 use crate::components::metric_tile::{Metric, metric_tile};
-use crate::components::power_mode::{power_mode_picker, sample_modes};
+use crate::components::power_mode::power_mode_picker;
 use crate::theme::{self, size::*};
 
 /// Heights of the design at 1280x720 and, when wide, at 1920x1080.
@@ -23,12 +23,12 @@ struct Heights {
 
 const NORMAL: Heights = Heights {
     tile: px(132.),
-    plot: px(192.),
+    plot: px(173.),
     lighting: px(136.),
 };
 const WIDE: Heights = Heights {
     tile: px(176.),
-    plot: px(408.),
+    plot: px(399.),
     lighting: px(212.),
 };
 
@@ -43,28 +43,48 @@ impl Render for Page {
         } else {
             (&NORMAL, SPACE_4, SPACE_3)
         };
-        div()
+        let banner = self.problem_banner(cx);
+        // A banner takes its height from the history plot.
+        let plot = if banner.is_some() {
+            heights.plot - BANNER_HEIGHT
+        } else {
+            heights.plot
+        };
+        let content = div()
             .id("overview")
-            .size_full()
+            .flex_1()
+            .min_h_0()
             .overflow_y_scroll()
             .p(padding)
             .flex()
             .flex_col()
             .gap(gap)
-            .bg(cx.theme().background)
-            .children(self.problem_banner(cx))
             .child(self.tiles(heights.tile, gap, cx))
-            .child(self.middle_rows(heights, gap, cx))
-            .child(self.power_modes(cx))
+            .child(self.middle_rows(plot, heights.lighting, gap, window, cx))
+            .child(self.power_modes(cx));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(cx.theme().background)
+            .children(banner)
+            .child(content)
     }
 }
 
+/// A box of at least `height` whose card fills it.
+fn filled(height: Pixels) -> Div {
+    div().grid().grid_cols(1).min_w_0().min_h(height)
+}
+
 impl Page {
-    /// History and lighting on the left, cooling on the right.
+    /// History and lighting on the left, cooling on the right at their height.
     fn middle_rows(
         &self,
-        heights: &Heights,
+        plot: Pixels,
+        lighting: Pixels,
         gap: Pixels,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let left = div()
@@ -74,14 +94,13 @@ impl Page {
             .flex()
             .flex_col()
             .gap(gap)
-            .child(self.history_card(heights.plot, cx))
-            .child(div().min_h(heights.lighting).child(self.lighting_card(cx)));
+            .child(self.history_card(plot, window, cx))
+            .child(filled(lighting).child(self.lighting_card(cx)));
         div()
             .flex()
-            .items_start()
             .gap(gap)
             .child(left)
-            .child(div().flex_1().min_w_0().child(self.cooling_card(cx)))
+            .child(filled(px(0.)).flex_1().child(self.cooling_card(cx)))
     }
 
     pub(super) fn thermal(&self) -> Option<Result<&Thermal, Problem>> {
@@ -131,10 +150,8 @@ impl Page {
         let row = div().flex().gap(gap);
         if self.reading.is_none() {
             return row.children(["CPU", "GPU", "Board", "Fans"].map(|title| {
-                div()
+                filled(height)
                     .flex_1()
-                    .min_w_0()
-                    .min_h(height)
                     .child(card(title, CardState::Loading, cx))
             }));
         }
@@ -142,13 +159,7 @@ impl Page {
             .into_iter()
             .map(|sensor| self.temperature_metric(sensor, cx))
             .chain([self.fan_metric(cx)]);
-        row.children(metrics.map(|metric| {
-            div()
-                .flex_1()
-                .min_w_0()
-                .min_h(height)
-                .child(metric_tile(metric, cx))
-        }))
+        row.children(metrics.map(|metric| filled(height).flex_1().child(metric_tile(metric, cx))))
     }
 
     fn temperature_metric(&self, sensor: Sensor, cx: &App) -> Metric {
@@ -202,7 +213,7 @@ impl Page {
         }
     }
 
-    fn history_card(&self, plot: Pixels, cx: &App) -> impl IntoElement {
+    fn history_card(&self, plot: Pixels, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = match self.thermal() {
             None => CardState::Loading,
             _ if Sensor::ALL
@@ -211,21 +222,21 @@ impl Page {
             {
                 CardState::Empty("No history yet".into())
             }
-            _ => CardState::Ready(history_chart(&self.history, plot, cx).into_any_element()),
+            _ => {
+                CardState::Ready(history_chart(&self.history, plot, window, cx).into_any_element())
+            }
         };
         card("Temperature history", state, cx)
     }
 
     fn power_modes(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.missing_thermal("retry-modes", cx).unwrap_or_else(|| {
-            let modes = sample_modes();
-            let current = match self.thermal() {
-                Some(Ok(read)) => read
-                    .snapshot
-                    .power_mode
-                    .as_ref()
-                    .and_then(|current| modes.iter().position(|mode| mode.raw == current.raw)),
-                _ => None,
+            let (modes, current) = match self.thermal() {
+                Some(Ok(read)) => listed_modes(
+                    read.capabilities.g_mode,
+                    read.snapshot.power_mode.as_ref().map(|mode| mode.raw),
+                ),
+                _ => listed_modes(false, None),
             };
             CardState::Ready(power_mode_picker(&modes, current, cx).into_any_element())
         });

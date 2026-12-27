@@ -8,11 +8,11 @@ use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, TitleBar};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyView, App, Context, FocusHandle, KeyBinding, SharedString, Subscription, Window, actions,
-    div,
+    AnyView, App, Context, Entity, FocusHandle, KeyBinding, SharedString, Subscription, Window,
+    actions, div,
 };
 
-use crate::components::status_pill::{ControlState, status_pill};
+use crate::control_ui::ControlUi;
 use crate::pages::PageId;
 use crate::service::instance::{self, Instance};
 use crate::service::options::Options;
@@ -100,8 +100,10 @@ pub struct Shell {
     selected: PageId,
     /// Each page is built the first time it is shown.
     pages: [Option<AnyView>; PageId::ALL.len()],
+    control: Entity<ControlUi>,
     _restore_focus: Subscription,
     _service_changed: Subscription,
+    _control_changed: Subscription,
 }
 
 impl Shell {
@@ -114,10 +116,14 @@ impl Shell {
             cx.on_focus_lost(window, |shell, window, cx| shell.focus.focus(window, cx));
         crate::service::watch_window(window, cx);
         let service_changed = cx.observe(&crate::service::state(cx), |_, _, cx| cx.notify());
+        let control = cx.new(|cx| ControlUi::new(window, cx));
+        let control_changed = cx.observe(&control, |_, _, cx| cx.notify());
         let mut shell = Self {
             focus,
             selected: PageId::Overview,
             pages: Default::default(),
+            control,
+            _control_changed: control_changed,
             _restore_focus: restore_focus,
             _service_changed: service_changed,
         };
@@ -160,7 +166,14 @@ impl Render for Shell {
             .text_size(TYPE_LABEL)
             .text_color(cx.theme().muted_foreground)
             .left("Mock backend: no hardware is read")
-            .right(status_pill(ControlState::ReadOnly, cx));
+            .right(
+                self.control
+                    .update(cx, |ui, cx| ui.pill(cx).into_any_element()),
+            );
+        let notice = self.control.update(cx, |ui, cx| ui.notice(cx));
+        let strip = (self.selected == PageId::Fans)
+            .then(|| self.control.update(cx, |ui, cx| ui.enabled_strip(cx)))
+            .flatten();
 
         div()
             .key_context(KEY_CONTEXT)
@@ -185,7 +198,9 @@ impl Render for Shell {
             .flex_col()
             .child(title)
             .child(self.tab_bar(cx))
+            .children(notice)
             .children(crate::service::banner(cx))
+            .children(strip)
             .child(
                 div()
                     .id("page")

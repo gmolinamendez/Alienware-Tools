@@ -28,7 +28,9 @@ pub fn banner(
     };
     div()
         .w_full()
-        .h(BANNER_HEIGHT)
+        // Grows when the message needs a second line.
+        .min_h(BANNER_HEIGHT)
+        .flex_none()
         .px(SPACE_4)
         .flex()
         .items_center()

@@ -44,7 +44,11 @@ fn stuck_then_stopped(recovers: bool) -> Result<(Rig, LoopReport), Box<dyn std::
 
     rig.plans().fails = None;
     let report = if recovers {
+        // Between two tries: a tool that comes back in the middle of one can
+        // leave manual mode on with the fans at full, which ends the loop too.
+        let between = rig.control.state();
         rig.machine().tool_missing = false;
+        drop(between);
         match next(&received)? {
             LoopEvent::Ended(report) => report,
             other => return Err(format!("{other:?}").into()),
@@ -59,7 +63,11 @@ fn stuck_then_stopped(recovers: bool) -> Result<(Rig, LoopReport), Box<dyn std::
 fn is_restored_once_manual_mode_is_left() -> TestResult {
     let (rig, report) = stuck_then_stopped(true)?;
 
-    assert!(matches!(report.restore, Restore::Disabled(Ok(_))));
+    assert!(
+        matches!(report.restore, Restore::Disabled(Ok(_))),
+        "{:?}",
+        report.restore
+    );
     assert_eq!(rig.values(BALANCED), [5, 2]);
     Ok(())
 }

@@ -2,6 +2,7 @@
 //! computer. It runs off the UI thread, one operation at a time, and knows
 //! nothing of GPUI.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
@@ -14,6 +15,8 @@ use alien_core::{PowerMode, Readback};
 
 use super::{LastWrite, Setting, WriteOutcome};
 use crate::service::timing::{LOOP_INTERVAL, MAX_READING_GAP};
+
+const CHANGING: &str = "The power mode is still changing.";
 
 pub(super) type Disabled = Result<DisableReport, DisableError>;
 
@@ -45,7 +48,13 @@ pub(super) struct Report {
     /// A power state and the normal mode code it was just seen to lead to.
     pub(super) learned: Option<(usize, u8)>,
     pub(super) enabled: bool,
+    /// A loop is held, running or waiting to be reaped.
     pub(super) curves_running: bool,
+    /// Which curves the loop was just given: ticks of this plan or a later one
+    /// say how they went.
+    pub(super) plan: Option<u32>,
+    /// The loop was asked to leave for a power mode and has not yet.
+    pub(super) leaving: bool,
 }
 
 pub(super) struct Session {
@@ -53,6 +62,10 @@ pub(super) struct Session {
     backend: Arc<dyn ThermalWriter>,
     permit: Option<CoolingPermit>,
     fans: Option<FanLoop>,
+    /// The loop was asked to leave for a power mode.
+    leaving: bool,
+    /// The power state it is leaving for.
+    leaving_for: usize,
     /// Raised each time the computer is about to sleep.
     sleeps: Arc<AtomicU64>,
 }
@@ -64,6 +77,8 @@ impl Session {
             backend,
             permit: None,
             fans: None,
+            leaving: false,
+            leaving_for: 0,
             sleeps,
         }
     }
@@ -91,7 +106,7 @@ impl Session {
             Operation::Curves(plan) => self.curves(plan, restore_previous, &mut report),
         }
         report.enabled = self.permit.is_some();
-        report.curves_running = self.fans.as_ref().is_some_and(FanLoop::is_running);
+        report.curves_running = self.fans.is_some();
         report
     }
 
@@ -109,18 +124,32 @@ impl Session {
     /// Also the retry after a failed disable, when there is no permit.
     fn disable(&mut self, request: StopRequest, restore_previous: bool, report: &mut Report) {
         self.permit = None;
+        self.leaving = false;
         let stopped = self.fans.take().map(|fans| fans.stop(request).restore);
         report.disabled = Some(match stopped {
             Some(Restore::Disabled(result) | Restore::DisabledAfterPanic(result)) => result,
-            _ => self.control.disable(restore_previous),
+            _ => self.disable_without_loop(restore_previous),
         });
+    }
+
+    /// A panic on the way leaves the machine's state unknown, which counts as
+    /// manual.
+    fn disable_without_loop(&self, restore_previous: bool) -> Disabled {
+        let disabled = catch_unwind(AssertUnwindSafe(|| self.control.disable(restore_previous)));
+        disabled.unwrap_or(Err(DisableError::StillInManualMode {
+            fans_at_full: false,
+        }))
     }
 
     fn reap(&mut self, report: &mut Report) {
         let Some(fans) = self.fans.take_if(|fans| !fans.is_running()) else {
             return;
         };
-        self.ended(fans.stop(StopRequest::User), report);
+        let ended = fans.stop(StopRequest::User);
+        if std::mem::take(&mut self.leaving) {
+            self.left_curves(&ended, report);
+        }
+        self.ended(ended, report);
     }
 
     fn ended(&mut self, ended: LoopReport, report: &mut Report) {
@@ -131,17 +160,24 @@ impl Session {
     }
 
     fn power_mode(&mut self, index: usize, report: &mut Report) {
-        let outcome = match self.fans.take_if(|fans| fans.is_running()) {
-            Some(fans) => self.leave_curves(fans, index, report),
+        let outcome = match self.fans.as_ref().filter(|fans| fans.is_running()) {
+            Some(_) if self.leaving => not_now(),
+            Some(fans) => match fans.leave_for_power_mode(index) {
+                // How it went is known once the loop has ended.
+                Ok(()) => {
+                    self.leaving = true;
+                    self.leaving_for = index;
+                    report.leaving = true;
+                    return;
+                }
+                Err(error) => not_started(error),
+            },
             None => self.set_power_mode(index, report),
         };
         if matches!(outcome, WriteOutcome::Confirmed) {
             report.learned = report.normal_mode.map(|code| (index, code));
         }
-        report.write = Some(LastWrite {
-            setting: Setting::PowerMode,
-            outcome,
-        });
+        report.write = Some(power_write(outcome));
     }
 
     fn set_power_mode(&mut self, index: usize, report: &mut Report) -> WriteOutcome {
@@ -159,16 +195,18 @@ impl Session {
         }
     }
 
-    fn leave_curves(&mut self, fans: FanLoop, index: usize, report: &mut Report) -> WriteOutcome {
-        let ended = fans.leave_for_power_mode(index);
+    fn left_curves(&mut self, ended: &LoopReport, report: &mut Report) {
         let stayed_on = ended.restore == Restore::StillOn;
-        self.ended(ended, report);
-        if !stayed_on {
-            return WriteOutcome::Unconfirmed;
+        if stayed_on {
+            let mode = self.backend.thermal_snapshot().ok();
+            report.normal_mode = mode.and_then(|read| read.power_mode).and_then(normal);
+            report.learned = report.normal_mode.map(|code| (self.leaving_for, code));
         }
-        let mode = self.backend.thermal_snapshot().ok();
-        report.normal_mode = mode.and_then(|read| read.power_mode).and_then(normal);
-        WriteOutcome::Confirmed
+        report.write = Some(power_write(if stayed_on {
+            WriteOutcome::Confirmed
+        } else {
+            WriteOutcome::Unconfirmed
+        }));
     }
 
     fn curves(&mut self, plan: FanPlan, restore_previous: bool, report: &mut Report) {
@@ -190,8 +228,17 @@ impl Session {
         let Some(permit) = &self.permit else {
             return Some(failed(BackendError::ControlOff));
         };
-        if let Some(fans) = self.fans.as_ref().filter(|fans| fans.is_running()) {
-            return fans.replace(plan).err().map(not_started);
+        if let Some(fans) = self.fans.as_mut().filter(|fans| fans.is_running()) {
+            if self.leaving {
+                return Some(not_now());
+            }
+            return match fans.replace(plan) {
+                Ok(plan) => {
+                    report.plan = Some(plan);
+                    None
+                }
+                Err(error) => Some(not_started(error)),
+            };
         }
         let settings = LoopSettings {
             interval: LOOP_INTERVAL,
@@ -203,7 +250,9 @@ impl Session {
         match FanLoop::start(control, permit, plan, settings, events) {
             Ok(fans) => {
                 self.fans = Some(fans);
+                self.leaving = false;
                 report.events = Some(received);
+                report.plan = Some(0);
                 None
             }
             Err(StartError::Undone { cause, restore }) => {
@@ -214,6 +263,17 @@ impl Session {
             Err(error) => Some(not_started(error)),
         }
     }
+}
+
+fn power_write(outcome: WriteOutcome) -> LastWrite {
+    LastWrite {
+        setting: Setting::PowerMode,
+        outcome,
+    }
+}
+
+fn not_now() -> WriteOutcome {
+    WriteOutcome::NotStarted(CHANGING.to_owned())
 }
 
 fn failed(error: BackendError) -> WriteOutcome {

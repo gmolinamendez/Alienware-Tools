@@ -131,6 +131,11 @@ impl Service {
             // Fails only if the service is gone.
             let _ = service.update(cx, |service, cx| {
                 service.reading = false;
+                let read = reading.snapshot.as_ref().ok();
+                let mode = read.and_then(|read| read.power_mode.as_ref());
+                if let Some(mode) = mode {
+                    service.control.notice_mode(mode.raw);
+                }
                 service.telemetry.accept(reading);
                 cx.notify();
             });

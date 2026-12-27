@@ -165,6 +165,7 @@ impl Page {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alien_core::{CurveData, FanCurve, SavedCurve};
     use gpui_kit::{Empty, KeyUpEvent, Keystroke, TestAppContext, VisualTestContext};
 
     struct Host;
@@ -216,6 +217,46 @@ mod tests {
             }
         }
         cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn a_mode_chosen_while_curves_run_is_remembered_too(cx: &mut TestAppContext) {
+        mode_after("tab enter", cx);
+        let curves = |cx: &mut TestAppContext| {
+            cx.update(|cx| {
+                let service = service::state(cx);
+                service.read(cx).control().curves_running()
+            })
+        };
+        // The loop runs on its own thread, and the service looks in on it.
+        let settle = |cx: &mut TestAppContext| {
+            for _ in 0..10 {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                cx.executor()
+                    .advance_clock(std::time::Duration::from_millis(200));
+                cx.run_until_parked();
+            }
+        };
+        let flat = SavedCurve {
+            fan: 0,
+            sensor: 0,
+            sensor_name: "CPU Internal Thermistor".into(),
+            curve: CurveData::Usable(FanCurve::default()),
+        };
+        let both = vec![flat.clone(), SavedCurve { fan: 1, ..flat }];
+        cx.update(|cx| service::send(Request::ApplyCurves(both), cx));
+        settle(cx);
+        assert!(curves(cx), "the curves did not start");
+
+        cx.update(|cx| service::send(Request::ApplyPowerMode { index: 1 }, cx));
+        settle(cx);
+
+        assert!(!curves(cx));
+        let known = cx.update(|cx| {
+            let service = service::state(cx);
+            service.read(cx).control().mode_code(1)
+        });
+        assert!(known.is_some());
     }
 
     #[gpui_kit::test]

@@ -2,6 +2,7 @@
 
 mod config;
 mod control;
+mod faults;
 mod problems;
 
 use std::path::PathBuf;

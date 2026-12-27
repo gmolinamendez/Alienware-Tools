@@ -2,8 +2,8 @@
 //! refused, never repaired. Sources: backend-contract.md, section 3.4.
 
 use alien_core::{
-    DetectedDevice, Effect, EffectAction, EffectChain, LightAddress, LightWrite, LightingInventory,
-    Rgb,
+    DetectedDevice, Effect, EffectAction, EffectChain, EffectLength, EffectSpeed, LightAddress,
+    LightWrite, LightingInventory, Rgb,
 };
 
 use super::{LightWriteError, Steps};
@@ -11,6 +11,59 @@ use super::{LightWriteError, Steps};
 /// The tool keeps the length in one byte as `length * 50`
 /// (alienrgb-cli/alienrgb-cli.cpp:21,241-250).
 const MAX_LENGTH: u8 = 5;
+
+/// Why a device cannot take what was chosen. `reason` is for developers and
+/// logs; a page says it in the user's words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LightRefusal {
+    NoAction,
+    MixedTiming,
+    LengthTooLong,
+    RoundedColours,
+    PulseMorphOrBreathOnly,
+    UpToThreeOrOneColour,
+    StaticColourOnly,
+    CannotChooseLight,
+    OneEffectUntimed,
+    OneColourOrTwoActions,
+    UnsupportedDevice,
+    NoPowerColours,
+}
+
+impl LightRefusal {
+    pub const fn reason(self) -> &'static str {
+        match self {
+            Self::NoAction => "there is no action",
+            Self::MixedTiming => "the tool sends one speed and one length for the whole chain",
+            Self::LengthTooLong => "the length must be 0 to 5",
+            Self::RoundedColours => "this device would get rounded colours",
+            Self::PulseMorphOrBreathOnly => {
+                "this device takes one or two pulse or morph actions, or one breath action"
+            }
+            Self::UpToThreeOrOneColour => {
+                "this device takes up to three actions, or one colour without speed or length"
+            }
+            Self::StaticColourOnly => {
+                "this device takes one static colour only, without speed or length"
+            }
+            Self::CannotChooseLight => "the tool cannot choose a light on this device",
+            Self::OneEffectUntimed => {
+                "this device takes one effect per chain, without speed or length"
+            }
+            Self::OneColourOrTwoActions => {
+                "this device takes one colour, or one or two actions of one effect"
+            }
+            Self::UnsupportedDevice => "writing to this kind of device is not supported",
+            Self::NoPowerColours => "this device cannot store power-button colours",
+        }
+    }
+}
+
+impl From<LightRefusal> for LightWriteError {
+    fn from(refusal: LightRefusal) -> Self {
+        Self::Refused(refusal.reason())
+    }
+}
 
 /// Refuses a write unless the devices are the ones the user chose from, all
 /// connected, and the guard still sorts the lights the same way.
@@ -51,23 +104,9 @@ pub(super) fn effects(
         ));
     }
     let actions = write.chain().actions();
-    let Some(first) = actions.first() else {
-        return Err(LightWriteError::Refused("there is no action"));
-    };
-    let (speed, length) = (first.speed, first.length);
-    if actions
-        .iter()
-        .any(|a| a.speed != speed || a.length != length)
-    {
-        return Err(LightWriteError::Refused(
-            "the tool sends one speed and one length for the whole chain",
-        ));
-    }
-    if length.0 > MAX_LENGTH {
-        return Err(LightWriteError::Refused("the length must be 0 to 5"));
-    }
+    let (speed, length) = timing(actions)?;
     let lights = addressed(fresh, write.targets(), |device| {
-        supported(device.api_version, first, actions)
+        supported(device.api_version, actions)
     })?;
     Ok(Steps::Effects {
         speed: speed.0,
@@ -88,11 +127,7 @@ pub(super) fn power_button(
     }
     let (plugged_in, on_battery) = power_colours(write.chain())?;
     let lights = addressed(fresh, write.power_buttons(), |device| {
-        match device.api_version {
-            Some(3 | 4) => Ok(()),
-            // Version 2 keeps 4 bits of each channel (`SetMaskAndColor`).
-            _ => Err("this device cannot store power-button colours"),
-        }
+        stores_power_colours(device.api_version)
     })?;
     Ok(Steps::PowerButton {
         plugged_in,
@@ -139,11 +174,51 @@ fn power_colours(chain: &EffectChain) -> Result<(Rgb, Rgb), LightWriteError> {
     Ok((plugged_in.colour, on_battery.colour))
 }
 
+/// Why a device of `api_version` cannot take `chain` as an effect: what a write
+/// of it would be refused for. `None` when it can.
+pub fn effect_refusal(chain: &EffectChain, api_version: Option<u8>) -> Option<LightRefusal> {
+    let actions = chain.actions();
+    timing(actions)
+        .and_then(|_| supported(api_version, actions))
+        .err()
+}
+
+/// Why a device of `api_version` cannot store power-button colours.
+pub fn power_button_refusal(api_version: Option<u8>) -> Option<LightRefusal> {
+    stores_power_colours(api_version).err()
+}
+
+fn stores_power_colours(api_version: Option<u8>) -> Result<(), LightRefusal> {
+    match api_version {
+        Some(3 | 4) => Ok(()),
+        // Version 2 keeps 4 bits of each channel (`SetMaskAndColor`).
+        _ => Err(LightRefusal::NoPowerColours),
+    }
+}
+
+/// The one speed and length the tool sends for a whole chain.
+fn timing(actions: &[EffectAction]) -> Result<(EffectSpeed, EffectLength), LightRefusal> {
+    let Some(first) = actions.first() else {
+        return Err(LightRefusal::NoAction);
+    };
+    let (speed, length) = (first.speed, first.length);
+    if actions
+        .iter()
+        .any(|a| a.speed != speed || a.length != length)
+    {
+        return Err(LightRefusal::MixedTiming);
+    }
+    if length.0 > MAX_LENGTH {
+        return Err(LightRefusal::LengthTooLong);
+    }
+    Ok((speed, length))
+}
+
 /// The device number of every light, after `check` passed for its device.
 fn addressed(
     fresh: &LightingInventory,
     lights: &[LightAddress],
-    check: impl Fn(&DetectedDevice) -> Result<(), &'static str>,
+    check: impl Fn(&DetectedDevice) -> Result<(), LightRefusal>,
 ) -> Result<Vec<(usize, u8)>, LightWriteError> {
     if lights.is_empty() {
         return Err(LightWriteError::Refused("no light can be written"));
@@ -157,7 +232,7 @@ fn addressed(
                     "two devices share one USB identity, so one cannot be chosen",
                 ));
             };
-            check(device).map_err(LightWriteError::Refused)?;
+            check(device)?;
             Ok((device.index, address.light))
         })
         .collect()
@@ -165,18 +240,17 @@ fn addressed(
 
 /// What `Functions::SetAction` sends for each protocol
 /// (AlienRGB-SDK/AlienRGB_SDK/AlienRGB_SDK.cpp:521-611).
-fn supported(
-    api_version: Option<u8>,
-    first: &EffectAction,
-    actions: &[EffectAction],
-) -> Result<(), &'static str> {
+fn supported(api_version: Option<u8>, actions: &[EffectAction]) -> Result<(), LightRefusal> {
+    let Some(first) = actions.first() else {
+        return Err(LightRefusal::NoAction);
+    };
     let effect = first.effect;
     let count = actions.len();
     let one_effect = actions.iter().all(|a| a.effect == effect);
     let untimed = first.speed.0 == 0 && first.length.0 == 0;
     let single_colour = effect == Effect::Color && count == 1;
     let (allowed, reason) = match api_version {
-        Some(2) => (false, "this device would get rounded colours"),
+        Some(2) => (false, LightRefusal::RoundedColours),
         Some(3) => (
             one_effect
                 && match effect {
@@ -184,29 +258,26 @@ fn supported(
                     Effect::Breath => count == 1,
                     _ => false,
                 },
-            "this device takes one or two pulse or morph actions, or one breath action",
+            LightRefusal::PulseMorphOrBreathOnly,
         ),
         // The fourth action of a packet ends one byte past the report, so its
         // blue is never sent (AlienRGB_SDK.cpp:508-516).
         Some(4) => (
             count <= 3 && (effect != Effect::Color || (single_colour && untimed)),
-            "this device takes up to three actions, or one colour without speed or length",
+            LightRefusal::UpToThreeOrOneColour,
         ),
-        Some(5) => (
-            single_colour && untimed,
-            "this device takes one static colour only, without speed or length",
-        ),
+        Some(5) => (single_colour && untimed, LightRefusal::StaticColourOnly),
         // `SetAction` passes no light number on to these.
-        Some(6) => (false, "the tool cannot choose a light on this device"),
+        Some(6) => (false, LightRefusal::CannotChooseLight),
         Some(7) => (
             untimed && one_effect && (effect != Effect::Color || count == 1),
-            "this device takes one effect per chain, without speed or length",
+            LightRefusal::OneEffectUntimed,
         ),
         Some(8) => (
             one_effect && (effect != Effect::Color || count == 1) && count <= 2,
-            "this device takes one colour, or one or two actions of one effect",
+            LightRefusal::OneColourOrTwoActions,
         ),
-        _ => (false, "writing to this kind of device is not supported"),
+        _ => (false, LightRefusal::UnsupportedDevice),
     };
     allowed.then_some(()).ok_or(reason)
 }

@@ -605,6 +605,10 @@ the row says so, with "Open Custom". Other reasons are written inside the card. 
 is expected, and is checked again once control is on. Everything else
 opens under Custom and can be closed again; running user curves open it.
 
+**First version.** Drawn curves are not saved, and a line beside the curve Apply says so. The
+Overclocking card is hidden and the CPU boost Apply is locked with "Changing this is not available
+yet.", until the app can write them. Curve Apply is locked while a fan has no curve.
+
 **Power mode menu.** The modes the machine reports, without Manual: manual fan mode is reached only
 through Maximum fans and curves. While curves run nothing is preselected.
 

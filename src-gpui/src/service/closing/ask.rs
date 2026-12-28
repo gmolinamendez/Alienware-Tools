@@ -47,7 +47,7 @@ pub(super) fn quit_in_manual_mode(window: &mut Window, cx: &mut App) {
 pub(super) fn unsaved(window: &mut Window, cx: &mut App) {
     let question = Question {
         title: "Save your changes before closing?",
-        detail: "Profiles or fan curves have changes that are not saved.".into(),
+        detail: "Profiles have changes that are not saved.".into(),
         choices: &[
             (Choice::Stay, "Cancel"),
             (Choice::Discard, "Discard changes"),

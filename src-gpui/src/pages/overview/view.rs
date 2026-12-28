@@ -6,7 +6,7 @@ use gpui_kit::{AnyElement, App, Context, Div, Pixels, SharedString, Window, div,
 
 use super::Page;
 use super::chart::{history_chart, slot_color};
-use super::data::{Problem, SENSOR_SLOTS, Thermal, fan_summary, listed_modes};
+use super::data::{Problem, SENSOR_SLOTS, Thermal, fan_summary, present_mode};
 use crate::components::banner::{BannerKind, banner};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
@@ -14,7 +14,7 @@ use crate::components::explain::explain;
 use crate::components::explanations::overview as texts;
 use crate::components::meter::Level;
 use crate::components::metric_tile::{Metric, metric_tile};
-use crate::components::power_mode::power_mode_picker;
+use crate::components::power_mode;
 use crate::service::{self, Request};
 use crate::theme::{self, size::*};
 
@@ -54,6 +54,8 @@ impl Render for Page {
         };
         let tiles = self.tiles(heights.tile, gap, cx);
         let tiles = self.reveal.block("reveal-tiles", window, cx).child(tiles);
+        let mode = self.power_mode(cx);
+        let mode = self.reveal.block("reveal-mode", window, cx).child(mode);
         let content = div()
             .id("overview")
             .track_scroll(&self.reveal.scroll)
@@ -65,7 +67,7 @@ impl Render for Page {
             .flex_col()
             .gap(gap)
             .child(tiles)
-            .child(self.power_modes(cx))
+            .child(mode)
             .child(self.middle_rows(plot, gap, window, cx));
         div()
             .size_full()
@@ -322,19 +324,15 @@ impl Page {
         card("Temperature history", state, cx).into_any_element()
     }
 
-    fn power_modes(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn power_mode(&self, cx: &mut Context<Self>) -> AnyElement {
         let state = self.missing_thermal("retry-modes", cx).unwrap_or_else(|| {
-            let (modes, current) = match self.thermal() {
-                Some(Ok(read)) => listed_modes(
-                    read.capabilities.is_some_and(|known| known.g_mode),
-                    read.snapshot.power_mode.as_ref().map(|mode| mode.raw),
-                ),
-                _ => listed_modes(false, None),
+            let mode = match self.thermal() {
+                Some(Ok(read)) => present_mode(&read.snapshot),
+                _ => None,
             };
-            let picker = power_mode_picker(&modes, current, &self.reveal).into_any_element();
-            self.aged(picker)
+            self.aged(power_mode::present_mode(mode.as_ref(), cx))
         });
-        card("Power modes (sample list)", state, cx)
+        card("Power mode", state, cx).into_any_element()
     }
 }
 

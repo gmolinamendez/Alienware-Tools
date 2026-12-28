@@ -4,11 +4,11 @@ use std::collections::VecDeque;
 
 use alien_backend::BackendError;
 use alien_core::{
-    Capabilities, FanReading, LightingInventory, PowerMode, Rpm, TemperatureReading,
-    ThermalSnapshot, featured_sensors,
+    Capabilities, FanReading, LightingInventory, Rpm, TemperatureReading, ThermalSnapshot,
+    featured_sensors,
 };
 
-use crate::components::power_mode::{PowerModeOption, sample_modes};
+use crate::components::power_mode::PowerModeOption;
 use crate::service::{Lighting, Telemetry};
 
 /// Samples kept per series for the history chart.
@@ -65,22 +65,10 @@ pub fn lighting(lighting: &Lighting) -> Option<Result<LightingInventory, Problem
 /// Temperature tiles and chart series, one per featured sensor.
 pub const SENSOR_SLOTS: usize = 3;
 
-/// The cards to show and which one is current. "Max (G-Mode)" shows only where
-/// G-Mode is supported, and the current mode is listed even if the sample list
-/// lacks it.
-pub fn listed_modes(g_mode: bool, current: Option<u8>) -> (Vec<PowerModeOption>, Option<usize>) {
-    let mut modes = sample_modes();
-    modes.retain(|mode| g_mode || mode.raw != PowerMode::G_MODE_RAW);
-    let selected = current.map(|raw| {
-        modes
-            .iter()
-            .position(|mode| mode.raw == raw)
-            .unwrap_or_else(|| {
-                modes.push(PowerModeOption::from_raw(raw));
-                modes.len() - 1
-            })
-    });
-    (modes, selected)
+/// The mode the computer is in. `None` if the reading did not say.
+pub fn present_mode(snapshot: &ThermalSnapshot) -> Option<PowerModeOption> {
+    let mode = snapshot.power_mode.as_ref()?;
+    Some(PowerModeOption::from_raw(mode.raw))
 }
 
 /// The line under the fan tile. More than two fans do not fit as a list; the
@@ -213,19 +201,15 @@ mod tests {
     }
 
     #[test]
-    fn g_mode_card_needs_support() {
-        let has_g_mode = |supported| {
-            let (modes, _) = listed_modes(supported, None);
-            modes.iter().any(|mode| mode.raw == PowerMode::G_MODE_RAW)
+    fn only_the_mode_of_the_reading_is_shown() {
+        let Some(mut snapshot) = read(MockScenario::Normal) else {
+            unreachable!("the mock has fans");
         };
-        assert!(has_g_mode(true));
-        assert!(!has_g_mode(false));
-    }
+        let raw = snapshot.power_mode.as_ref().map(|mode| mode.raw);
+        assert_eq!(present_mode(&snapshot).map(|mode| mode.raw), raw);
 
-    #[test]
-    fn a_current_mode_outside_the_sample_list_gets_its_own_card() {
-        let (modes, selected) = listed_modes(true, Some(165));
-        assert_eq!(selected.map(|index| modes[index].raw), Some(165));
+        snapshot.power_mode = None;
+        assert_eq!(present_mode(&snapshot), None);
     }
 
     #[test]

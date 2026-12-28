@@ -1,23 +1,24 @@
-//! Power mode picker: one card per mode, with a plain name, a one-line
-//! description and three estimated ratings. Read-only: it shows modes and
-//! marks the current one, and never applies anything.
+//! The present power mode, with a plain name, a one-line description and three
+//! estimated ratings. Read-only: nothing here can be pressed.
 //!
 //! Modes are matched by raw firmware ID, never by list position. Ratings are
 //! estimates, marked as such, and an unknown level gets no rating at all.
 
 use alien_core::PowerMode;
-use gpui_kit::assets::IconName;
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::progress::Progress;
-use gpui_kit::component::{ActiveTheme as _, ElementExt as _, Icon};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Div, ElementId, FontWeight, Pixels, Role, SharedString, Window, div, px};
+use gpui_kit::{AnyElement, App, Div, ElementId, FontWeight, Pixels, Role, SharedString, div, px};
 
-use super::explain::{Area, explain};
+use super::explain::explain;
 use super::explanations;
-use super::reveal::Reveal;
 use crate::theme::{self, size::*};
 
-const COLUMNS: u16 = 4;
+const UNKNOWN_MODE: &str = "The computer did not say which power mode it is in.";
+const CHANGE_ON_FANS: &str = "Change it on Fans.";
+/// The name and sentence wrap above the bars when there is no room beside them.
+const INTRO_MIN_WIDTH: Pixels = px(240.);
+const RATINGS_WIDTH: Pixels = px(360.);
 /// Wide enough for "Performance", so the bars of a card line up.
 const RATING_LABEL_WIDTH: Pixels = px(80.);
 
@@ -184,13 +185,9 @@ struct RatingRow {
     percent: f32,
 }
 
-/// What a screen reader says for a card.
-fn card_label(mode: &PowerModeOption, current: bool) -> SharedString {
-    if current {
-        format!("{}, current power mode", mode.plain_name).into()
-    } else {
-        mode.plain_name.clone()
-    }
+/// What a screen reader calls the whole group.
+fn group_label(mode: &PowerModeOption) -> SharedString {
+    format!("Current power mode: {}", mode.plain_name).into()
 }
 
 fn rating_rows(ratings: &Ratings) -> Option<[RatingRow; 3]> {
@@ -215,50 +212,6 @@ fn rating_rows(ratings: &Ratings) -> Option<[RatingRow; 3]> {
     ])
 }
 
-/// Modes in a grid of four columns, so eight fit the minimum window. `selected` is the index of the current mode, if the
-/// machine reported one.
-pub fn power_mode_picker(
-    modes: &[PowerModeOption],
-    selected: Option<usize>,
-    reveal: &Reveal,
-) -> impl IntoElement {
-    div()
-        .grid()
-        .grid_cols(COLUMNS)
-        .gap(SPACE_2)
-        .children(modes.iter().enumerate().map(|(index, mode)| {
-            div().min_w_0().child(ModeCard {
-                index,
-                mode: mode.clone(),
-                current: selected == Some(index),
-                reveal: reveal.clone(),
-            })
-        }))
-}
-
-#[derive(gpui_kit::IntoElement)]
-struct ModeCard {
-    index: usize,
-    mode: PowerModeOption,
-    current: bool,
-    reveal: Reveal,
-}
-
-impl RenderOnce for ModeCard {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        // The explanation of the header stays clear of the whole card.
-        let area = window
-            .use_keyed_state(("power-mode-area", self.index), cx, |_, _| Area::default())
-            .read(cx)
-            .clone();
-        let card = mode_card(self.index, &self.mode, self.current, area, cx);
-        self.reveal
-            .block(("reveal-mode", self.index), window, cx)
-            .h_full()
-            .child(card)
-    }
-}
-
 /// What the mode does, and the level the machine calls it by.
 fn intro_explanation(mode: &PowerModeOption) -> SharedString {
     let text = explanations::power_mode(mode.raw);
@@ -266,12 +219,16 @@ fn intro_explanation(mode: &PowerModeOption) -> SharedString {
 }
 
 /// The name and description, which explain the mode.
-fn card_intro(mode: &PowerModeOption, current: bool, cx: &App) -> Div {
+fn intro(mode: &PowerModeOption, cx: &App) -> Div {
     div()
         .flex()
         .flex_col()
         .gap(SPACE_2)
-        .child(card_header(&mode.plain_name, current, cx))
+        .child(
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(mode.plain_name.clone()),
+        )
         .child(
             div()
                 .text_size(TYPE_LABEL)
@@ -280,87 +237,53 @@ fn card_intro(mode: &PowerModeOption, current: bool, cx: &App) -> Div {
         )
 }
 
-fn mode_card(
-    index: usize,
-    mode: &PowerModeOption,
-    current: bool,
-    area: Area,
-    cx: &App,
-) -> impl IntoElement + use<> {
-    let theme = cx.theme();
-    let body = match rating_rows(&mode.ratings) {
-        Some(rows) => estimated_rows(index, &mode.plain_name, rows, cx).into_any_element(),
+/// The mode the computer is in, or that it did not say, and where to change it.
+pub fn present_mode(mode: Option<&PowerModeOption>, cx: &App) -> AnyElement {
+    let muted = cx.theme().muted_foreground;
+    let shown = match mode {
+        Some(mode) => mode_details(mode, cx).into_any_element(),
+        None => div().child(UNKNOWN_MODE).into_any_element(),
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap(SPACE_3)
+        .child(shown)
+        .child(div().text_color(muted).child(CHANGE_ON_FANS))
+        .into_any_element()
+}
+
+fn mode_details(mode: &PowerModeOption, cx: &App) -> impl IntoElement + use<> {
+    let ratings = match rating_rows(&mode.ratings) {
+        Some(rows) => estimated_rows(&mode.plain_name, rows, cx).into_any_element(),
         None => div()
-            .text_color(theme.muted_foreground)
+            .text_color(cx.theme().muted_foreground)
             .child(match mode.ratings {
                 Ratings::FollowsCurve => "Depends on your fan curve",
                 _ => "No rating for this level",
             })
             .into_any_element(),
     };
+    let explained = explain(
+        "explain-mode",
+        mode.plain_name.clone(),
+        intro_explanation(mode),
+        intro(mode, cx),
+    )
+    .tab_stop()
+    .above();
     div()
-        .id(("power-mode", index))
+        .id("present-power-mode")
         .role(Role::Group)
-        .aria_label(card_label(mode, current))
-        .h_full()
+        .aria_label(group_label(mode))
         .flex()
-        .flex_col()
-        .gap(SPACE_2)
-        .p(SPACE_3)
-        .rounded(theme.radius_lg)
-        .border_1()
-        .border_color(if current { theme.primary } else { theme.border })
-        .bg(theme.group_box)
-        .child(
-            explain(
-                ("explain-mode", index),
-                mode.plain_name.clone(),
-                intro_explanation(mode),
-                card_intro(mode, current, cx),
-            )
-            .tab_stop()
-            .above()
-            .clear_of(area.clone()),
-        )
-        .child(body)
-        .on_prepaint(move |bounds, _, _| area.set(bounds))
+        .flex_wrap()
+        .gap(SPACE_5)
+        .child(div().flex_1().min_w(INTRO_MIN_WIDTH).child(explained))
+        .child(div().w(RATINGS_WIDTH).child(ratings))
 }
 
-fn card_header(plain_name: &SharedString, current: bool, cx: &App) -> impl IntoElement {
-    let primary = cx.theme().primary;
-    div()
-        .flex()
-        .items_start()
-        .gap(SPACE_2)
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(plain_name.clone()),
-        )
-        // A word and an icon, never the border colour alone.
-        .when(current, |header| {
-            header.child(
-                div()
-                    .flex_shrink_0()
-                    .flex()
-                    .items_center()
-                    .gap(SPACE_1)
-                    .text_size(TYPE_LABEL)
-                    .text_color(primary)
-                    .child(Icon::new(IconName::Check).size(SPACE_3))
-                    .child("Current"),
-            )
-        })
-}
-
-fn estimated_rows(
-    index: usize,
-    mode_name: &SharedString,
-    rows: [RatingRow; 3],
-    cx: &App,
-) -> impl IntoElement {
+fn estimated_rows(mode_name: &SharedString, rows: [RatingRow; 3], cx: &App) -> impl IntoElement {
     let mode_name = mode_name.clone();
     let progress = cx.theme().progress_bar;
     div()
@@ -374,7 +297,7 @@ fn estimated_rows(
                 .child("Estimated"),
         )
         .children(rows.into_iter().map(move |row| {
-            let id = SharedString::from(format!("power-mode-{index}-{}", row.label));
+            let id = SharedString::from(format!("power-mode-{}", row.label));
             let spoken = SharedString::from(format!("{mode_name}: {}", row.text));
             // One line: name, bar, "3 of 5".
             let bar = div()
@@ -401,23 +324,6 @@ fn estimated_rows(
             )
             .tab_stop()
         }))
-}
-
-/// The modes reported for the owner's machine (Manual, 160 to 164, G-Mode),
-/// used as a sample list: the backend can only count the modes so far.
-pub fn sample_modes() -> Vec<PowerModeOption> {
-    [
-        PowerMode::MANUAL_RAW,
-        160,
-        161,
-        162,
-        163,
-        164,
-        PowerMode::G_MODE_RAW,
-    ]
-    .into_iter()
-    .map(PowerModeOption::from_raw)
-    .collect()
 }
 
 #[cfg(test)]

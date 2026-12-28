@@ -8,6 +8,7 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Context, SharedString, Window, div};
 
+use super::all_fans::missing_curves;
 use super::{Data, Page};
 use crate::components::confirm::{Confirmation, confirm};
 use crate::components::locked::locked_control;
@@ -128,6 +129,17 @@ pub(super) fn write_line(setting: Setting, cx: &App) -> Option<AnyElement> {
     Some(line.into_any_element())
 }
 
+/// Why curves cannot be applied, said before anyone is asked to confirm.
+fn curve_lock(cooling: Cooling, missing: bool) -> Option<&'static str> {
+    if !cooling.on {
+        return None;
+    }
+    if !cooling.has_return_mode {
+        return Some(NO_RETURN_MODE);
+    }
+    missing.then_some("Every fan needs a curve first.")
+}
+
 impl Page {
     /// Sends every curve in use. The loop needs a mode to go back to first.
     pub(super) fn apply_curves(
@@ -136,10 +148,9 @@ impl Page {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let cooling = cooling(cx);
-        if cooling.on && !cooling.has_return_mode {
-            return locked_control("apply-curve", "Apply", NO_RETURN_MODE, window, cx)
-                .into_any_element();
+        let missing = missing_curves(&self.draft, &data.snapshot.fans).is_some();
+        if let Some(why) = curve_lock(cooling(cx), missing) {
+            return locked_control("apply-curve", "Apply", why, window, cx).into_any_element();
         }
         let curves = self.draft.saved(&data.snapshot.temperatures);
         let fans = &data.snapshot.fans;
@@ -239,6 +250,27 @@ mod tests {
         until(cx, |control| {
             !control.curves_running() && control.mode_code(1).is_some()
         });
+    }
+
+    #[test]
+    fn curves_are_locked_before_the_question_when_a_fan_has_none() {
+        let with = |on, has_return_mode| Cooling {
+            on,
+            busy: false,
+            curves_running: false,
+            has_return_mode,
+            overclocking: false,
+            tcc_range: None,
+        };
+
+        assert_eq!(
+            curve_lock(with(true, true), true),
+            Some("Every fan needs a curve first.")
+        );
+        assert_eq!(curve_lock(with(true, true), false), None);
+        assert_eq!(curve_lock(with(true, false), true), Some(NO_RETURN_MODE));
+        // With control off the button is locked for that already.
+        assert_eq!(curve_lock(with(false, false), true), None);
     }
 
     #[gpui_kit::test]

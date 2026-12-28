@@ -2,6 +2,7 @@
 //! change and save them. Nothing here is applied to the machine.
 
 mod actions;
+mod choice;
 mod detail;
 mod edit;
 mod hardware;
@@ -21,9 +22,10 @@ use gpui_kit::prelude::*;
 use gpui_kit::{App, Context, Div, ElementId, Entity, SharedString, Subscription, Window};
 
 use crate::components::reveal::Reveal;
+use crate::components::simple_choices::SimpleChoice;
 use crate::service::{self, NameDraft, Request};
 use hardware::Hardware;
-use menus::{Menu, Menus};
+use menus::ModeMenu;
 
 const UNUSABLE: &str = "The settings file cannot be used, so no profile can be shown or changed.";
 
@@ -40,7 +42,9 @@ pub struct Page {
     selected: String,
     hardware: Hardware,
     name: Entity<InputState>,
-    menus: Menus,
+    menu: ModeMenu,
+    /// Whether the settings "Custom" opens are on screen.
+    custom_open: bool,
     /// Scrolls the page to the control the keyboard moved to.
     reveal: Reveal,
     /// Why the last edit did nothing.
@@ -79,7 +83,8 @@ impl Page {
             selected: String::new(),
             hardware: Hardware::default(),
             name,
-            menus: Menus::new(window, cx),
+            menu: ModeMenu::new(window, cx),
+            custom_open: false,
             reveal: Reveal::default(),
             notice: None,
             _subscriptions: subscriptions,
@@ -151,6 +156,8 @@ impl Page {
         self.name
             .update(cx, |input, cx| input.set_value(name, window, cx));
         self.notice = None;
+        let fans = self.profile().and_then(|profile| profile.fans.as_ref());
+        self.custom_open = choice::marked(fans) == Some(SimpleChoice::Custom);
         service::send(Request::NameDraft(None), cx);
         cx.notify();
     }
@@ -190,12 +197,12 @@ impl Page {
         block.flex().flex_col().child(control)
     }
 
-    /// Stores what was chosen in a menu.
-    fn pick(&mut self, menu: Menu, value: Option<u16>, cx: &mut Context<Self>) {
+    /// Stores what was chosen in the mode menu.
+    fn pick_mode(&mut self, value: Option<u16>, cx: &mut Context<Self>) {
         let byte = value.and_then(|value| u8::try_from(value).ok());
-        self.menus.forget(menu);
+        self.menu.forget();
         cx.notify();
-        self.set_mode(menu, byte, cx);
+        self.set_mode(byte, cx);
     }
 
     /// Changes the selected profile.

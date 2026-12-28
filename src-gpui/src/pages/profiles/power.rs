@@ -1,16 +1,28 @@
-//! Power mode and fan curves. A profile holds both or neither.
+//! The profile's cooling choice: four cards, and what "Custom" opens.
 
 use alien_core::{FanSettings, PowerModes, Profile};
-use gpui_kit::component::Disableable as _;
-use gpui_kit::component::switch::Switch;
+use gpui_kit::component::select::Select;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Context, Window};
+use gpui_kit::{AnyElement, Context, Pixels, Window, div, px};
 
-use super::detail::{column, explained, note, section, with_reason};
-use super::menus::Menu;
-use super::{Page, words};
+use super::Page;
+use super::choice::{chosen, marked};
+use super::detail::{column, note, row, section, with_reason};
+use super::words;
 use crate::components::explain::explain;
 use crate::components::explanations::profiles as texts;
+use crate::components::simple_choices::{
+    Blocked, Marks, Shown, SimpleChoice, choice_cards, choice_row,
+};
+
+/// Narrower than three cards, so that the four stand two by two.
+const CARDS_WIDTH: Pixels = px(640.);
+const LABEL_WIDTH: Pixels = px(200.);
+const MENU_WIDTH: Pixels = px(240.);
+
+const UNCHOSEN: &str = "Nothing chosen yet. Pick one.";
+const KEPT: &str = "This is what the profile keeps. Picking changes nothing on the computer now.";
+const SHARED_CURVES: &str = "No curves of its own, so the shared curves are used.";
 
 impl Page {
     pub(super) fn power(
@@ -20,106 +32,122 @@ impl Page {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let unusable = self.hardware.fans;
-        let own = Switch::new("own-fans")
-            .label("Give this profile its own power and fan settings")
-            .checked(profile.fans.is_some())
-            .disabled(unusable.is_some())
-            .on_click(cx.listener(|page, &on: &bool, window, cx| {
-                page.set_own_fans(on, window, cx);
-            }));
-        let explanation = if profile.fans.is_some() {
-            "On: this profile has its own settings. Turning it off deletes its modes and curves."
-        } else {
-            "Off: the settings shared by all profiles are used."
-        };
-        let own = explain(
-            "explain-own-fans",
-            "Own settings",
-            texts::KEEP_FAN_SETTINGS,
-            own,
-        );
-        let own = explained(with_reason(own, unusable), explanation, cx);
+        let marked = marked(profile.fans.as_ref());
+        let line = if marked.is_some() { KEPT } else { UNCHOSEN };
         let body = column()
             .children(unusable.map(|reason| note(reason, cx)))
-            .child(self.revealed("reveal-own-fans", own, window, cx));
-        let Some(fans) = &profile.fans else {
-            return section("Power mode", body, cx);
-        };
-        let without_plugged_in = fans.power_modes().is_none();
-        let disabled = unusable.is_some();
-        let body = body
-            .child(self.menu(
-                "Plugged in",
-                Menu::PluggedIn,
-                disabled,
-                unusable,
-                window,
-                cx,
-            ))
-            .child(self.menu(
-                "On battery",
-                Menu::Battery,
-                disabled || without_plugged_in,
-                unusable,
-                window,
-                cx,
-            ));
-        section("Power mode", body, cx)
-    }
-
-    /// Turning the settings off asks first if there is something to lose.
-    pub(super) fn set_own_fans(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let fans = self.profile().and_then(|profile| profile.fans.as_ref());
-        if !on && fans.is_some_and(|fans| *fans != FanSettings::default()) {
-            let change = format!(
-                "The power modes and fan curves of \"{}\" are deleted.",
-                self.selected
-            );
-            let title = "Use the shared settings";
-            self.ask(
-                title,
-                "Delete",
-                vec![change.into()],
-                window,
-                cx,
-                |page, _, cx| {
-                    page.change(|profile| profile.fans = None, cx);
-                },
-            );
+            .child(self.cards(marked, window, cx))
+            .child(note(line, cx));
+        let body = if self.custom_open {
+            body.child(self.mode_menu(window, cx))
         } else {
-            self.change(|profile| profile.fans = on.then(FanSettings::default), cx);
-        }
+            body
+        };
+        section("Power and fans", body, cx)
     }
 
-    /// Nothing to show unless the profile holds curves.
+    fn cards(
+        &self,
+        marked: Option<SimpleChoice>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let unusable = self.hardware.fans;
+        let shown = Shown {
+            selected: marked,
+            custom_open: self.custom_open,
+        };
+        let page = cx.entity();
+        let cards = choice_cards(
+            Marks::Kept,
+            shown,
+            |_| unusable.map(|_| Blocked::SaidElsewhere),
+            move |choice, _, cx| page.update(cx, |page, cx| page.pick_choice(choice, cx)),
+            cx,
+        );
+        let cards = cards.map(|(choice, card)| {
+            let slot = choice as usize;
+            let card = explain(
+                ("explain-choice", slot),
+                choice.name(),
+                texts::KEEP_CHOICE,
+                card,
+            )
+            .above();
+            self.revealed(
+                ("reveal-choice", slot),
+                with_reason(card, unusable),
+                window,
+                cx,
+            )
+        });
+        div()
+            .max_w(CARDS_WIDTH)
+            .child(choice_row(cards))
+            .into_any_element()
+    }
+
+    fn mode_menu(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let unusable = self.hardware.fans;
+        let select = Select::new(self.menu.state())
+            .accessibility_label("Plugged in")
+            .disabled(unusable.is_some());
+        // Above, where it does not cover the open list.
+        let select = explain("explain-menu", "Plugged in", texts::PLUGGED_IN, select).above();
+        let line = row()
+            .child(div().w(LABEL_WIDTH).child("Plugged in"))
+            .child(div().w(MENU_WIDTH).child(with_reason(select, unusable)));
+        self.revealed("reveal-menu", line, window, cx)
+            .into_any_element()
+    }
+
+    /// Stores the card pressed. "Custom" also opens and closes its settings.
+    pub(super) fn pick_choice(&mut self, choice: SimpleChoice, cx: &mut Context<Self>) {
+        let Some(profile) = self.profile().filter(|_| self.hardware.fans.is_none()) else {
+            return;
+        };
+        let before = marked(profile.fans.as_ref());
+        let fans = profile.fans.clone().unwrap_or_default();
+        let shown = before == Some(SimpleChoice::Custom) && self.custom_open;
+        self.custom_open = choice == SimpleChoice::Custom && !shown;
+        if before != Some(choice)
+            && let Some(fans) = chosen(&fans, choice)
+        {
+            self.change(|profile| profile.fans = Some(fans), cx);
+        }
+        cx.notify();
+    }
+
+    /// The curves of a "Custom" profile. Nothing to show while it is closed.
     pub(super) fn fans(&self, profile: &Profile, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let curves = profile.fans.as_ref()?.curves();
-        if curves.is_empty() {
+        if !self.custom_open {
             return None;
         }
-        let lines: Vec<_> = curves
+        let curves = profile.fans.as_ref().map_or(&[][..], FanSettings::curves);
+        let mut lines: Vec<_> = curves
             .iter()
             .map(|saved| note(words::curve(saved, &self.hardware.fan_names), cx))
             .collect();
+        if lines.is_empty() {
+            lines.push(note(SHARED_CURVES.to_owned(), cx));
+        }
         Some(section("Fans", column().children(lines), cx))
     }
 
-    /// The battery mode only exists beside a plugged-in one.
-    pub(super) fn set_mode(&mut self, menu: Menu, raw: Option<u8>, cx: &mut Context<Self>) {
+    /// Changes the plugged-in mode. The choice and the curves stay.
+    pub(super) fn set_mode(&mut self, raw: Option<u8>, cx: &mut Context<Self>) {
         let Some(fans) = self.profile().and_then(|profile| profile.fans.as_ref()) else {
             return;
         };
-        let modes = match (menu, fans.power_modes(), raw) {
-            (Menu::Battery, Some(modes), battery) => Some(PowerModes { battery, ..modes }),
-            (Menu::PluggedIn, modes, Some(ac)) => Some(PowerModes {
-                ac,
-                battery: modes.and_then(|modes| modes.battery),
-            }),
-            _ => None,
-        };
+        let battery = fans.power_modes().and_then(|modes| modes.battery);
+        let modes = raw.map(|ac| PowerModes { ac, battery });
+        let cooling = fans.cooling();
         // The curves were accepted once, so they are accepted again.
         if let Ok(fans) = FanSettings::new(modes, fans.curves().to_vec()) {
-            self.change(|profile| profile.fans = Some(fans), cx);
+            self.change(
+                |profile| profile.fans = Some(fans.with_cooling(cooling)),
+                cx,
+            );
         }
     }
 }

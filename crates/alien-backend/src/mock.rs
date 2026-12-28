@@ -153,6 +153,8 @@ impl ReadBackend for MockBackend {
                 name: "Chassis".to_owned(),
                 light_count: 1,
             }],
+            keyboard_not_found: false,
+            names_unchecked: false,
         })
     }
 }

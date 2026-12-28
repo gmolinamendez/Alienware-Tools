@@ -25,7 +25,7 @@ fn within<T: Send + 'static>(
 }
 
 /// The next event that is not a step's reading.
-fn next(received: &Receiver<LoopEvent>) -> Result<LoopEvent, RecvTimeoutError> {
+pub(super) fn next(received: &Receiver<LoopEvent>) -> Result<LoopEvent, RecvTimeoutError> {
     loop {
         match received.recv_timeout(DEADLINE)? {
             LoopEvent::Tick { .. } => {}

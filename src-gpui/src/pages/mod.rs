@@ -1,5 +1,6 @@
 //! One file per page. Page authors edit only their own file.
 
+mod age;
 mod fans;
 mod lighting;
 mod overview;

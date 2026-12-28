@@ -113,8 +113,19 @@ pub struct DetectedZone {
     pub light_count: usize,
 }
 
+impl DetectedZone {
+    /// A group the app adds itself: every listed light but the power buttons.
+    /// Registry zones are numbered from 0x10000 up, far below this.
+    pub const ALL_LIGHTS: u32 = u32::MAX;
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LightingInventory {
     pub devices: Vec<DetectedDevice>,
     pub zones: Vec<DetectedZone>,
+    /// The model is known to have a keyboard light, but its number is not.
+    pub keyboard_not_found: bool,
+    /// A light is named after the table of known models, which was made from
+    /// other units. The name may be wrong until someone has checked it.
+    pub names_unchecked: bool,
 }

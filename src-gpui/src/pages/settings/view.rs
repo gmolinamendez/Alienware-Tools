@@ -168,10 +168,14 @@ impl Page {
     }
 
     /// Why nothing can be changed, or else that there is nothing to save by
-    /// hand. About has nothing to change.
-    fn about_saving(&self, cx: &App) -> Option<&'static str> {
-        let editable = self.section != Section::About;
-        super::unavailable(cx).or_else(|| editable.then_some(SAVED_BY_ITSELF))
+    /// hand. About has nothing to change, and the banner speaks for a save
+    /// that cannot be made.
+    pub(super) fn about_saving(&self, cx: &App) -> Option<&'static str> {
+        super::unavailable(cx).or_else(|| {
+            let service = service::state(cx);
+            let saves = service.read(cx).config().save_problem().is_none();
+            (saves && self.section != Section::About).then_some(SAVED_BY_ITSELF)
+        })
     }
 
     fn read_error(&self, cx: &mut Context<Self>) -> impl IntoElement {

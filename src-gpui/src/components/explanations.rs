@@ -146,6 +146,14 @@ pub mod profiles {
     pub const COPY_FROM_ACTIVE: &str =
         "Replaces part of this profile with the active one, after you confirm.";
     pub const DEVICE_EFFECTS: &str = "Effects the keyboard runs on its own with this profile.";
+    pub const PROFILE: &str = "Shows what this profile holds. It does not use the profile.";
+    pub const NAME: &str = "The name of this profile. Press Enter or leave the field to rename it.";
+    pub const PLUGGED_IN: &str =
+        "The power mode this profile keeps for when the computer is plugged in.";
+    pub const ON_BATTERY: &str = "The power mode this profile keeps for battery power.";
+    pub const RESET_LIGHTS: &str =
+        "Removes the light colours this profile keeps. You are asked first.";
+    pub const SAVE: &str = "Writes your changes to the settings file, so they are there next time.";
 }
 
 #[cfg(test)]

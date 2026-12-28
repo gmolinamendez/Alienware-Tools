@@ -17,6 +17,7 @@ use crate::components::empty::empty_state;
 use crate::service::{self, Request, Setting};
 use crate::theme::size::*;
 
+const NOT_SAVED: &str = "Your curves are kept until you close the app. Saving them comes later.";
 const MONITORING_OFF: &str = "Monitoring is off";
 const SIDE_WIDTH: Pixels = px(280.);
 const WIDE_SIDE_WIDTH: Pixels = px(360.);
@@ -61,6 +62,7 @@ impl Render for Page {
             .child(lists)
             .child(self.curve_column(&data, window, cx))
             .child(self.tuning_column(&data, window, cx));
+        let open = self.custom_open;
         // Grows to fill a tall window and keeps its height in a short one.
         let content = div()
             .flex_grow(1.)
@@ -70,10 +72,15 @@ impl Render for Page {
             .gap(SPACE_3)
             .p(padding)
             .child({
-                let bar = self.mode_bar(&data, window, cx);
-                self.reveal.block("mode-bar", window, cx).child(bar)
+                let top = self.simple_top(&data, cx);
+                self.reveal.block("choices", window, cx).child(top)
             })
-            .child(columns);
+            .when(open, |content| {
+                let bar = self.mode_bar(&data, window, cx);
+                content
+                    .child(self.reveal.block("mode-bar", window, cx).child(bar))
+                    .child(columns)
+            });
         let scrolled = div()
             .id("fans-page")
             .track_scroll(&self.reveal.scroll)
@@ -199,7 +206,21 @@ impl Page {
                 notes.child(line("Boost drops as temperature rises", warning))
             })
             .children(self.notice.map(|notice| line(notice, warning)))
-            .children(missing.map(|message| div().text_color(warning).child(message)))
+            .children(missing.map(|message| {
+                // Once, and with the quick way out.
+                let message = format!("{message} \"Copy to all fans\" is the quick way.");
+                div()
+                    .text_color(warning)
+                    .debug_selector(|| "curves-missing".into())
+                    .child(message)
+            }))
+            .child(
+                div()
+                    .text_size(TYPE_LABEL)
+                    .text_color(muted)
+                    .debug_selector(|| "curves-not-saved".into())
+                    .child(NOT_SAVED),
+            )
             .child(values)
     }
 

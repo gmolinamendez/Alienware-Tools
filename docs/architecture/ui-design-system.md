@@ -590,6 +590,19 @@ user enables control. This is a deliberate change of behaviour.
 - **Lighting:** every write to a light device.
 - **System:** display refresh rate, AWCC service, start with Windows.
 
+**Four choices** (`components/simple_choices`), at the top of the Fans tab under the readings:
+Quiet, Balanced, Maximum fans and Custom, each with an icon, its name and one sentence. The mark
+follows what the computer is doing, never the last press; the one in force is not greyed even when it
+cannot be pressed. A press asks once, and with control off also turns it on. Quiet (code 163) and
+Balanced (160) work only once their power state has been seen; while both are unknown one line under
+the row says so, with "Open Custom". Other reasons are written inside the card. With control off Maximum fans is offered when a way back
+is expected, and is checked again once control is on. Everything else
+opens under Custom and can be closed again; running user curves open it.
+
+**First version.** Drawn curves are not saved, and a line beside the curve Apply says so. The
+Overclocking card is hidden and the CPU boost Apply is locked with "Changing this is not available
+yet.", until the app can write them. Curve Apply is locked while a fan has no curve.
+
 **Power mode menu.** The modes the machine reports, without Manual: manual fan mode is reached only
 through Maximum fans and curves. While curves run nothing is preselected.
 

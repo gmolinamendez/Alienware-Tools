@@ -12,7 +12,7 @@ use gpui_kit::{Context, Subscription, Window};
 use crate::components::confirm::{Confirmation, confirm};
 use crate::service::{self, Phase, Request};
 
-pub(crate) use written::written;
+pub(crate) use written::{written, written_as};
 
 const STUCK: &str = "The computer is, or may be, in manual fan mode.";
 const WHAT_NOW: &str = "Try again, or use the G-Mode key on the keyboard.";

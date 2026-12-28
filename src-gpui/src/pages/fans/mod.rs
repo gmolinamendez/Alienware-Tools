@@ -4,8 +4,15 @@
 mod all_fans;
 mod apply;
 #[cfg(test)]
+mod choice_stuck_tests;
+#[cfg(test)]
+mod choice_tests;
+mod choices;
+#[cfg(test)]
 mod control_tests;
 mod draft;
+#[cfg(test)]
+mod first_version_tests;
 mod geometry;
 mod maximum;
 mod menu_item;
@@ -14,6 +21,7 @@ mod overclocking;
 mod paint;
 mod plot;
 mod processor;
+mod result;
 mod side;
 #[cfg(test)]
 mod tab_tests;
@@ -41,6 +49,7 @@ use gpui_kit::{
 use crate::backend::backend;
 use crate::components::confirm::{Confirmation, confirm};
 use crate::components::reveal::Reveal;
+use crate::components::simple_choices::SimpleChoice;
 use crate::service::{self, Request};
 use crate::theme;
 use draft::{Draft, Refusal};
@@ -79,6 +88,16 @@ pub struct Page {
     chosen_state: Option<usize>,
     mode_menu: Option<ModeMenu>,
     curves_ran: bool,
+    own_curves_shown: bool,
+    /// A choice waiting for control to be on.
+    pending: Option<SimpleChoice>,
+    /// The card behind the latest write, so that its result carries its name.
+    pressed: Option<SimpleChoice>,
+    was_on: bool,
+    /// Off while the app cannot write what the card holds.
+    shows_overclocking: bool,
+    /// Whether the rest of the page, under "Custom", is shown.
+    custom_open: bool,
     columns: Vec<Column>,
     /// Why the last edit did nothing.
     notice: Option<Refusal>,
@@ -125,6 +144,12 @@ impl Page {
             chosen_state: None,
             mode_menu: None,
             curves_ran: false,
+            own_curves_shown: false,
+            pending: None,
+            pressed: None,
+            was_on: false,
+            shows_overclocking: false,
+            custom_open: false,
             columns: Vec::new(),
             notice: None,
             plot_focus: cx.focus_handle().tab_stop(true),
@@ -169,12 +194,21 @@ impl Page {
             self.chosen_state = None;
         }
         self.curves_ran = running;
+        // The page opens on the user's own curves; it can be closed again.
+        let control = service.control();
+        let own_curves = control.curves_confirmed() && !control.fans_at_full();
+        if own_curves && !self.own_curves_shown {
+            self.custom_open = true;
+        }
+        self.own_curves_shown = running && (self.own_curves_shown || own_curves);
         let busy = service.control().in_flight();
         // Something was just applied or put back.
         if std::mem::replace(&mut self.control_busy, busy) && !busy {
             service::send(Request::Refresh, cx);
             self.read_boost(cx);
         }
+        self.forget_press_when_off(cx);
+        self.apply_pending(cx);
         cx.notify();
     }
 

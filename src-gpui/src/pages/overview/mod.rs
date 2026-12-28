@@ -1,4 +1,4 @@
-//! Overview page: temperature and fan tiles, the power modes, temperature
+//! Overview page: temperature and fan tiles, the present power mode, temperature
 //! history, and the cooling and lighting summaries. It shows the service's
 //! readings and changes no mode.
 

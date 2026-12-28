@@ -221,6 +221,9 @@ impl Service {
             modes.remembered
         });
         // A new loop, or new curves for the running one.
+        if report.plan.is_some() || !report.curves_running {
+            control.full_fans = None;
+        }
         if report.plan.is_some() {
             self.driver.curves_pending = report.plan;
             self.driver.full_given = self.driver.full_asked;
@@ -321,8 +324,8 @@ impl Service {
                         Some(false) => WriteOutcome::Unconfirmed,
                         _ => WriteOutcome::Confirmed,
                     };
-                    self.control.full_fans =
-                        self.driver.full_given && matches!(outcome, WriteOutcome::Confirmed);
+                    let confirmed = matches!(outcome, WriteOutcome::Confirmed);
+                    self.control.full_fans = confirmed.then_some(self.driver.full_given);
                     self.control.last_write = Some(curves_write(outcome));
                 }
                 self.telemetry.accept_step(reading);
@@ -342,6 +345,7 @@ impl Service {
 
     fn loop_ended(&mut self, report: LoopReport, cx: &mut Context<Self>) {
         self.control.curves_running = false;
+        self.control.full_fans = None;
         self.control.old_app_running = false;
         self.driver.events = None;
         self.driver.curves_pending = None;
@@ -467,7 +471,16 @@ impl super::Control {
         };
     }
 
+    /// A success from before says nothing about a computer control has left.
+    /// A failure stays, also when it is what ended control.
     fn disabled(&mut self, result: Disabled) {
+        if let Some(LastWrite {
+            outcome: WriteOutcome::Confirmed,
+            ..
+        }) = self.last_write
+        {
+            self.last_write = None;
+        }
         self.stuck = match &result {
             Err(alien_backend::DisableError::StillInManualMode { fans_at_full }) => {
                 Some(Some(*fans_at_full))
@@ -490,3 +503,25 @@ impl super::Control {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod disable_tests {
+    use super::super::Control;
+    use super::*;
+
+    fn after_disable(outcome: WriteOutcome) -> bool {
+        let mut control = Control {
+            last_write: Some(curves_write(outcome)),
+            ..Control::default()
+        };
+        control.disabled(Ok(Default::default()));
+        control.last_write.is_some()
+    }
+
+    #[test]
+    fn ending_control_forgets_a_success_and_keeps_a_failure() {
+        assert!(!after_disable(WriteOutcome::Confirmed));
+        assert!(after_disable(WriteOutcome::Unconfirmed));
+        assert!(after_disable(WriteOutcome::NotStarted("no".into())));
+    }
+}

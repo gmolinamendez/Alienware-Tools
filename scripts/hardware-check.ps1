@@ -28,6 +28,11 @@ $ReleaseSha256 = '533B2366E13217E3347D5163C21EAF91A4F2295FD5EDFB33CFF33AFE006C34
 $ReadCommands = @('rpm', 'maxrpm', 'getfans', 'getfans=raw', 'temp', 'getpower', 'gmode', 'gettcc', 'getxmp')
 $PowerModeLine = '^Power mode: .+ \((?<raw>[0-9a-fA-F]+)\)$'
 $TooHot = 85
+# A value outside this range is no temperature: some sensors report nonsense.
+$LowestPossible = -40
+$HighestPossible = 150
+$ProcessorName = '\bCPU\b|\bI[3579]\b|Ryzen|\bCore(\(TM\))? Ultra\b'
+$impossibleSensors = @{}
 $SlowestAllowedMs = 5000
 $Reopen = 'Open the old AlienFan app again now.'
 $Restore = 'In it you can then tick "Restore power mode" and pick your own mode again, if you want to.'
@@ -67,6 +72,8 @@ function Invoke-Tool([string[]]$commands) {
     $output = $process.StandardOutput.ReadToEndAsync()
     if (-not $process.WaitForExit($SlowestAllowedMs)) {
         $process.Kill()
+        # Until it has gone, the copy it runs from cannot be deleted.
+        $process.WaitForExit()
         Stop-Check 'the tool did not answer within 5 seconds.'
     }
     $clock.Stop()
@@ -79,6 +86,39 @@ function Invoke-Tool([string[]]$commands) {
     return [pscustomobject]@{ Lines = $lines; Milliseconds = [int]$clock.ElapsedMilliseconds }
 }
 
+# The sensor and value of a temperature line, or nothing for any other line.
+function Get-Sensor([string]$line) {
+    if ($line -match '^(Fan|Power mode)' -or $line -notmatch '^(?<name>[^:]+): (?<value>-?\d+)$') { return }
+    $degrees = [long]0
+    # A number too long even for [long] is impossible too.
+    $possible = [long]::TryParse($Matches.value, [ref]$degrees) -and
+        $degrees -ge $LowestPossible -and $degrees -le $HighestPossible
+    return [pscustomobject]@{ Name = $Matches.name; Value = $Matches.value; Degrees = $degrees; Possible = $possible }
+}
+
+# Notes an impossible value once for each sensor, and stops on real heat.
+function Assert-Temperature($sensor) {
+    if (-not $sensor.Possible) {
+        if (-not $impossibleSensors.ContainsKey($sensor.Name)) {
+            $impossibleSensors[$sensor.Name] = $true
+            Add-Line "Impossible value from '$($sensor.Name)': $($sensor.Value). It is no temperature and is ignored."
+        }
+    }
+    elseif ($sensor.Degrees -ge $TooHot) {
+        Stop-Check "a temperature reached $($sensor.Degrees) C on '$($sensor.Name)'. Let the computer cool down."
+    }
+}
+
+# Without a believable processor temperature the computer cannot be watched.
+function Assert-ProcessorSeen($lines) {
+    $sensors = @($lines | ForEach-Object { Get-Sensor $_ })
+    $processors = @($sensors | Where-Object { $_.Name -match $ProcessorName -and $_.Possible -and $_.Degrees -gt 0 })
+    if ($processors.Count -eq 0) {
+        $seen = @($sensors | ForEach-Object { "'$($_.Name)' $($_.Value)" }) -join ', '
+        Stop-Check "no processor sensor gave a believable temperature. Sensors: $seen"
+    }
+}
+
 # Stops on anything that makes it unsafe to go on.
 function Assert-Safe($lines) {
     foreach ($line in $lines) {
@@ -87,8 +127,9 @@ function Assert-Safe($lines) {
             if ([Convert]::ToInt32($Matches.raw, 16) -eq 0) { Stop-Check 'the computer is in Manual mode, so nothing controls the fans.' }
         }
         elseif ($line -eq 'G-mode is On') { Stop-Check 'G-Mode is on. Turn it off with the G-Mode key on the keyboard.' }
-        elseif ($line -notmatch '^Fan' -and $line -match '^[^:]+: (?<degrees>-?\d+)$') {
-            if ([int]$Matches.degrees -ge $TooHot) { Stop-Check "a temperature reached $($Matches.degrees) C. Let the computer cool down." }
+        else {
+            $sensor = Get-Sensor $line
+            if ($sensor) { Assert-Temperature $sensor }
         }
     }
 }
@@ -96,6 +137,7 @@ function Assert-Safe($lines) {
 function Read-Safely([string[]]$commands) {
     $result = Invoke-Tool $commands
     Assert-Safe $result.Lines
+    if ($commands -contains 'temp') { Assert-ProcessorSeen $result.Lines }
     return $result
 }
 
@@ -107,13 +149,13 @@ function Add-Timings([string]$what, [int[]]$times) {
 
 # The index of each power mode, asked the way the tool asks it. Reads only.
 function Add-PowerModeTable {
-    $awcc = Get-CimInstance -Namespace root\WMI -ClassName AWCCWmiMethodFunction | Select-Object -First 1
+    $awcc = Get-CimInstance -Namespace root\WMI -ClassName AWCCWmiMethodFunction -OperationTimeoutSec 5 | Select-Object -First 1
     if ($null -eq $awcc) { Stop-Check 'the power mode table could not be read.' }
     Add-Line 'Power mode index -> ID'
     Add-Line '0 -> 0x00 (Manual)'
     $index = 1
     for ($i = 0; $i -lt 64; $i++) {
-        $value = (Invoke-CimMethod -InputObject $awcc -MethodName Thermal_Information -Arguments @{ arg2 = [uint32](3 + 256 * $i) }).argr
+        $value = (Invoke-CimMethod -InputObject $awcc -MethodName Thermal_Information -Arguments @{ arg2 = [uint32](3 + 256 * $i) } -OperationTimeoutSec 5).argr
         if ($null -eq $value -or $value -eq 0 -or $value -eq -1 -or $value -eq [uint32]::MaxValue) { break }
         if ($value -ge 0xA0 -and $value -lt 0x100) {
             Add-Line ('{0} -> 0x{1:X2}' -f $index, $value)
@@ -157,6 +199,24 @@ function Test-Start {
     Add-Line 'Lighting tool: not run by this script.'
 }
 
+# Asking wakes the graphics card. It gets the same time limit as the tool.
+function Get-GpuTemperature([string]$query) {
+    $start = New-Object System.Diagnostics.ProcessStartInfo
+    $start.FileName = $query
+    $start.Arguments = '--query-gpu=temperature.gpu --format=csv,noheader'
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $process = [System.Diagnostics.Process]::Start($start)
+    $output = $process.StandardOutput.ReadToEndAsync()
+    if (-not $process.WaitForExit($SlowestAllowedMs)) {
+        $process.Kill()
+        $process.WaitForExit()
+        return '--'
+    }
+    return $output.Result.Trim()
+}
+
 function Test-SleepingGpu {
     Show-Step 'Step 2 of 3: temperatures while the graphics card sleeps (about 30 seconds)'
     Write-Host '  Close games and video, and unplug external screens.'
@@ -166,12 +226,12 @@ function Test-SleepingGpu {
         (Read-Safely @('temp')).Lines | Where-Object { $_ -match '^[^:]+: -?\d+$' } | ForEach-Object { Add-Line "  $_" }
         Start-Sleep -Seconds $script:GpuGapSeconds
     }
-    $query = Join-Path $env:SystemRoot 'System32\nvidia-smi.exe'
+    $query = Join-Path ([Environment]::GetFolderPath('Windows')) 'System32\nvidia-smi.exe'
     if ($Rehearsal -or -not (Test-Path -LiteralPath $query)) {
         Add-Line 'Awake reading: skipped, nvidia-smi was not used.'
         return
     }
-    Add-Line "Graphics card woken: $(& $query --query-gpu=temperature.gpu --format=csv,noheader) C by nvidia-smi"
+    Add-Line "Graphics card woken: $(Get-GpuTemperature $query) C by nvidia-smi"
     (Read-Safely @('temp')).Lines | Where-Object { $_ -match '^[^:]+: -?\d+$' } | ForEach-Object { Add-Line "  $_" }
 }
 
@@ -249,8 +309,9 @@ $script:IdleSeconds = if ($Rehearsal) { 0 } else { 10 }
 $script:SlowPolls = if ($Rehearsal) { 2 } else { 6 }
 $script:FastPolls = if ($Rehearsal) { 2 } else { 10 }
 
-$outcome = 'All read-only checks finished.'
-$failed = $false
+# What stays if the script is stopped with Ctrl+C.
+$outcome = 'STOP: the check was interrupted.'
+$failed = $true
 try {
     Add-Line 'Alienware read-only hardware check'
     Add-Line "Date: $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
@@ -259,31 +320,38 @@ try {
     Test-Start
     Test-SleepingGpu
     Test-Cost
+    $outcome = 'All read-only checks finished.'
+    $failed = $false
 }
 catch {
-    $failed = $true
     $outcome = "$($_.Exception.Message)"
     if ($outcome -notlike 'STOP:*') { $outcome = "STOP: unexpected error: $outcome" }
 }
 finally {
+    # Said first, so that a result file that cannot be written hides none of it.
+    Write-Host ''
+    Write-Host $outcome
+    Write-Host $Reopen -ForegroundColor Yellow
+    Write-Host $Restore
     if ($script:WorkFolder) { Remove-Item -LiteralPath $script:WorkFolder -Recurse -Force -ErrorAction SilentlyContinue }
-}
 
-Add-Line ''
-Add-Line $outcome
-Add-Line $Reopen
-Add-Line $Restore
-# Error texts can carry paths, and paths carry the user name.
-$text = $report -join "`r`n"
-foreach ($private in @($env:USERPROFILE, $env:USERNAME, $env:COMPUTERNAME)) {
-    if ($private) { $text = $text -ireplace [regex]::Escape($private), '(removed)' }
+    Add-Line ''
+    Add-Line $outcome
+    Add-Line $Reopen
+    Add-Line $Restore
+    # Error texts can carry paths, and paths carry the user name.
+    $text = $report -join "`r`n"
+    foreach ($private in @($env:USERPROFILE, $env:USERNAME, $env:COMPUTERNAME)) {
+        if ($private) { $text = $text -ireplace [regex]::Escape($private), '(removed)' }
+    }
+    $file = Join-Path $OutputFolder ("alien-hardware-check-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    try {
+        Set-Content -LiteralPath $file -Value $text -Encoding UTF8
+        Write-Host "Results: $file"
+    }
+    catch {
+        Write-Host 'The result file could not be written. The results follow:'
+        Write-Host $text
+    }
 }
-$file = Join-Path $OutputFolder ("alien-hardware-check-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
-Set-Content -LiteralPath $file -Value $text -Encoding UTF8
-
-Write-Host ''
-Write-Host $outcome
-Write-Host "Results: $file"
-Write-Host $Reopen -ForegroundColor Yellow
-Write-Host $Restore
 if ($failed) { exit 1 }

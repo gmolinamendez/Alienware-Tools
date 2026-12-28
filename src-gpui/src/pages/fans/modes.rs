@@ -7,7 +7,7 @@ use gpui_kit::component::{ActiveTheme as _, IndexPath};
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, Entity, Pixels, Subscription, Window, div, px};
 
-use super::apply::{Change, apply_button, cooling, write_line};
+use super::apply::{Change, Cooling, apply_button, cooling, write_line};
 use super::menu_item::ModeItem;
 use super::processor::{MENU_HEIGHT, MENU_WIDTH, Options};
 use super::{Data, Page};
@@ -59,19 +59,20 @@ fn now(control: &Control, code: Option<u8>) -> String {
     }
 }
 
-/// What the confirmation says, or `None` when the mode is the present one
-/// and there is nothing to apply.
+/// What the confirmation says, or `None` when there is nothing to apply: the
+/// mode is the present one and a mode to go back to is already known. Without
+/// one, applying the present mode is how the user unlocks curves.
 fn change_lines(
     entry: Entry,
     present: Option<u8>,
     current: &str,
-    curves_running: bool,
+    cooling: Cooling,
 ) -> Option<Vec<String>> {
-    if entry.code.is_some() && entry.code == present {
+    if cooling.has_return_mode && entry.code.is_some() && entry.code == present {
         return None;
     }
     let mut lines = vec![format!("Power mode: {current} → {}", describe(entry).0)];
-    if curves_running {
+    if cooling.curves_running {
         lines.push("The fan curves stop.".to_owned());
     }
     Some(lines)
@@ -206,8 +207,7 @@ impl Page {
         let cooling = cooling(cx);
         let menu = self.mode_menu.as_ref();
         let entry = picked.and_then(|index| menu?.entries.iter().find(|e| e.index == index));
-        let lines =
-            entry.and_then(|&entry| change_lines(entry, present, current, cooling.curves_running));
+        let lines = entry.and_then(|&entry| change_lines(entry, present, current, cooling));
         let change = picked.zip(lines).map(|(index, lines)| Change {
             action: "Apply power mode",
             lines: lines.into_iter().map(Into::into).collect(),
@@ -228,8 +228,19 @@ mod tests {
             code: Some(163),
         };
 
-        assert_eq!(change_lines(quiet, Some(163), "Quiet", false), None);
-        let lines = change_lines(quiet, None, "Maximum fans", true).unwrap_or_default();
+        let with = |has_return_mode, curves_running| Cooling {
+            on: true,
+            busy: false,
+            curves_running,
+            has_return_mode,
+            overclocking: false,
+            tcc_range: None,
+        };
+        let apply = |present, current, cooling| change_lines(quiet, present, current, cooling);
+
+        assert_eq!(apply(Some(163), "Quiet", with(true, false)), None);
+        assert!(apply(Some(163), "Quiet", with(false, false)).is_some());
+        let lines = apply(None, "Maximum fans", with(true, true)).unwrap_or_default();
         assert_eq!(
             lines,
             ["Power mode: Maximum fans → Quiet", "The fan curves stop."]

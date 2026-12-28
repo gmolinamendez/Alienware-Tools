@@ -8,7 +8,7 @@ use gpui_kit::{Entity, TestAppContext, VisualTestContext};
 
 use super::Page;
 use super::maximum::flat_out;
-use crate::service::{self, Control, Request};
+use crate::service::{self, Control, Phase, Request};
 
 const DEADLINE: Duration = Duration::from_secs(20);
 
@@ -69,6 +69,34 @@ fn page(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
         panic!("no page");
     };
     (page, cx)
+}
+
+fn off_and_on(cx: &mut TestAppContext) {
+    cx.update(|cx| service::send(Request::DisableControl, cx));
+    until(cx, |control| {
+        control.phase() == Phase::Off && !control.in_flight()
+    });
+    cx.update(|cx| service::send(Request::EnableControl, cx));
+    until(cx, |control| control.phase() == Phase::On);
+}
+
+/// Curves and Maximum fans must not ask for a mode the app already has.
+#[gpui_kit::test]
+fn the_return_mode_is_still_known_after_control_goes_off_and_on(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        crate::backend::init(cx);
+        service::init(None, cx);
+    });
+    ready(cx);
+
+    off_and_on(cx);
+
+    let known = cx.update(|cx| {
+        let service = service::state(cx);
+        let control = service.read(cx).control();
+        (control.return_mode(), control.mode_code(2))
+    });
+    assert_eq!(known, (Some(161), Some(161)));
 }
 
 fn shown(page: &Entity<Page>, cx: &mut VisualTestContext) -> Option<usize> {

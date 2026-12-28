@@ -149,7 +149,7 @@ fn a_chosen_power_mode_ends_the_curves_and_keeps_control_on() -> TestResult {
     assert!(!running.is_running());
 
     assert_eq!(report.exit, LoopExit::PowerMode(1));
-    assert_eq!(report.restore, Restore::StillOn);
+    assert_eq!(report.restore, Restore::StillOn(0xa0));
     assert_eq!(state_of(&rig), (0xa0, [0, 0]));
     assert!(rig.control.set_manual_mode(&permit).is_ok());
     Ok(())

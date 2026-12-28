@@ -50,7 +50,8 @@ pub enum Restore {
     /// Both tries panicked. Call [`CoolingControl::disable`].
     Panicked,
     /// Manual mode was left for a chosen power mode, and control is still on.
-    StillOn,
+    /// Holds the mode's code as read back after that write.
+    StillOn(u8),
 }
 
 /// Sent as it happens, so that the app does not have to poll.

@@ -631,15 +631,18 @@ as written; `{...}` is filled from what the machine reports.
 
 ### 6.1 Return mode
 
-Manual mode and fan boost are refused until the app knows a normal power mode to go back to. The
+The user cannot choose Manual as a power mode: the service refuses it, because nothing would watch
+the fans. Manual mode is reached only through fan curves, which the fan loop watches.
+
+Curves and fan boost are refused until the app knows a normal power mode to go back to. The
 user supplies it by applying a power mode that is neither manual nor G-Mode, and it counts only
 once the machine confirms it. It is asked for once each time the app runs. The app never tries
 power states on its own to find one.
 
-Until then, the Manual mode control, the boost inputs and curve **Apply** are locked, with this
+Until then, the boost inputs and curve **Apply** are locked, with this
 line above them on the Fans tab: "Before using manual fan control, choose a normal power mode. The
 app returns to it when you turn control off." and a button "Choose power mode" that moves focus to
-the mode list. Manual is locked the same way. This lock has its own tooltip, "Choose a normal power mode first.", not the
+the mode list. This lock has its own tooltip, "Choose a normal power mode first.", not the
 read-only one. A profile applied by enabling control or by an automatic path skips its fan boost
 and reports: "Skipped: fan boost. Choose a normal power mode on the Fans tab."
 
@@ -687,6 +690,7 @@ and writes nothing else.
 | Reason | Text |
 |---|---|
 | Control off | "Cooling control is off." |
+| Manual chosen as a power mode | "Manual mode is used only by fan curves." |
 | Old fan app running (checked before control, curves or a power mode are written, with real hardware) | "Close Alienware Fan Control and AlienRGB Control first. Two programs would fight over the fans." |
 | Running programs could not be listed | "The running programs could not be checked, so nothing was started." |
 | A power mode change still running | "The power mode is still changing." |
@@ -701,7 +705,7 @@ and writes nothing else.
 | Backend unavailable or busy | "The hardware service did not respond. Nothing was changed." |
 
 The old app check never holds back a way back: turning control off, every restore, and a normal power
-mode chosen while curves run. It has two accepted limits: a renamed program is not seen, and a program
+mode chosen while the machine is in the manual mode that curves put it in. It has two accepted limits: a renamed program is not seen, and a program
 that starts while curves run is noticed only when it changes something the curves depend on, or when
 this app next writes something new.
 

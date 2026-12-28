@@ -386,13 +386,28 @@ fn noticed_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
 }
 
 #[gpui_kit::test]
-fn manual_mode_the_user_chose_is_not_warned_about(cx: &mut TestAppContext) {
-    ready(cx);
+fn plain_manual_mode_is_refused(cx: &mut TestAppContext) {
+    passes(refused_manual_case(cx));
+}
+
+fn refused_manual_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = ready(cx);
+    let before = backend.mode();
 
     ask(Request::ApplyPowerMode { index: 0 }, cx);
-    pass(Duration::from_secs(10), cx);
 
-    assert!(!read(cx, warns));
+    assert_eq!(backend.mode(), before);
+    assert!(read(cx, |control| matches!(
+        control.last_write(),
+        Some(LastWrite {
+            setting: Setting::PowerMode,
+            outcome: WriteOutcome::NotStarted(_),
+        })
+    )));
+
+    // Nothing was written, so manual mode set by another is still said.
+    other_program(&backend, 0)?;
+    until(cx, warns)
 }
 
 #[gpui_kit::test]
@@ -407,6 +422,8 @@ fn unread_after_leaving_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     until(cx, |control| {
         confirmed(control, Setting::PowerMode) && !control.curves_running()
     })?;
+    // Learned from the read-back of that write, not from a later read.
+    assert_eq!(read(cx, Control::return_mode), backend.mode());
     backend.blind.store(false, Ordering::SeqCst);
 
     other_program(&backend, 0)?;

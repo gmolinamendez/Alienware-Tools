@@ -27,8 +27,8 @@ impl Engine {
     ) -> LoopReport {
         if let LoopExit::PowerMode(index) = exit {
             let left = catch_unwind(AssertUnwindSafe(|| self.leave_for(index)));
-            if left.unwrap_or(false) {
-                let restore = Restore::StillOn;
+            if let Ok(Some(mode)) = left {
+                let restore = Restore::StillOn(mode);
                 return LoopReport { exit, restore };
             }
         }
@@ -70,24 +70,27 @@ impl Engine {
         restore
     }
 
-    /// Whether the chosen mode was reached and the boost taken off.
-    fn leave_for(&self, index: usize) -> bool {
+    /// The code of the chosen mode, if it was reached and the boost taken off.
+    fn leave_for(&self, index: usize) -> Option<u8> {
         let chosen = self.control.set_power_mode(&self.permit, index);
-        let normal = matches!(
-            chosen,
-            Ok(Readback::Confirmed(mode))
-                if mode.raw != PowerMode::MANUAL_RAW && mode.raw != PowerMode::G_MODE_RAW
-        );
+        let is_normal = |code: u8| code != PowerMode::MANUAL_RAW && code != PowerMode::G_MODE_RAW;
+        // Only the read-back of this write says which code the index has.
+        let code = match chosen {
+            Ok(Readback::Confirmed(mode)) if is_normal(mode.raw) => Some(mode.raw),
+            _ => None,
+        }?;
         // One value per fan, as many as the plan has.
         let fans = 0..self.plan.fans().len();
         let none: Vec<Percent> = fans.filter_map(|_| Percent::new(0).ok()).collect();
-        let reset = normal.then(|| self.control.set_fan_boost(&self.permit, &none));
+        let reset = self.control.set_fan_boost(&self.permit, &none);
         // Another program can switch to manual mode at any moment, so the mode
         // is read again with the fans at 0.
-        matches!(reset, Some(Ok(Readback::Confirmed(_))))
-            && self.control.settled_power_mode().is_some_and(|mode| {
-                mode.raw != PowerMode::MANUAL_RAW && mode.raw != PowerMode::G_MODE_RAW
-            })
+        let left = matches!(reset, Ok(Readback::Confirmed(_)))
+            && self
+                .control
+                .settled_power_mode()
+                .is_some_and(|mode| is_normal(mode.raw));
+        left.then_some(code)
     }
 
     fn leave_manual_mode(&self, exit: LoopExit) -> Restore {

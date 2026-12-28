@@ -1,7 +1,12 @@
+use std::sync::Arc;
+
+use alien_backend::{CoolingControl, MockBackend};
 use gpui_kit::TestAppContext;
 
 use super::*;
+use crate::service::control::session::Report;
 use crate::service::state;
+use crate::service::{LastWrite, Setting, WriteOutcome};
 
 /// The loop may still report a step of the curves it had before.
 #[gpui_kit::test]
@@ -52,4 +57,41 @@ fn a_loop_that_ends_turns_control_off_at_once(cx: &mut TestAppContext) {
     });
 
     assert!(!enabled);
+}
+
+/// Started while curves held manual mode, delivered after they were left.
+#[gpui_kit::test]
+fn a_reading_from_before_a_mode_write_is_not_warned_about(cx: &mut TestAppContext) {
+    let backend = Arc::new(MockBackend::default());
+    let shared = backend.clone();
+    cx.update(|cx| {
+        crate::backend::init_with_writer(shared, cx);
+        crate::service::init(None, cx);
+    });
+    cx.run_until_parked();
+    let other = CoolingControl::new(backend);
+    let set_manual = other.enable(false).map(|(permit, _)| {
+        let normal = other.set_power_mode(&permit, 1);
+        (normal, other.set_power_mode(&permit, 0))
+    });
+    assert!(matches!(set_manual, Ok((Ok(_), Ok(_)))));
+
+    cx.update(|cx| {
+        state(cx).update(cx, |service, cx| {
+            service.control.enabled = true;
+            service.read(cx);
+            service.control.expect_mode(&Report {
+                write: Some(LastWrite {
+                    setting: Setting::PowerMode,
+                    outcome: WriteOutcome::Confirmed,
+                }),
+                normal_mode: Some(0xa0),
+                ..Default::default()
+            });
+        })
+    });
+    cx.run_until_parked();
+
+    let warned = cx.update(|cx| state(cx).read(cx).control().manual_not_ours);
+    assert!(!warned);
 }

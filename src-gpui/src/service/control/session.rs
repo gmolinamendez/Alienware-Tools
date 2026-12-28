@@ -20,6 +20,8 @@ use crate::service::timing::{LOOP_INTERVAL, MAX_READING_GAP};
 const CHANGING: &str = "The power mode is still changing.";
 /// The first of the tool's power states.
 const MANUAL_INDEX: usize = 0;
+/// Nothing watches the fans in manual mode unless curves run.
+const NO_PLAIN_MANUAL: &str = "Manual mode is used only by fan curves.";
 
 pub(super) type Disabled = Result<DisableReport, DisableError>;
 
@@ -58,13 +60,10 @@ pub(super) struct Report {
     pub(super) plan: Option<u32>,
     /// The loop was asked to leave for a power mode and has not yet.
     pub(super) leaving: bool,
-    /// A loop ended with control on, so the machine is in a normal mode.
-    pub(super) still_on: bool,
 }
 
 pub(super) struct Session {
     control: Arc<CoolingControl>,
-    backend: Arc<dyn ThermalWriter>,
     permit: Option<CoolingPermit>,
     fans: Option<FanLoop>,
     processes: Processes,
@@ -81,8 +80,7 @@ impl Session {
         sleeps: Arc<AtomicU64>,
     ) -> Self {
         Self {
-            control: Arc::new(CoolingControl::new(backend.clone())),
-            backend,
+            control: Arc::new(CoolingControl::new(backend)),
             permit: None,
             fans: None,
             processes,
@@ -166,7 +164,9 @@ impl Session {
     }
 
     fn ended(&mut self, ended: LoopReport, report: &mut Report) {
-        report.still_on = ended.restore == Restore::StillOn;
+        if let Restore::StillOn(mode) = ended.restore {
+            report.normal_mode = Some(mode);
+        }
         if let Restore::Disabled(result) | Restore::DisabledAfterPanic(result) = ended.restore {
             self.permit = None;
             report.disabled = Some(result);
@@ -174,11 +174,15 @@ impl Session {
     }
 
     fn power_mode(&mut self, index: usize, report: &mut Report) {
+        if index == MANUAL_INDEX {
+            let refused = WriteOutcome::NotStarted(NO_PLAIN_MANUAL.to_owned());
+            report.write = Some(power_write(refused));
+            return;
+        }
+        // Manual mode is ours only while curves run, and a normal mode is the
+        // way back from it: never held back.
         let curves = self.fans.as_ref().is_some_and(FanLoop::is_running);
-        // A normal mode is the way back from our curves: never held back.
-        if (!curves || index == MANUAL_INDEX)
-            && let Some(refused) = self.held_back()
-        {
+        if !curves && let Some(refused) = self.held_back() {
             report.write = Some(power_write(refused));
             return;
         }
@@ -220,16 +224,11 @@ impl Session {
     }
 
     fn left_curves(&mut self, ended: &LoopReport, report: &mut Report) {
-        let stayed_on = ended.restore == Restore::StillOn;
-        if stayed_on {
-            let mode = self.backend.thermal_snapshot().ok();
-            report.normal_mode = mode.and_then(|read| read.power_mode).and_then(normal);
-        }
-        report.write = Some(power_write(if stayed_on {
-            WriteOutcome::Confirmed
-        } else {
-            WriteOutcome::Unconfirmed
-        }));
+        let outcome = match ended.restore {
+            Restore::StillOn(_) => WriteOutcome::Confirmed,
+            _ => WriteOutcome::Unconfirmed,
+        };
+        report.write = Some(power_write(outcome));
     }
 
     fn curves(&mut self, plan: FanPlan, restore_previous: bool, report: &mut Report) {

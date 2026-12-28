@@ -63,6 +63,20 @@ pub struct SavedCurve {
     pub curve: CurveData,
 }
 
+impl SavedCurve {
+    /// Where the sensor of this name is now: at its old position, or else the
+    /// only one of that name.
+    pub fn position_in(&self, sensors: &[TemperatureReading]) -> Option<usize> {
+        let named = |sensor: &TemperatureReading| sensor.name == self.sensor_name;
+        if sensors.get(self.sensor).is_some_and(named) {
+            return Some(self.sensor);
+        }
+        let mut found = sensors.iter().enumerate().filter(|(_, sensor)| named(sensor));
+        let (position, _) = found.next()?;
+        found.next().is_none().then_some(position)
+    }
+}
+
 /// Raw mode codes, as the machine reports them. What manual mode and G-mode
 /// may do is for the backend to decide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

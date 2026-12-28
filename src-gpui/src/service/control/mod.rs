@@ -78,6 +78,14 @@ impl Service {
     }
 }
 
+/// Why `curves` could not be started on what `snapshot` shows.
+pub(super) fn curve_refusal(
+    curves: &[SavedCurve],
+    snapshot: &ThermalSnapshot,
+) -> Option<CurveRefusal> {
+    plan::plan(curves, Some(snapshot)).err()
+}
+
 #[derive(Debug, Default)]
 pub struct Control {
     phase: Phase,

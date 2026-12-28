@@ -27,7 +27,7 @@ home in the five tabs; the placement given is a proposal.
 | Per fan, choose which sensors drive it | Fans, sensor list | Checkbox per sensor |
 | Edit the fan curve per fan and sensor | Fans, curve editor | Section 5 |
 | Remove all curves for the selected fan | Fans, curve toolbar | Confirmed |
-| Power mode: Manual, BIOS modes, G-Mode | Fans, mode bar; Overview (display only) | G-Mode only if supported |
+| Power mode: BIOS modes, G-Mode (Manual only through curves) | Fans, mode bar; Overview (display only) | G-Mode only if supported |
 | Rename a power mode (not Manual, not G-Mode) | Fans, mode bar menu | |
 | Separate power mode on AC and on battery | Fans, mode bar | Backend field `powerStageDC` |
 | CPU boost mode, AC and battery | Fans, Processor card. **Flag** (Windows setting, not fan) | Off, Enabled, Aggressive, Efficient, Efficient aggressive |
@@ -575,8 +575,8 @@ for this fan, calibrate maximum boost, restore default boost. Deactivating a sen
 curve in the draft for the session; legacy does not save inactive curves, so the label says
 "Unused curves are not saved".
 
-A note appears when the mode is not Manual and Forced control is off: "Curves apply only in
-Manual mode."
+Applying curves puts the computer in Manual mode. A note under the editor says so while the mode is
+not Manual: "Apply switches to Manual mode, which the app watches."
 
 ## 6. Safety: read-only first
 
@@ -657,14 +657,17 @@ as written; `{...}` is filled from what the machine reports.
 
 ### 6.1 Return mode
 
-Manual mode and fan boost are refused until the app knows a normal power mode to go back to. The
+The user cannot choose Manual as a power mode: the service refuses it, because nothing would watch
+the fans. Manual mode is reached only through fan curves, which the fan loop watches.
+
+Curves and fan boost are refused until the app knows a normal power mode to go back to. The
 user supplies it by applying a power mode that is neither manual nor G-Mode, and it counts only
 once the machine confirms it. It is asked for once each time the app runs. The app never tries
 power states on its own to find one.
 
-Until then, the Manual mode control, the boost inputs and curve **Apply** are locked, with this
+Until then, the boost inputs and curve **Apply** are locked, with this
 line above them on the Fans tab: "Before using manual fan control, choose a normal power mode. The
-app returns to it when you turn control off.". Manual is locked the same way. This lock has its own tooltip, "Choose a normal power mode first.", not the
+app returns to it when you turn control off." This lock has its own tooltip, "Choose a normal power mode first.", not the
 read-only one. A profile applied by enabling control or by an automatic path skips its fan boost
 and reports: "Skipped: fan boost. Choose a normal power mode on the Fans tab."
 
@@ -712,6 +715,9 @@ and writes nothing else.
 | Reason | Text |
 |---|---|
 | Control off | "Cooling control is off." |
+| Manual chosen as a power mode | "Manual mode is used only by fan curves." |
+| Old fan app running (checked before control, curves or a power mode are written, with real hardware) | "Close Alienware Fan Control and AlienRGB Control first. Two programs would fight over the fans." |
+| Running programs could not be listed | "The running programs could not be checked, so nothing was started." |
 | A power mode change still running | "The power mode is still changing." |
 | G-Mode on | "Turn G-Mode off first." |
 | G-Mode needs the keyboard key | "Turn G-Mode off with the G-Mode key on the keyboard." |
@@ -722,6 +728,15 @@ and writes nothing else.
 | No fan device | "No supported fan hardware." |
 | Not administrator | "Fan control needs administrator rights." |
 | Backend unavailable or busy | "The hardware service did not respond. Nothing was changed." |
+
+The old app check never holds back a way back: turning control off, every restore, and a normal power
+mode chosen while the machine is in the manual mode that curves put it in. It has two accepted limits: a renamed program is not seen, and a program
+that starts while curves run is noticed only when it changes something the curves depend on, or when
+this app next writes something new.
+
+On the R6 and R7 desktops and the Area-51 R2 the tool lists two power states and no manual state, so
+there index 0 is a normal mode, which the app neither offers nor accepts. That is safe, and none of
+them is a target machine.
 
 **After a write was sent.** The interface shows the value read back, never the value requested.
 

@@ -13,10 +13,15 @@ use alien_backend::{
 };
 use alien_core::{PowerMode, Readback};
 
-use super::{LastWrite, Setting, WriteOutcome};
+use super::{LastWrite, Setting, WriteOutcome, other_apps};
+use crate::service::processes::Processes;
 use crate::service::timing::{LOOP_INTERVAL, MAX_READING_GAP};
 
 const CHANGING: &str = "The power mode is still changing.";
+/// The first of the tool's power states.
+const MANUAL_INDEX: usize = 0;
+/// Nothing watches the fans in manual mode unless curves run.
+const NO_PLAIN_MANUAL: &str = "Manual mode is used only by fan curves.";
 
 pub(super) type Disabled = Result<DisableReport, DisableError>;
 
@@ -50,6 +55,8 @@ pub(super) struct Report {
     pub(super) enabled: bool,
     /// A loop is held, running or waiting to be reaped.
     pub(super) curves_running: bool,
+    /// An old app was running when the ended loop was let go of.
+    pub(super) old_app_running: bool,
     /// Which curves the loop was just given: ticks of this plan or a later one
     /// say how they went.
     pub(super) plan: Option<u32>,
@@ -59,9 +66,9 @@ pub(super) struct Report {
 
 pub(super) struct Session {
     control: Arc<CoolingControl>,
-    backend: Arc<dyn ThermalWriter>,
     permit: Option<CoolingPermit>,
     fans: Option<FanLoop>,
+    processes: Processes,
     /// The loop was asked to leave for a power mode.
     leaving: bool,
     /// The power state it is leaving for.
@@ -71,12 +78,16 @@ pub(super) struct Session {
 }
 
 impl Session {
-    pub(super) fn new(backend: Arc<dyn ThermalWriter>, sleeps: Arc<AtomicU64>) -> Self {
+    pub(super) fn new(
+        backend: Arc<dyn ThermalWriter>,
+        processes: Processes,
+        sleeps: Arc<AtomicU64>,
+    ) -> Self {
         Self {
-            control: Arc::new(CoolingControl::new(backend.clone())),
-            backend,
+            control: Arc::new(CoolingControl::new(backend)),
             permit: None,
             fans: None,
+            processes,
             leaving: false,
             leaving_for: 0,
             sleeps,
@@ -112,6 +123,10 @@ impl Session {
 
     fn enable(&mut self, overclocking: bool, report: &mut Report) {
         if self.permit.is_some() {
+            return;
+        }
+        if let Some(refusal) = other_apps::refusal(&(self.processes)()) {
+            report.start_problem = Some(refusal.to_owned());
             return;
         }
         match self.control.enable(overclocking) {
@@ -150,9 +165,13 @@ impl Session {
             self.left_curves(&ended, report);
         }
         self.ended(ended, report);
+        report.old_app_running = other_apps::old_fan_app_runs(&(self.processes)());
     }
 
     fn ended(&mut self, ended: LoopReport, report: &mut Report) {
+        if let Restore::StillOn(mode) = ended.restore {
+            report.normal_mode = Some(mode);
+        }
         if let Restore::Disabled(result) | Restore::DisabledAfterPanic(result) = ended.restore {
             self.permit = None;
             report.disabled = Some(result);
@@ -160,6 +179,21 @@ impl Session {
     }
 
     fn power_mode(&mut self, index: usize, report: &mut Report) {
+        if index == MANUAL_INDEX {
+            let refused = WriteOutcome::NotStarted(NO_PLAIN_MANUAL.to_owned());
+            report.write = Some(power_write(refused));
+            return;
+        }
+        // Manual mode is ours only while curves run, and a normal mode is the
+        // way back from it: never held back.
+        let curves = self.fans.as_ref().is_some_and(FanLoop::is_running);
+        if self.permit.is_some()
+            && !curves
+            && let Some(refused) = self.held_back()
+        {
+            report.write = Some(power_write(refused));
+            return;
+        }
         let outcome = match self.fans.as_ref().filter(|fans| fans.is_running()) {
             Some(_) if self.leaving => not_now(),
             Some(fans) => match fans.leave_for_power_mode(index) {
@@ -180,6 +214,12 @@ impl Session {
         report.write = Some(power_write(outcome));
     }
 
+    /// Why nothing new may be written beside the programs now running.
+    fn held_back(&self) -> Option<WriteOutcome> {
+        let refusal = other_apps::refusal(&(self.processes)())?;
+        Some(WriteOutcome::NotStarted(refusal.to_owned()))
+    }
+
     fn set_power_mode(&mut self, index: usize, report: &mut Report) -> WriteOutcome {
         let Some(permit) = &self.permit else {
             return failed(BackendError::ControlOff);
@@ -196,17 +236,15 @@ impl Session {
     }
 
     fn left_curves(&mut self, ended: &LoopReport, report: &mut Report) {
-        let stayed_on = ended.restore == Restore::StillOn;
-        if stayed_on {
-            let mode = self.backend.thermal_snapshot().ok();
-            report.normal_mode = mode.and_then(|read| read.power_mode).and_then(normal);
-            report.learned = report.normal_mode.map(|code| (self.leaving_for, code));
-        }
-        report.write = Some(power_write(if stayed_on {
-            WriteOutcome::Confirmed
-        } else {
-            WriteOutcome::Unconfirmed
-        }));
+        let outcome = match ended.restore {
+            // The code is the one read back after that very write.
+            Restore::StillOn(code) => {
+                report.learned = Some((self.leaving_for, code));
+                WriteOutcome::Confirmed
+            }
+            _ => WriteOutcome::Unconfirmed,
+        };
+        report.write = Some(power_write(outcome));
     }
 
     fn curves(&mut self, plan: FanPlan, restore_previous: bool, report: &mut Report) {
@@ -225,9 +263,13 @@ impl Session {
         restore_previous: bool,
         report: &mut Report,
     ) -> Option<WriteOutcome> {
-        let Some(permit) = &self.permit else {
+        if self.permit.is_none() {
             return Some(failed(BackendError::ControlOff));
-        };
+        }
+        // Again: an old app may have started since control was enabled.
+        if let Some(refused) = self.held_back() {
+            return Some(refused);
+        }
         if let Some(fans) = self.fans.as_mut().filter(|fans| fans.is_running()) {
             if self.leaving {
                 return Some(not_now());
@@ -240,6 +282,7 @@ impl Session {
                 Err(error) => Some(not_started(error)),
             };
         }
+        let permit = self.permit.as_ref()?;
         let settings = LoopSettings {
             interval: LOOP_INTERVAL,
             max_reading_gap: MAX_READING_GAP,

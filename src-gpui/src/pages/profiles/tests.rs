@@ -62,6 +62,68 @@ fn a_typed_name_renames_and_a_taken_one_is_refused(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_typed_name_is_applied_when_the_field_loses_focus(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    page.update_in(cx, |page, window, cx| {
+        window.activate_window();
+        page.name.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.set_value("Silent", window, cx);
+        });
+    });
+    cx.run_until_parked();
+
+    cx.update(|window, cx| window.blur(cx));
+    cx.run_until_parked();
+
+    cx.update(|_, cx| {
+        let service = service::state(cx);
+        let config = service.read(cx).config().config();
+        assert!(config.profiles.list().iter().any(|p| p.name == "Silent"));
+    });
+}
+
+#[gpui_kit::test]
+fn a_half_typed_name_is_unsaved_but_not_applied_when_the_window_is_left(cx: &mut TestAppContext) {
+    // Without the sample profiles, so that only the typed name is unsaved.
+    cx.update(|cx| start(None, cx));
+    cx.run_until_parked();
+    let (page, cx) = cx.add_window_view(Page::new);
+    cx.run_until_parked();
+    page.update_in(cx, |page, window, cx| {
+        window.activate_window();
+        page.name.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.set_value("", window, cx);
+        });
+    });
+    cx.run_until_parked();
+    cx.simulate_input("Sil");
+
+    cx.deactivate_window();
+    cx.run_until_parked();
+
+    cx.update(|_, cx| {
+        let service = service::state(cx);
+        let config = service.read(cx).config();
+        assert!(config.unsaved());
+        assert!(
+            !config
+                .config()
+                .profiles
+                .list()
+                .iter()
+                .any(|p| p.name == "Sil")
+        );
+    });
+    page.update_in(cx, |page, window, cx| {
+        page.select("Default".into(), window, cx);
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| assert!(!service::state(cx).read(cx).config().unsaved()));
+}
+
+#[gpui_kit::test]
 fn a_change_reaches_the_service_and_save_writes_it(cx: &mut TestAppContext) {
     let folder = std::env::temp_dir().join(format!("alien-profiles-{}", std::process::id()));
     assert!(std::fs::create_dir_all(&folder).is_ok());

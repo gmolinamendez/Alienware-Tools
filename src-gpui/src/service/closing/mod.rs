@@ -27,8 +27,9 @@ pub(super) enum Step {
     WarnManual,
     AskUnsaved,
     AskSaveFailed(String),
-    /// There are changes, and the file they belong in cannot be used.
-    AskCannotSave,
+    /// There are changes that cannot be saved: the file they belong in cannot
+    /// be used, or, with a reason here, a typed profile name is refused.
+    AskCannotSave(Option<String>),
 }
 
 #[derive(Default)]
@@ -64,7 +65,10 @@ pub(super) fn next_step(control: &Control, config: &ConfigState, answers: Answer
     }
     let unusable = config.has_store() && config.load_problem().is_some();
     if unusable && config.unsaved_at_all() {
-        return Step::AskCannotSave;
+        return Step::AskCannotSave(None);
+    }
+    if let Some(reason) = config.refused_name().filter(|_| config.can_save()) {
+        return Step::AskCannotSave(Some(reason));
     }
     match config.save_problem() {
         Some(problem) if config.has_store() && config.unsaved_at_all() => {
@@ -98,7 +102,7 @@ impl Service {
     fn take_step(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
         let asks = matches!(
             step,
-            Step::WarnManual | Step::AskUnsaved | Step::AskSaveFailed(_) | Step::AskCannotSave
+            Step::WarnManual | Step::AskUnsaved | Step::AskSaveFailed(_) | Step::AskCannotSave(_)
         );
         if asks && std::mem::replace(&mut self.closing.asking, true) {
             return;
@@ -122,7 +126,7 @@ impl Service {
             Step::WarnManual => ask::quit_in_manual_mode(window, cx),
             Step::AskUnsaved => ask::unsaved(window, cx),
             Step::AskSaveFailed(problem) => ask::save_failed(problem, window, cx),
-            Step::AskCannotSave => ask::cannot_save(window, cx),
+            Step::AskCannotSave(name) => ask::cannot_save(name, window, cx),
         }
     }
 

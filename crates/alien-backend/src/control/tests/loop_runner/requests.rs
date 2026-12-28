@@ -130,7 +130,8 @@ fn new_curves_do_not_end_the_retries_of_a_stuck_loop() -> TestResult {
             .any(|event| matches!(event, LoopEvent::StuckInManualMode(_)))
     })?;
 
-    running.replace(both_on(1)?)?;
+    let refused = running.replace(both_on(1)?);
+    assert!(matches!(refused, Err(StartError::Leaving)));
     thread::sleep(Duration::from_millis(200));
 
     assert!(running.is_running());
@@ -148,7 +149,7 @@ fn a_chosen_power_mode_ends_the_curves_and_keeps_control_on() -> TestResult {
     assert!(!running.is_running());
 
     assert_eq!(report.exit, LoopExit::PowerMode(1));
-    assert_eq!(report.restore, Restore::StillOn);
+    assert_eq!(report.restore, Restore::StillOn(0xa0));
     assert_eq!(state_of(&rig), (0xa0, [0, 0]));
     assert!(rig.control.set_manual_mode(&permit).is_ok());
     Ok(())

@@ -73,12 +73,20 @@ pub(super) fn save_failed(problem: String, window: &mut Window, cx: &mut App) {
 }
 
 /// Trying again cannot help here: the banner offers what can.
-pub(super) fn cannot_save(window: &mut Window, cx: &mut App) {
-    let question = Question {
-        title: "Your changes cannot be saved",
-        detail: "The settings file cannot be used. To keep them, cancel and see the message at \
+pub(super) fn cannot_save(refused_name: Option<String>, window: &mut Window, cx: &mut App) {
+    let detail = match refused_name {
+        Some(reason) => format!(
+            "The typed profile name cannot be used: {reason}. To keep your changes, cancel and \
+             change the name on Profiles."
+        )
+        .into(),
+        None => "The settings file cannot be used. To keep them, cancel and see the message at \
                  the top of the window."
             .into(),
+    };
+    let question = Question {
+        title: "Your changes cannot be saved",
+        detail,
         choices: &[
             (Choice::Stay, "Cancel"),
             (Choice::Discard, "Quit without saving"),
@@ -147,7 +155,16 @@ fn answer(choice: Choice, cx: &mut App) {
         Choice::Stay => state(cx).update(cx, |service, _| service.stay_open()),
         Choice::QuitInManual => set(|answers| answers.quit_in_manual = true, cx),
         Choice::Discard => set(|answers| answers.discard = true, cx),
-        Choice::Save => send(Request::SaveConfig, cx),
-        Choice::Retry => send(Request::RetrySave, cx),
+        Choice::Save => save(Request::SaveConfig, cx),
+        Choice::Retry => save(Request::RetrySave, cx),
     }
+}
+
+/// A name still in its field is part of what the user wants saved.
+fn save(request: Request, cx: &mut App) {
+    state(cx).update(cx, |service, cx| {
+        service.config.apply_name_draft();
+        cx.notify();
+    });
+    send(request, cx);
 }

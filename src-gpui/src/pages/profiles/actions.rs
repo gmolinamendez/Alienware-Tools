@@ -26,7 +26,7 @@ impl Page {
 
     /// Gives the profile the typed name. False if the name was refused.
     pub(super) fn rename(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let typed = self.name.read(cx).value().trim().to_string();
+        let typed = self.typed_name(cx);
         let Some(profiles) = self.profiles() else {
             return false;
         };

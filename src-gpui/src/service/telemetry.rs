@@ -123,6 +123,7 @@ impl Service {
             return;
         }
         self.reading = true;
+        let writes_before = self.control.mode_writes();
         let backend = self.backend.clone();
         let ask_capabilities = self.telemetry.capabilities.is_none();
         let reading = cx.background_spawn(async move { take(&*backend, ask_capabilities) });
@@ -133,7 +134,10 @@ impl Service {
                 service.reading = false;
                 let read = reading.snapshot.as_ref().ok();
                 let mode = read.and_then(|read| read.power_mode.as_ref());
-                if let Some(mode) = mode {
+                // Started while curves held manual mode, and delivered after
+                // they were left, it would report that mode as another's.
+                let is_current = service.control.mode_writes() == writes_before;
+                if let Some(mode) = mode.filter(|_| is_current) {
                     service.control.notice_mode(mode.raw);
                 }
                 service.telemetry.accept(reading);

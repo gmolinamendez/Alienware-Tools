@@ -24,7 +24,8 @@ G-Mode tests linked in step 7.
    then controls the fans.** The first command after closing it is therefore `getpower`: if it shows
    `Manual` or cannot be read, stop and open the old app again at once.
 
-   The owner also closes any other fan- or lighting-control program, so two programs do not fight
+   The owner also closes AlienRGB Control (`alienrgb-gui`), which drives the fans too and which the
+   app refuses to work beside, and any other fan- or lighting-control program, so two programs do not fight
    over power modes or fan speeds (`Doc/alienfan-cli.md:40`). The old app starts at logon by a
    scheduled task named `alienfan-gui`, so check that it has not come back after a restart. Agents
    and the app never close or stop `alienfan-gui.exe` themselves (`AGENTS.md`).

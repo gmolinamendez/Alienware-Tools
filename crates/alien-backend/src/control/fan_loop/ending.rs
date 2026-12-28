@@ -22,7 +22,7 @@ impl Restore {
                     })
             }
             Self::Panicked => true,
-            Self::AlreadyDisabled | Self::StillOn => false,
+            Self::AlreadyDisabled | Self::StillOn(_) => false,
         }
     }
 }

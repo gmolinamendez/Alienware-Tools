@@ -86,7 +86,7 @@ impl Render for Page {
                 let bar = self.mode_bar(&data, window, cx);
                 content
                     .child(self.reveal.block("mode-bar", window, cx).child(bar))
-                    .child(columns)
+                    .child(columns.debug_selector(|| "custom-part".into()))
             });
         let scrolled = div()
             .id("fans-page")

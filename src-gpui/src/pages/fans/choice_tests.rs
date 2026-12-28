@@ -276,6 +276,20 @@ fn every_card_is_reached_and_pressed_with_the_keyboard(cx: &mut TestAppContext) 
     assert!(page.update(cx, |page, cx| page.custom_open(cx)), "Custom");
 }
 
+/// The panel holds the flag, and the page draws the part it opens.
+#[gpui_kit::test]
+fn pressing_custom_draws_the_rest_of_the_page(cx: &mut TestAppContext) {
+    start(cx, crate::backend::init);
+    let (page, cx) = open(cx);
+    assert!(cx.debug_bounds("custom-part").is_none());
+
+    pick(&page, SimpleChoice::Custom, cx);
+    assert!(cx.debug_bounds("custom-part").is_some());
+
+    pick(&page, SimpleChoice::Custom, cx);
+    assert!(cx.debug_bounds("custom-part").is_none());
+}
+
 fn confirm_and_wait(cx: &mut VisualTestContext, done: impl Fn(&Control) -> bool) {
     press("tab enter", cx);
     until(&mut cx.cx, done);

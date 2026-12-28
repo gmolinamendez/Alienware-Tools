@@ -9,7 +9,6 @@ use super::request::{NOT_LEARNED, in_force, request_for};
 use crate::components::button::secondary_button;
 use crate::components::power_mode::PowerModeOption;
 use crate::components::simple_choices::{Blocked, Shown, SimpleChoice, simple_choices};
-use crate::pages::age;
 use crate::service;
 use crate::theme::size::*;
 
@@ -20,7 +19,7 @@ const NEITHER_LEARNED: &str = "The app does not know yet how to switch to Quiet 
 fn reading_is_old(cx: &App) -> bool {
     let service = service::state(cx);
     let service = service.read(cx);
-    !service.config().config().settings.monitoring.enabled || age::of_old_reading(service).is_some()
+    !service.config().config().settings.monitoring.enabled || service.old_reading_age().is_some()
 }
 
 fn mode_code(cx: &App) -> Option<u8> {

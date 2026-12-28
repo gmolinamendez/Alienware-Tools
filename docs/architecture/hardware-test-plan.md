@@ -376,7 +376,7 @@ a one-zone keyboard is not known, and the names of `0` to `2` are not confirmed 
 
 ---
 
-## Phase E: first start of the preview app
+### Phase E: first start of the preview app
 
 The release package (`scripts/package/`) is the first build that uses the real hardware as soon as it
 opens. **Only the owner starts it.** No agent and no CI job runs a packaged build; it is tested by

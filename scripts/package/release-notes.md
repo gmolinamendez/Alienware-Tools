@@ -25,7 +25,6 @@ with the old tool, not with this app.
 - The temperature limit and the memory profile. They are not shown.
 - Changing the lights.
 - Using a profile.
-- Your own fan curves are not kept when you close the app.
 - Starting with Windows, hotkeys and most other settings of the old app.
 
 ## Install

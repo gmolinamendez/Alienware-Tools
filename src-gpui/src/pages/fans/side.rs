@@ -70,7 +70,19 @@ impl Page {
                     .child(row)
             })
             .collect();
-        let body = div().flex().flex_col().gap(SPACE_2).children(rows);
+        let dropped = self.draft.drops_work().then(|| {
+            div()
+                .debug_selector(|| "curves-not-saved".into())
+                .text_size(TYPE_LABEL)
+                .text_color(cx.theme().muted_foreground)
+                .child("Switched-off curves are not saved.")
+        });
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(SPACE_2)
+            .children(rows)
+            .children(dropped);
         card("Sensors", CardState::Ready(body.into_any_element()), cx).into_any_element()
     }
 

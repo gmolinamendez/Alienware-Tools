@@ -6,7 +6,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::{ActiveTheme as _, Icon, Selectable as _, Sizable as _};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Context, SharedString, Window, div};
+use gpui_kit::{AnyElement, App, Context, ElementId, SharedString, Window, div};
 
 use super::{Layout, Page, sizes};
 use crate::components::explain::explain;
@@ -183,8 +183,31 @@ fn device_lights(device: &DetectedDevice, cx: &App) -> impl IntoElement {
                 .flex_wrap()
                 .gap(sizes::CELL_GAP)
                 .when(!present, |cells| cells.opacity(0.45))
-                .children(device.lights.iter().map(|light| cell(light, cx))),
+                .children(
+                    device
+                        .lights
+                        .iter()
+                        .map(|light| explained_cell(device, light, cx)),
+                ),
         )
+}
+
+/// The locked light says where it is set. A device that is not connected has no
+/// Power button panel to point at.
+fn explained_cell(device: &DetectedDevice, light: &DetectedLight, cx: &App) -> AnyElement {
+    if !(light.power_button && device.is_present()) {
+        return cell(light, cx).into_any_element();
+    }
+    let id = ElementId::NamedInteger(
+        "explain-power-light".into(),
+        ((device.index as u64) << 8) | u64::from(light.id),
+    );
+    let cell = div()
+        .debug_selector(|| "power-light".into())
+        .child(cell(light, cx));
+    explain(id, light.name.clone(), texts::POWER_LIGHT, cell)
+        .tab_stop()
+        .into_any_element()
 }
 
 fn cell(light: &DetectedLight, cx: &App) -> impl IntoElement {

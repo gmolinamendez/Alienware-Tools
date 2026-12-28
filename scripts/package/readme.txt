@@ -19,7 +19,6 @@ What works
 Reading temperatures, fan speeds and the power mode. After you turn control on: Quiet, Balanced,
 Maximum fans, the other power modes, and your own fan curves. A profile can be kept, but not used.
 The processor boost mode, the temperature limit and the memory profile cannot be changed yet.
-Your own fan curves are not kept when you close the app.
 
 Install
 -------

@@ -24,6 +24,7 @@ mod paint;
 mod plot;
 mod processor;
 mod result;
+mod saved;
 mod side;
 #[cfg(test)]
 mod tab_tests;
@@ -86,6 +87,10 @@ pub struct Page {
     maxima: Vec<Option<f32>>,
     _age_check: Task<()>,
     draft: Draft,
+    /// Whether the saved curves are in the draft.
+    restored: bool,
+    /// What could not be put back, as said on the page.
+    not_restored: Vec<saved::Problem>,
     /// Power state picked in the mode bar. Nothing is applied.
     chosen_state: Option<usize>,
     mode_menu: Option<ModeMenu>,
@@ -143,6 +148,8 @@ impl Page {
             maxima: Vec::new(),
             _age_check: age_check,
             draft: Draft::default(),
+            restored: false,
+            not_restored: Vec::new(),
             chosen_state: None,
             mode_menu: None,
             curves_ran: false,
@@ -265,6 +272,7 @@ impl Page {
     ) {
         self.drag = None;
         self.notice = result.err();
+        self.keep_curves(cx);
         self.sync_table(window, cx);
         // The first child of the table is the column of labels.
         self.table_scroll.scroll_to_item(self.draft.point + 1);

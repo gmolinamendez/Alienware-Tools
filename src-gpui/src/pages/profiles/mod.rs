@@ -167,11 +167,8 @@ impl Page {
             (Ok(profiles), Source::Ready(config)) => {
                 config.profiles = profiles;
                 self.notice = None;
-                let request = Request::ChangeProfiles {
-                    profiles: Box::new(config.profiles.clone()),
-                    shared_fans: Box::new(config.shared_fans.clone()),
-                };
-                service::send(request, cx);
+                let profiles = Box::new(config.profiles.clone());
+                service::send(Request::ChangeProfiles(profiles), cx);
             }
             (Err(error), _) => self.notice = Some(error.to_string().into()),
             _ => {}

@@ -19,7 +19,6 @@ use crate::components::explanations::fans as texts;
 use crate::service::{self, Request, Setting};
 use crate::theme::size::*;
 
-const NOT_SAVED: &str = "Your curves are kept until you close the app. Saving them comes later.";
 const MONITORING_OFF: &str = "Monitoring is off";
 const SIDE_WIDTH: Pixels = px(280.);
 const WIDE_SIDE_WIDTH: Pixels = px(360.);
@@ -44,6 +43,7 @@ impl Render for Page {
         } else {
             (SPACE_4, NARROW_SIDE_WIDTH)
         };
+        self.restore_curves(window, cx);
         let Some(data) = self.data.clone() else {
             return self.without_data(cx).into_any_element();
         };
@@ -77,6 +77,7 @@ impl Render for Page {
                 let top = self.simple_top(&data, cx);
                 self.reveal.block("choices", window, cx).child(top)
             })
+            .children(self.restore_problems(cx))
             .when(open, |content| {
                 let bar = self.mode_bar(&data, window, cx);
                 content
@@ -216,13 +217,6 @@ impl Page {
                     .debug_selector(|| "curves-missing".into())
                     .child(message)
             }))
-            .child(
-                div()
-                    .text_size(TYPE_LABEL)
-                    .text_color(muted)
-                    .debug_selector(|| "curves-not-saved".into())
-                    .child(NOT_SAVED),
-            )
             .child(values)
     }
 

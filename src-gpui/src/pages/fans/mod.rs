@@ -13,6 +13,8 @@ mod draft;
 #[cfg(test)]
 mod first_version_tests;
 mod geometry;
+#[cfg(test)]
+mod hover_tests;
 mod maximum;
 mod menu_item;
 mod modes;

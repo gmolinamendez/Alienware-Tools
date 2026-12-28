@@ -10,6 +10,8 @@ use super::detail::DETAIL_WIDTH;
 use super::{Page, Source, edit};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
+use crate::components::explain::explain;
+use crate::components::explanations::profiles as texts;
 use crate::service;
 use crate::theme::size::*;
 
@@ -88,9 +90,11 @@ impl Page {
             return None;
         }
         let save = state.has_store().then(|| {
-            secondary_button("profiles-save", "Save", cx)
+            let save = secondary_button("profiles-save", "Save", cx)
                 .primary()
-                .on_click(cx.listener(|page, _, window, cx| page.save(window, cx)))
+                .on_click(cx.listener(|page, _, window, cx| page.save(window, cx)));
+            // Above: the bar is at the bottom of the window.
+            explain("explain-save", "Save", texts::SAVE, save).above()
         });
         Some(
             div()
@@ -148,12 +152,15 @@ impl Page {
             .map(|(position, profile)| {
                 let name = profile.name.clone();
                 let selected = name == self.selected;
+                let label = name.clone();
                 let button = secondary_button(("profile", position), name.clone(), cx)
                     .when(selected, |button| button.primary())
                     .selected(selected)
                     .on_click(cx.listener(move |page, _, window, cx| {
                         page.select(name.clone(), window, cx);
                     }));
+                let id = ("explain-profile", position);
+                let button = explain(id, label, texts::PROFILE, button);
                 self.revealed(("reveal-profile", position), button, window, cx)
             })
             .collect();
@@ -162,6 +169,8 @@ impl Page {
         let remove = secondary_button("profile-remove", "Remove", cx)
             .disabled(!edit::can_remove(profiles, &self.selected))
             .on_click(cx.listener(|page, _, window, cx| page.ask_to_remove(window, cx)));
+        let add = explain("explain-add", "New profile", texts::ADD, add);
+        let remove = explain("explain-remove", "Remove", texts::REMOVE, remove);
         let add = self.revealed("reveal-profile-add", add, window, cx);
         let remove = self.revealed("reveal-profile-remove", remove, window, cx);
         let kept = profiles.list().len() > 1 && profiles.default_name() == self.selected;

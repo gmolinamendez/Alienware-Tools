@@ -10,6 +10,8 @@ use super::Page;
 use super::menus::Menu;
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
+use crate::components::explain::{Explain, explain};
+use crate::components::explanations::profiles as texts;
 use crate::theme::size::*;
 
 /// Wider cards put a control too far from its label.
@@ -48,6 +50,14 @@ pub(super) fn explained(
         .child(note(sentence, cx))
 }
 
+/// Adds why a control is locked, after what it does.
+pub(super) fn with_reason(explained: Explain, locked: Option<&'static str>) -> Explain {
+    match locked {
+        Some(reason) => explained.then(reason),
+        None => explained,
+    }
+}
+
 impl Page {
     pub(super) fn detail(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(profile) = self.profile().cloned() else {
@@ -69,21 +79,28 @@ impl Page {
             .into_any_element()
     }
 
-    /// A menu with its label beside it.
+    /// A menu with its label beside it. `locked` says why it cannot be used.
     pub(super) fn menu(
         &self,
         label: &'static str,
         menu: Menu,
         disabled: bool,
+        locked: Option<&'static str>,
         window: &mut Window,
         cx: &mut App,
     ) -> Div {
         let select = Select::new(self.menus.state(menu))
             .accessibility_label(label)
             .disabled(disabled);
+        let text = match menu {
+            Menu::PluggedIn => texts::PLUGGED_IN,
+            Menu::Battery => texts::ON_BATTERY,
+        };
+        // Above, where it does not cover the open list.
+        let select = explain(("explain-menu", menu as usize), label, text, select).above();
         let line = row()
             .child(div().w(LABEL_WIDTH).child(label))
-            .child(div().w(MENU_WIDTH).child(select));
+            .child(div().w(MENU_WIDTH).child(with_reason(select, locked)));
         self.revealed(("reveal-menu", menu as usize), line, window, cx)
     }
 
@@ -94,6 +111,8 @@ impl Page {
             },
         ));
         let name = Input::new(&self.name).aria_label("Profile name");
+        let name = explain("explain-name", "Profile name", texts::NAME, name);
+        let rename = explain("explain-rename", "Rename", texts::RENAME, rename);
         let name = self.revealed("reveal-name", name, window, cx).flex_1();
         let rename = self.revealed("reveal-rename", rename, window, cx);
         section("Name", row().child(name).child(rename), cx)

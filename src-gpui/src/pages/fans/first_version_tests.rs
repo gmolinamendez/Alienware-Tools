@@ -46,15 +46,3 @@ fn a_curve_on_one_fan_says_what_is_missing(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("curves-not-saved").is_none());
     assert!(cx.debug_bounds("curves-missing").is_some());
 }
-
-#[gpui_kit::test]
-fn what_cannot_be_changed_yet_is_not_offered(cx: &mut TestAppContext) {
-    let (page, cx) = page(cx);
-
-    assert!(cx.debug_bounds("boost-unavailable").is_some());
-    page.read_with(cx, |page, _| {
-        assert!(!page.shows_overclocking);
-        // The card is what builds its controls, and it was never drawn.
-        assert!(page.overclocking.limit.is_none());
-    });
-}

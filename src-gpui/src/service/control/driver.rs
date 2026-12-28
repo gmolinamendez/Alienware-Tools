@@ -225,6 +225,7 @@ impl Service {
         let control = &mut self.control;
         control.expect_mode(&report);
         control.enabled = report.enabled;
+        control.guarded = report.guarded;
         control.curves_running = report.curves_running;
         let restored = report.disabled.is_some();
         if report.start_problem.is_some() {

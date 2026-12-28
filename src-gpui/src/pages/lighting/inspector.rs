@@ -91,6 +91,7 @@ impl Page {
             .child(ColorPicker::new(&self.controls.power_battery).label("On battery"))
             .children(warning.map(|text| note(text, cx)))
             .children(refusal.map(|text| note(text, cx)))
+            .child(note(NO_WRITES, cx))
             .child(apply)
     }
 }

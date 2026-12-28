@@ -30,6 +30,18 @@ pub(super) fn registry_lists_light_device() -> bool {
     false
 }
 
+/// The model name the firmware gave Windows, for example "Alienware m16 R1".
+#[cfg(windows)]
+pub(super) fn system_model() -> Option<String> {
+    let key = windows_registry::LOCAL_MACHINE.open(r"HARDWARE\DESCRIPTION\System\BIOS");
+    key.and_then(|key| key.get_string("SystemProductName")).ok()
+}
+
+#[cfg(not(windows))]
+pub(super) fn system_model() -> Option<String> {
+    None
+}
+
 /// The power mode index `alienfan-cli` applies when G-mode is turned off. Like
 /// the tool, takes 0 if the value cannot be read.
 #[cfg(windows)]

@@ -25,7 +25,7 @@ pub(super) struct Plans {
     pub(super) runs: usize,
     /// Holds the next write until told to go on.
     gate: Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
-    writes: Vec<String>,
+    pub(super) writes: Vec<String>,
 }
 
 impl Default for Plans {

@@ -60,6 +60,24 @@ fn disable_restores_the_fans_first_and_the_boost_mode_after_the_stuck_write() ->
         assert!(matches!(set, Err(BackendError::ControlOff)));
         disabling.join().map_err(|_| "disabling panicked")??;
         assert_eq!(rig.values(BALANCED), [5, 2]);
+        // The second value was not written: the permit was gone by then.
+        let writes = &rig.plans().writes;
+        assert!(!writes.iter().any(|write| write.starts_with("/setdc")));
         Ok(())
     })
+}
+
+#[test]
+fn an_ended_session_leaves_the_boost_mode_to_one_enabled_meanwhile() -> TestResult {
+    let rig = rig(|_| {});
+    let (permit, _) = rig.control.enable(false)?;
+    set(&rig, &permit)?;
+
+    // The boost step of an earlier disable, running late.
+    rig.control.finish_disable(Ok(DisableReport::default()))?;
+
+    assert_eq!(rig.values(BALANCED), [2, 0]);
+    rig.control.disable(true)?;
+    assert_eq!(rig.values(BALANCED), [5, 2]);
+    Ok(())
 }

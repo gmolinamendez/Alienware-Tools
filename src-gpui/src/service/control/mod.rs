@@ -8,6 +8,8 @@ mod outcome;
 mod plan;
 mod session;
 
+use std::collections::BTreeMap;
+
 use alien_backend::{DisableError, DisableReport, LoopExit};
 use alien_core::PowerMode;
 
@@ -37,12 +39,15 @@ pub struct Control {
     phase: Phase,
     in_flight: bool,
     curves_running: bool,
+    full_fans: bool,
     return_mode: Option<u8>,
     start_problem: Option<String>,
     disable_result: Option<Result<DisableReport, DisableError>>,
     last_write: Option<LastWrite>,
     tcc_range: Option<(u8, u8)>,
     curves_stopped: Option<LoopExit>,
+    /// The mode code each power state was seen to lead to, for this run.
+    mode_codes: BTreeMap<usize, u8>,
     /// A session holds control, so writes are allowed.
     enabled: bool,
     /// Manual mode could not be left. Holds whether the fans are at full.
@@ -66,6 +71,17 @@ impl Control {
     /// Whether the app is holding the fans on curves.
     pub fn curves_running(&self) -> bool {
         self.curves_running
+    }
+
+    /// The mode code the power state at `index` leads to, once it has been
+    /// applied and read back. Nothing is guessed.
+    pub fn mode_code(&self, index: usize) -> Option<u8> {
+        self.mode_codes.get(&index).copied()
+    }
+
+    /// Whether the running curves hold every fan at full.
+    pub fn fans_at_full(&self) -> bool {
+        self.curves_running && self.full_fans
     }
 
     /// Why the curves stopped by themselves, which also turned control off.

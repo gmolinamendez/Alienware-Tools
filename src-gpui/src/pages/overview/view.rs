@@ -129,7 +129,7 @@ impl Page {
 
     /// The page's own banner: why the values shown are old or missing. One
     /// banner at a time, and the service's wins.
-    fn problem_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn problem_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if service::has_banner(cx) {
             return None;
         }

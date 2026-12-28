@@ -2,7 +2,6 @@
 
 use std::rc::Rc;
 
-use alien_core::PowerMode;
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
 use gpui_kit::component::{ActiveTheme as _, IndexPath};
 use gpui_kit::prelude::*;
@@ -12,7 +11,6 @@ use super::apply::{Change, apply_button, cooling, write_line};
 use super::menu_item::ModeItem;
 use super::processor::{MENU_HEIGHT, MENU_WIDTH, Options};
 use super::{Data, Page};
-use crate::components::locked::locked_control;
 use crate::components::power_mode::PowerModeOption;
 use crate::service::{self, Control, Request, Setting};
 use crate::theme::size::*;
@@ -34,18 +32,16 @@ pub(super) struct ModeMenu {
     _changed: Subscription,
 }
 
-/// Manual mode is power state 0 and goes last, apart from the others. A name
+/// Power state 0 is manual mode, which is not offered: it holds the fans with
+/// nothing watching them. Curves and Maximum fans are the ways into it. A name
 /// is only known from a read-back, never guessed from the position.
 fn entries(count: usize, known: impl Fn(usize) -> Option<u8>) -> Vec<Entry> {
-    let named = (1..count).map(|index| Entry {
-        index,
-        code: known(index),
-    });
-    let manual = (count > 0).then_some(Entry {
-        index: 0,
-        code: Some(PowerMode::MANUAL_RAW),
-    });
-    named.chain(manual).collect()
+    (1..count)
+        .map(|index| Entry {
+            index,
+            code: known(index),
+        })
+        .collect()
 }
 
 /// What the computer is doing. Curves hold it in manual mode, so they are
@@ -76,12 +72,7 @@ fn change_lines(
     }
     let mut lines = vec![format!("Power mode: {current} → {}", describe(entry).0)];
     if curves_running {
-        lines.push(if entry.index == 0 {
-            "The app stops looking after the fans: the curves stop and control turns off."
-                .to_owned()
-        } else {
-            "The fan curves stop.".to_owned()
-        });
+        lines.push("The fan curves stop.".to_owned());
     }
     Some(lines)
 }
@@ -213,11 +204,6 @@ impl Page {
         cx: &mut Context<Self>,
     ) -> gpui_kit::AnyElement {
         let cooling = cooling(cx);
-        // Manual mode needs a normal mode to go back to.
-        if cooling.on && picked == Some(0) && !cooling.has_return_mode {
-            let why = "Choose a normal power mode first.";
-            return locked_control("apply-mode", "Apply", why, window, cx).into_any_element();
-        }
         let menu = self.mode_menu.as_ref();
         let entry = picked.and_then(|index| menu?.entries.iter().find(|e| e.index == index));
         let lines =
@@ -236,37 +222,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_present_mode_is_not_applied_again_and_leaving_the_curves_is_said() {
-        let manual = Entry {
-            index: 0,
-            code: Some(PowerMode::MANUAL_RAW),
-        };
+    fn the_present_mode_is_not_applied_again_and_stopping_the_curves_is_said() {
         let quiet = Entry {
             index: 2,
             code: Some(163),
         };
 
         assert_eq!(change_lines(quiet, Some(163), "Quiet", false), None);
-        let lines = change_lines(manual, None, "Maximum fans", true).unwrap_or_default();
+        let lines = change_lines(quiet, None, "Maximum fans", true).unwrap_or_default();
         assert_eq!(
             lines,
-            [
-                "Power mode: Maximum fans → Manual",
-                "The app stops looking after the fans: the curves stop and control turns off."
-            ]
-        );
-        assert_eq!(
-            change_lines(quiet, None, "Your fan curves", true).map(|lines| lines.len()),
-            Some(2)
+            ["Power mode: Maximum fans → Quiet", "The fan curves stop."]
         );
     }
 
     #[test]
-    fn manual_is_last_and_an_unused_mode_has_no_guessed_name() {
+    fn manual_is_not_offered_and_an_unused_mode_has_no_guessed_name() {
         let listed = entries(3, |index| (index == 2).then_some(163));
 
         let names: Vec<String> = listed.into_iter().map(|entry| describe(entry).0).collect();
 
-        assert_eq!(names, ["Mode 1", "Quiet", "Manual"]);
+        assert_eq!(names, ["Mode 1", "Quiet"]);
     }
 }

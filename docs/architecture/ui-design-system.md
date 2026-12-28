@@ -585,6 +585,9 @@ user enables control. This is a deliberate change of behaviour.
 - **Lighting:** every write to a light device.
 - **System:** display refresh rate, AWCC service, start with Windows.
 
+**Power mode menu.** The modes the machine reports, without Manual: manual fan mode is reached only
+through Maximum fans and curves. While curves run nothing is preselected.
+
 **What the computer is doing** is written beside the mode menu: "Now: Maximum fans" while every fan
 runs the full curve, "Now: Your fan curves" while other curves run, else the power mode. A locked
 "Maximum fans" says why beside it.

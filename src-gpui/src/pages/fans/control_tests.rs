@@ -8,7 +8,7 @@ use gpui_kit::{Entity, TestAppContext, VisualTestContext};
 
 use super::Page;
 use super::maximum::flat_out;
-use crate::service::{self, Control, Phase, Request};
+use crate::service::{self, Control, Request};
 
 const DEADLINE: Duration = Duration::from_secs(20);
 
@@ -79,7 +79,7 @@ fn shown(page: &Entity<Page>, cx: &mut VisualTestContext) -> Option<usize> {
     })
 }
 
-/// Otherwise two presses would swap the curves for plain manual mode.
+/// The computer reads as manual then, which is not a mode to choose.
 #[gpui_kit::test]
 fn the_menu_does_not_preselect_manual_while_curves_run(cx: &mut TestAppContext) {
     let (page, cx) = page(cx);
@@ -90,30 +90,4 @@ fn the_menu_does_not_preselect_manual_while_curves_run(cx: &mut TestAppContext) 
     run_maximum_fans(&mut cx.cx);
 
     assert_eq!(shown(&page, cx), None);
-}
-
-#[gpui_kit::test]
-fn picking_manual_while_curves_run_hands_the_fans_back(cx: &mut TestAppContext) {
-    cx.update(|cx| {
-        crate::backend::init(cx);
-        service::init(None, cx);
-    });
-    ready(cx);
-    run_maximum_fans(cx);
-
-    cx.update(|cx| service::send(Request::ApplyPowerMode { index: 0 }, cx));
-    until(cx, |control| {
-        control.phase() == Phase::Off && !control.in_flight()
-    });
-    cx.update(|cx| service::send(Request::Refresh, cx));
-    cx.run_until_parked();
-
-    cx.update(|cx| {
-        let service = service::state(cx);
-        let service = service.read(cx);
-        let mode = service.telemetry().snapshot();
-        let mode = mode.and_then(|read| read.power_mode.as_ref());
-        assert_eq!(mode.map(|mode| mode.raw), Some(161));
-        assert!(!service.control().curves_running());
-    });
 }

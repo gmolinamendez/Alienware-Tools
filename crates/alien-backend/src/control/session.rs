@@ -246,7 +246,7 @@ impl CoolingControl {
         if celsius == 0 || celsius > max {
             return Err(BackendError::InvalidValue("TCC above the maximum or zero"));
         }
-        let written = self.send(Action::Tcc(celsius))?;
+        let written = self.send_while_unhurried(Action::Tcc(celsius))?;
         let current = |after: &ThermalSnapshot| after.tcc.map(|tcc| tcc.current);
         judge(written, current, |&actual| actual == celsius)
     }
@@ -265,7 +265,7 @@ impl CoolingControl {
         if !changes.capabilities.xmp {
             return Err(BackendError::Unsupported("XMP control"));
         }
-        let written = self.send(Action::Xmp(profile))?;
+        let written = self.send_while_unhurried(Action::Xmp(profile))?;
         judge(
             written,
             |after| after.xmp_profile,

@@ -161,8 +161,9 @@ impl Guardian {
     /// Takes the control lock, waits for a helper that is giving the fans back
     /// and sees that one helper runs. Blocks.
     pub(crate) fn control_begins(&mut self) -> Result<(), &'static str> {
-        // In the helper's order, work before control, so that neither waits
-        // for a lock while holding the one the other wants.
+        // The first time, work before control, in the helper's order. Later
+        // the control lock is already held while work is awaited: the helper
+        // asks for it only once the app is gone, and every wait gives up.
         let work = once_free(|| instance::claim_work(&self.folder), thread::sleep);
         let work = work.map_err(|_| NOT_STARTED)?.ok_or(GIVING_BACK)?;
         if self.lock.is_none() {

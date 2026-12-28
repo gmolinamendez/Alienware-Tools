@@ -125,10 +125,9 @@ pub(super) fn parse_write(text: &str) -> Result<Option<u8>, BackendError> {
 
 fn parse_tcc_range(range: &str) -> Option<BackendError> {
     let (min, max) = range.strip_suffix(']')?.split_once("..")?;
-    Some(BackendError::TccOutOfRange {
-        min: min.parse().ok()?,
-        max: max.parse().ok()?,
-    })
+    let (min, max) = (min.parse().ok()?, max.parse().ok()?);
+    // The pages build a slider from these.
+    (min <= max).then_some(BackendError::TccOutOfRange { min, max })
 }
 
 type Cursor<'a> = Peekable<Lines<'a>>;

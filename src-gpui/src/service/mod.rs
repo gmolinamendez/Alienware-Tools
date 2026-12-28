@@ -38,7 +38,7 @@ pub use draft::{NameDraft, renamed};
 pub use lighting::Lighting;
 pub use telemetry::Telemetry;
 
-use control::Operation;
+use control::{Operation, Tuning};
 
 /// Something a page asks for. The result shows up in [`Service`]. Every check
 /// is made by the service, whoever sends the request.
@@ -215,7 +215,10 @@ impl Service {
 
     fn handle(&mut self, request: Request, cx: &mut Context<Self>) {
         match request {
-            Request::Refresh => self.read(cx),
+            Request::Refresh => {
+                self.read(cx);
+                self.reread_cpu_boost(cx);
+            }
             Request::ReadLighting => self.read_lighting(cx),
             Request::ChangeSettings(settings) => self.change_settings(*settings, cx),
             Request::ChangeProfiles {
@@ -241,11 +244,13 @@ impl Service {
             }
             Request::ApplyPowerMode { index } => self.push(Operation::PowerMode(index), cx),
             Request::ApplyCurves(curves) => self.apply_curves(&curves, cx),
-            // Not carried out yet.
-            Request::ApplyCpuBoost { .. }
-            | Request::ApplyTcc { .. }
-            | Request::ApplyXmp { .. }
-            | Request::ReadCpuBoost => {}
+            Request::ApplyCpuBoost {
+                plugged_in,
+                on_battery,
+            } => self.apply_cpu_boost(plugged_in, on_battery, cx),
+            Request::ApplyTcc { celsius } => self.apply_tuning(Tuning::Tcc(celsius), cx),
+            Request::ApplyXmp { profile } => self.apply_tuning(Tuning::Xmp(profile), cx),
+            Request::ReadCpuBoost => self.read_cpu_boost(cx),
         }
     }
 }

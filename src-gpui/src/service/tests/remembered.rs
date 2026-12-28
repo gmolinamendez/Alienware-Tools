@@ -123,6 +123,8 @@ fn the_measured_machine_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     assert_eq!(read(cx, codes), [Some(0xa0), Some(0xa3)]);
 
     ask(Request::EnableControl, cx);
+    // Before any write, so it comes from the table and the present reading.
+    assert_eq!(read(cx, Control::return_mode), Some(0xa0));
     // Quiet, then Balanced, then Maximum fans.
     for (index, code) in [(4, 0xa3), (1, 0xa0)] {
         ask(Request::ApplyPowerMode { index }, cx);
@@ -137,5 +139,22 @@ fn the_measured_machine_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     ask(Request::DisableControl, cx);
     until(cx, |control| control.disable_result().is_some())?;
     assert_eq!(mode(&backend)?, Some(0xa0));
+    Ok(())
+}
+
+/// A refused or empty operation must not take the codes away.
+#[gpui_kit::test]
+fn the_codes_stay_when_control_never_came_on(cx: &mut TestAppContext) {
+    passes(the_codes_stay_case(cx));
+}
+
+fn the_codes_stay_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let folder = Folder::new()?;
+    started_as(MockBackend::like_the_m16_r1(), folder.store(), cx);
+
+    ask(Request::DisableControl, cx);
+
+    assert_eq!(read(cx, |control| control.mode_code(4)), Some(0xa3));
+    assert!(way_back_known(cx));
     Ok(())
 }

@@ -206,7 +206,9 @@ impl Service {
             control.stuck = None;
         }
         control.old_app_running |= report.old_app_running;
-        let remembered = report.modes.and_then(|modes| {
+        // Before control was on, the session knows less than `expect_codes`.
+        let seeded = report.modes.filter(|modes| modes.seeded);
+        let remembered = seeded.and_then(|modes| {
             control.mode_codes = modes.codes;
             control.return_mode = modes.return_mode;
             control.modes_seeded = modes.seeded;

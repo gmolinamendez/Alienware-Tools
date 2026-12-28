@@ -1,5 +1,6 @@
-//! How often the hardware is asked and how long it may take. None of these
-//! were measured on hardware.
+//! How often the hardware is asked and how long it may take. Measured on an
+//! m16 R1: a full reading takes 473 to 604 ms (median 527), and a first run
+//! 315 to 1457 ms. The limits below are chosen, not measured.
 
 use std::time::Duration;
 

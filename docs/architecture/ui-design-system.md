@@ -844,6 +844,10 @@ fills, 1 px borders and the library shadow.
 
 Targets (not yet measured): **under 80 MB private working set, under 1 % CPU when idle.**
 
+Measured on the owner's m16 R1: a probe takes 288 to 348 ms (median 304), a full reading in one
+run of the tool 473 to 604 ms (median 527), and first runs 315 to 1457 ms. The 3 s tool limit,
+12 s reading gap and 1 s loop interval fit these.
+
 - Repaint only when data or input changes. No continuous animation frames.
 - Poll at the configured interval while the window is visible, default 5 s, and stop when it is
   hidden or minimised, **except while manual mode is held: section 6.5 then applies and nothing

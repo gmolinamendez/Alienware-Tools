@@ -15,6 +15,8 @@ use crate::components::banner::{BannerKind, banner};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
 use crate::components::empty::empty_state;
+use crate::components::explain::explain;
+use crate::components::explanations::fans as texts;
 use crate::service::{self, Request, Setting};
 use crate::theme::size::*;
 
@@ -245,22 +247,36 @@ impl Page {
                 }
             }))
         };
+        let explained = |id, label, text, command| {
+            explain((id, 0usize), label, text, button(id, label, command))
+        };
         let buttons = [
-            button("undo", "Undo", Command::Undo),
-            button("redo", "Redo", Command::Redo),
-            button("add-point", "Add point", Command::Insert),
-            button("revert", "Revert", Command::Discard),
+            explained("undo", "Undo", texts::UNDO, Command::Undo),
+            explained("redo", "Redo", texts::REDO, Command::Redo),
+            explained("add-point", "Add point", texts::ADD_POINT, Command::Insert),
+            explained("revert", "Revert", texts::REVERT, Command::Discard),
         ];
         let for_all = (data.snapshot.fans.len() > 1).then(|| {
-            secondary_button("all-fans", "Copy to all fans", cx)
-                .on_click(cx.listener(|page, _, window, cx| page.use_for_all_fans(window, cx)))
+            let copy = secondary_button("all-fans", "Copy to all fans", cx)
+                .on_click(cx.listener(|page, _, window, cx| page.use_for_all_fans(window, cx)));
+            explain("explain-all", "Copy to all fans", texts::COPY_TO_ALL, copy)
         });
         div()
             .flex()
             .flex_wrap()
             .items_center()
             .gap(SPACE_2)
-            .child(div().flex_1().child(name))
+            .child(
+                div().flex_1().child(
+                    explain(
+                        "explain-curve",
+                        name.clone(),
+                        texts::CURVE,
+                        div().child(name),
+                    )
+                    .tab_stop(),
+                ),
+            )
             .children(buttons)
             .children(for_all)
             .child(self.apply_curves(data, window, cx))

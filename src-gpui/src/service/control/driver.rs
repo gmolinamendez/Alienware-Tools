@@ -3,12 +3,14 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use alien_backend::{LoopEvent, LoopExit, LoopReport, Restore, ThermalWriter};
+use alien_backend::{
+    CoolingControl, DisableError, LoopEvent, LoopExit, LoopReport, Restore, ThermalWriter,
+};
 use alien_core::{CurveData, Machine, SavedCurve};
 use gpui_kit::{AppContext as _, Context, Task};
 
@@ -17,6 +19,7 @@ use super::{LastWrite, Setting, WriteOutcome, plan};
 use crate::service::Service;
 use crate::service::helper::Guardian;
 use crate::service::processes::Processes;
+use crate::service::timing;
 
 /// How often what a running loop reports is taken in.
 const LOOP_REPORTS_EVERY: Duration = Duration::from_millis(200);
@@ -29,10 +32,13 @@ const STILL_LOADING: &str = "The settings are still loading.";
 #[derive(Default)]
 pub(in crate::service) struct Driver {
     session: Option<Arc<Mutex<Session>>>,
+    cooling: Option<Arc<CoolingControl>>,
     /// Held while this is known to be the only running copy.
     single_copy: bool,
     queue: VecDeque<(Operation, u64)>,
     running: bool,
+    /// How long the UI thread waits for control to end before a sleep.
+    sleep_wait: Duration,
     sleeps: Arc<AtomicU64>,
     events: Option<Receiver<LoopEvent>>,
     /// The result of an end that took longer than the UI thread waited.
@@ -58,13 +64,14 @@ impl Driver {
         let sleeps = Arc::<AtomicU64>::default();
         // A registry read on the real computer: quick enough for the UI thread.
         let machine = backend.as_ref().and_then(|backend| backend.machine());
-        let session = backend.map(|backend| {
-            let session = Session::new(backend, processes, guardian, sleeps.clone());
-            Arc::new(Mutex::new(session))
-        });
+        let session =
+            backend.map(|backend| Session::new(backend, processes, guardian, sleeps.clone()));
+        let cooling = session.as_ref().map(Session::cooling);
         Self {
-            session,
+            session: session.map(|session| Arc::new(Mutex::new(session))),
+            cooling,
             sleeps,
+            sleep_wait: timing::SLEEP_WAIT,
             machine,
             ..Self::default()
         }
@@ -275,12 +282,32 @@ impl Service {
     }
 
     fn take_late(&mut self, cx: &mut Context<Self>) {
-        let late = self.driver.late.as_ref();
-        if let Some(report) = late.and_then(|late| late.try_recv().ok()) {
-            self.driver.late = None;
-            self.take_in(report, cx);
-            cx.notify();
+        let Some(late) = self.driver.late.as_ref() else {
+            return;
+        };
+        match late.try_recv() {
+            Ok(report) => {
+                self.driver.late = None;
+                self.control.ending = false;
+                self.take_in(report, cx);
+            }
+            Err(TryRecvError::Disconnected) => self.ending_lost(),
+            Err(TryRecvError::Empty) => return,
         }
+        cx.notify();
+    }
+
+    /// The thread ending control died without a report: nothing says the fans
+    /// were given back, so this counts as stuck and offers another try.
+    fn ending_lost(&mut self) {
+        self.driver.late = None;
+        self.control.ending = false;
+        self.control.enabled = false;
+        self.control.disabled(Err(DisableError::StillInManualMode {
+            fans_at_full: false,
+        }));
+        self.give_up_on_the_mode();
+        self.control.settle();
     }
 
     fn take_event(&mut self, event: LoopEvent, cx: &mut Context<Self>) {
@@ -342,6 +369,11 @@ impl Service {
         }
     }
 
+    /// The computer is about to sleep.
+    pub(in crate::service) fn sleep(&mut self, cx: &mut Context<Self>) {
+        self.end_now(self.driver.sleep_wait, cx);
+    }
+
     /// Ends control now, for sleep and quit. This is the one place where the
     /// UI thread waits, and for no longer than `wait`.
     pub(in crate::service) fn end_now(&mut self, wait: Duration, cx: &mut Context<Self>) {
@@ -353,6 +385,10 @@ impl Service {
         if !self.control.enabled && !self.driver.running {
             return;
         }
+        // Now, while a loop or its start may hold the session or the tool.
+        if let Some(cooling) = &self.driver.cooling {
+            cooling.sleep_is_coming();
+        }
         let asked = self.driver.sleeps.load(Ordering::SeqCst);
         let restore = self
             .config
@@ -360,6 +396,9 @@ impl Service {
             .settings
             .cooling
             .restore_previous_power_mode;
+        // Shown from now on, also if the end outlasts the wait.
+        self.control.ending = true;
+        self.control.settle();
         let (done, received) = mpsc::channel();
         thread::spawn(move || {
             // Sent before the lock is freed, so that whatever runs next finds
@@ -370,8 +409,12 @@ impl Service {
             let _ = done.send(report);
         });
         match received.recv_timeout(wait) {
-            Ok(report) => self.take_in(report, cx),
-            Err(_) => {
+            Ok(report) => {
+                self.control.ending = false;
+                self.take_in(report, cx);
+            }
+            Err(RecvTimeoutError::Disconnected) => self.ending_lost(),
+            Err(RecvTimeoutError::Timeout) => {
                 self.driver.late = Some(received);
                 self.watch_loop(cx);
             }
@@ -382,18 +425,32 @@ impl Service {
 
 #[cfg(test)]
 impl Service {
-    /// Holds the session as a slow vendor tool would.
-    pub(in crate::service) fn keep_session_busy(&self, time: Duration) {
-        let Some(session) = self.driver.session.clone() else {
-            return;
-        };
+    pub(in crate::service) fn set_sleep_wait(&mut self, wait: Duration) {
+        self.driver.sleep_wait = wait;
+    }
+
+    /// Ends control as a sleep would, with a thread that dies unheard.
+    pub(in crate::service) fn lose_the_ending(&mut self, cx: &mut Context<Self>) {
+        let (_, received) = mpsc::channel();
+        self.control.ending = true;
+        self.control.settle();
+        self.driver.late = Some(received);
+        self.watch_loop(cx);
+    }
+
+    /// Holds the session, as a slow vendor tool would, until the returned
+    /// sender is dropped.
+    pub(in crate::service) fn hold_session(&self) -> Option<mpsc::Sender<()>> {
+        let session = self.driver.session.clone()?;
+        let (release, released) = mpsc::channel();
         let (held, holding) = mpsc::channel();
         thread::spawn(move || {
             let _session = locked(&session);
             let _ = held.send(());
-            thread::sleep(time);
+            let _ = released.recv();
         });
         let _ = holding.recv();
+        Some(release)
     }
 }
 
@@ -427,6 +484,7 @@ impl super::Control {
     fn settle(&mut self) {
         self.phase = match self.stuck {
             Some(fans_at_full) => super::Phase::StuckInManual { fans_at_full },
+            None if self.ending => super::Phase::Stopping,
             None if self.enabled => super::Phase::On,
             None => super::Phase::Off,
         };

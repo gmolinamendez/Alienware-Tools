@@ -1,5 +1,6 @@
 //! The cooling session: who may write, and every write.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use alien_core::{
@@ -82,6 +83,8 @@ pub struct CoolingControl {
     /// fan write. Lock order: this one, then `state`, never the reverse.
     pub(super) cpu_boost: Mutex<BoostMemory>,
     pub(super) watch: OnceLock<Arc<dyn ManualWatch>>,
+    /// Raised while the computer is about to sleep.
+    pub(super) hurry: AtomicBool,
 }
 
 impl CoolingControl {
@@ -91,6 +94,7 @@ impl CoolingControl {
             state: Mutex::default(),
             cpu_boost: Mutex::default(),
             watch: OnceLock::new(),
+            hurry: AtomicBool::default(),
         }
     }
 
@@ -105,6 +109,7 @@ impl CoolingControl {
         if state.looping.is_some() {
             return Err(EnableError::LoopRunning);
         }
+        self.hurry.store(false, Ordering::SeqCst);
         let capabilities = self.backend.capabilities()?;
         if capabilities.fan_count == 0 {
             return Err(BackendError::NoFanDevice.into());
@@ -152,7 +157,7 @@ impl CoolingControl {
         // Said before the write, which may land even if this never returns.
         let held = std::mem::replace(&mut state.manual, true);
         self.tell_holding(&state);
-        let written = match self.send(Action::Manual) {
+        let written = match self.send_while_unhurried(Action::Manual) {
             Ok(written) => written,
             Err(error) => {
                 state.changes(permit)?.mode = marked;
@@ -217,7 +222,7 @@ impl CoolingControl {
         // Marked first: the fans may be written even if this never returns.
         let changes = state.changes(permit)?;
         let marked = std::mem::replace(&mut changes.boost, true);
-        let sent = self.send(Action::FanBoost(wanted.clone()));
+        let sent = self.send_while_unhurried(Action::FanBoost(wanted.clone()));
         let written = sent.inspect_err(|_| changes.boost = marked)?;
         judge(written, fan_boosts, |actual| boosts_match(&wanted, actual))
     }
@@ -302,7 +307,11 @@ impl CoolingControl {
     }
 
     pub(super) fn send(&self, action: Action) -> Result<Written, BackendError> {
-        self.backend.write(&Command(action))
+        let command = Command(action);
+        if self.hurried() {
+            return self.backend.write_at_once(&command);
+        }
+        self.backend.write(&command)
     }
 
     pub(super) fn state(&self) -> MutexGuard<'_, State> {

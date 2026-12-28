@@ -249,6 +249,8 @@ const PANICKED: LoopReport = LoopReport {
 fn enter_manual_mode(control: &CoolingControl, permit: &CoolingPermit) -> Result<(), StartError> {
     match control.set_manual_mode(permit)? {
         Readback::Confirmed(_) => Ok(()),
+        // Sent, and left unread for a sleep: the loop starts and leaves.
+        _ if control.hurried() => Ok(()),
         _ => Err(StartError::ManualNotConfirmed),
     }
 }
@@ -344,11 +346,19 @@ impl Engine {
     /// One read, decision and write. Returns why the loop has to end, if it
     /// does, and what to report.
     fn step_once(&mut self) -> (Option<LoopExit>, Option<LoopEvent>) {
+        let asleep = Some(LoopExit::Requested(StopRequest::Sleep));
         if !self.control.is_active(&self.permit) {
             return (Some(LoopExit::Revoked), None);
         }
         self.control.beat();
-        let reading = self.control.backend.loop_snapshot().ok();
+        if self.control.hurried() {
+            return (asleep, None);
+        }
+        let hurried = || self.control.hurried();
+        let reading = self.control.backend.loop_snapshot_unless(&hurried).ok();
+        if self.control.hurried() {
+            return (asleep, None);
+        }
         let elapsed = self.last_reading.elapsed();
         self.last_reading = Instant::now();
         let mut wrote = None;
@@ -356,6 +366,8 @@ impl Engine {
             Decision::Keep => None,
             Decision::Leave(exit) => Some(exit),
             Decision::Write(boosts) => match self.control.set_fan_boost(&self.permit, &boosts) {
+                // Not sent or not read back, so there is nothing to judge.
+                _ if self.control.hurried() => return (asleep, None),
                 Err(BackendError::ControlOff) => Some(LoopExit::Revoked),
                 result => {
                     let confirmed = matches!(result, Ok(Readback::Confirmed(_)));

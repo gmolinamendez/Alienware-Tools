@@ -124,7 +124,7 @@ pub fn init(store: Option<Store>, cx: &mut App) {
     cx.set_global(Handle(service.clone()));
     let sleeping = service.clone();
     cx.on_system_sleep(move |cx| {
-        sleeping.update(cx, |service, cx| service.end_now(timing::SLEEP_WAIT, cx));
+        sleeping.update(cx, |service, cx| service.sleep(cx));
     })
     .detach();
     cx.on_app_quit(move |cx| {

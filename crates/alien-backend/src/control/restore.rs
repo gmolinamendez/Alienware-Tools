@@ -142,10 +142,10 @@ impl CoolingControl {
         restore_previous_mode: bool,
     ) -> Result<DisableReport, DisableError> {
         let sent = first_target(&state, restore_previous_mode);
-        // The machine was last seen in manual mode.
-        let before = Some(PowerMode::MANUAL_RAW);
         let applied = sent.and_then(|(mode, source, index)| {
-            let after = self.send_power(&mut state, index, mode, before);
+            // Nothing was read before this write, so only what the tool
+            // announces can show that the index leads elsewhere.
+            let after = self.send_power(&mut state, index, mode, None);
             (after == Some(mode)).then_some((mode, source))
         });
         let mut report = self.restore(state, restore_previous_mode)?;
@@ -242,8 +242,9 @@ impl CoolingControl {
     /// Sends the power state thought to lead to `mode`, and returns the mode
     /// read after it. The index is forgotten if the machine shows that it
     /// leads elsewhere: the tool announces another code, or the machine moved
-    /// to another normal mode. A write that did not land says nothing, and
-    /// forgetting then could lose the only way out of manual mode.
+    /// to another normal mode than the one read `before`. A write that did not
+    /// land says nothing, and forgetting then could lose the only way out of
+    /// manual mode.
     fn send_power(
         &self,
         state: &mut State,
@@ -256,8 +257,8 @@ impl CoolingControl {
         let announced = written.sent.ok().flatten();
         let after = written.after.ok().and_then(|after| after.power_mode);
         let after = after.map(|mode| mode.raw);
-        let moved = after.is_some_and(|after| {
-            after != mode && PowerMode::is_normal(after) && Some(after) != before
+        let moved = before.zip(after).is_some_and(|(before, after)| {
+            after != mode && after != before && PowerMode::is_normal(after)
         });
         if moved || announced.is_some_and(|announced| announced != mode) {
             state.forget(mode);

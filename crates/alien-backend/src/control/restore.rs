@@ -80,7 +80,20 @@ impl CoolingControl {
         mut state: MutexGuard<'_, State>,
         restore_previous_mode: bool,
     ) -> Result<DisableReport, DisableError> {
-        let state = &mut *state;
+        self.tell_holding(&state);
+        let restored = self.undo(&mut state, restore_previous_mode);
+        match restored {
+            Ok(_) => self.release(&mut state),
+            Err(_) => self.tell_waiting(&state),
+        }
+        restored
+    }
+
+    fn undo(
+        &self,
+        state: &mut State,
+        restore_previous_mode: bool,
+    ) -> Result<DisableReport, DisableError> {
         let Some(changes) = &state.changes else {
             return Ok(DisableReport::default());
         };
@@ -204,6 +217,7 @@ impl CoolingControl {
     }
 
     pub(super) fn settled_power_mode(&self) -> Option<PowerMode> {
+        self.tell_working();
         self.backend.settled_snapshot().ok()?.power_mode
     }
 

@@ -7,7 +7,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{Entity, TestAppContext, VisualTestContext};
 
 use super::Page;
-use super::maximum::flat_out;
+use crate::components::maximum_fans::flat_out;
 use crate::service::{self, Control, Phase, Request};
 
 const DEADLINE: Duration = Duration::from_secs(20);

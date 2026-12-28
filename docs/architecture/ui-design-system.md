@@ -349,7 +349,7 @@ still reports control.
 
 ```
 | tile CPU | tile GPU | tile Board | tile Fans |        row A
-| power modes                                  |        row B
+| power mode                                   |        row B
 | temperature history (8 cols)   | cooling summary |    row C
 | lighting summary               | (4 cols)        |    row D
 ```
@@ -360,7 +360,11 @@ still reports control.
 | Row C and D left | width 828 | width 1240 |
 | Right column | 408 wide | 616 wide |
 
-The power modes come second because they matter most; the page scrolls.
+The power mode comes second because it matters most; the page scrolls.
+
+The power mode card shows only the mode the computer is in: its name, one sentence and the three
+estimated ratings (section 4.2), then "Change it on Fans." Nothing in it can be pressed. A mode
+the computer did not report is said in words, never guessed.
 
 A temperature tile says in words how the value stands, with the meter thresholds (section 3):
 "Normal", "Warm" from 80 °C, "Hot" from 95 °C, the last two also with colour and an icon. An
@@ -831,6 +835,29 @@ The setting stays locked on for as long as the computer is, or may be, in manual
 this session, also after a failed disable, when control already reads off. Its tooltip reads
 "Monitoring stays on until a normal power mode is confirmed." It unlocks when a retry of disable
 succeeds or a later reading shows a normal power mode.
+
+### 6.6 If the app dies or hangs
+
+When control is turned on with real hardware, the app starts a second process of itself that only
+watches. It gets its orders from the pipe it was started with and nothing else. The fan loop, not
+the window, tells it before manual mode is set and then at every step.
+
+It leaves manual mode, the same way turning control off does, if the app dies while manual mode is
+held or the app says nothing for 30 seconds. A sleep starts that count again. It writes only if
+the machine is in manual mode at that moment, and after the
+app's death leaves the machine to a new copy that has control on. When control ends normally it
+writes nothing and ends.
+
+While it gives the fans back, after a death or a hang, the helper holds a lock of its own. Turning
+control on, and starting or changing curves, waits a few seconds for that lock and is otherwise
+refused with a reason. A second lock, held by a copy while control is on, keeps the helper of a dead
+app away from a new copy's fans.
+
+After a hang the helper stays. It watches again as soon as the app speaks, and leaves only when the
+app's pipe closes. If the way back fails while the app hangs, it tries again after the same silence.
+Without a helper that has said it watches, control stays off. One that died is
+replaced when curves next start or change, or control is next turned on, and is told what is held.
+A helper that dies while curves run steadily is not noticed until then.
 
 ## 7. Accessibility
 

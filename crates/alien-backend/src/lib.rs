@@ -16,12 +16,13 @@ pub use backend::{BackendError, ReadBackend};
 pub use cli::CliBackend;
 pub use control::{
     Command, CoolingControl, CoolingPermit, DisableError, DisableReport, EnableError, FanLoop,
-    FanPlan, KnownState, LightCommand, LightRefusal, LightWriteError, LightingControl,
+    FanPlan, GivenBack, KnownState, LightCommand, LightRefusal, LightWriteError, LightingControl,
     LightingDisabled, LightingPermit, LightingState, LightingWriter, LightsSent, LoopEvent,
-    LoopExit, LoopReport, LoopSettings, ModeSource, OverclockingConfirmer, PlanBoost, PlanWrite,
-    Restore, SensorCurve, StartError, StopRequest, TccConfirmation, ThermalWriter, Written,
-    XmpConfirmation, codes_on_start, effect_refusal, power_button_refusal, power_button_warning,
+    LoopExit, LoopReport, LoopSettings, ManualHold, ManualWatch, ModeSource, OverclockingConfirmer,
+    PlanBoost, PlanWrite, Restore, SensorCurve, StartError, StopRequest, TccConfirmation,
+    ThermalWriter, Written, XmpConfirmation, codes_on_start, effect_refusal, power_button_refusal,
+    power_button_warning,
 };
 pub use mock::{MockBackend, MockScenario};
-pub use process::{OutputStream, ProcessError, ProcessLimits};
+pub use process::{OutputStream, ProcessError, ProcessLimits, clean_command};
 pub(crate) use process::{ProcessOutput, ProcessRunner};

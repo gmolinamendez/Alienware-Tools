@@ -21,7 +21,8 @@ with the old tool, not with this app.
 
 ## What does not work yet
 
-- The processor boost mode, the temperature limit and the memory profile. Their Apply is locked.
+- Changing the processor boost mode. Its Apply is locked.
+- The temperature limit and the memory profile. They are not shown.
 - Changing the lights.
 - Using a profile.
 - Starting with Windows, hotkeys and most other settings of the old app.

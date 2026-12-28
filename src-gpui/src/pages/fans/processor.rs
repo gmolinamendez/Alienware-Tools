@@ -7,14 +7,13 @@ use gpui_kit::component::{ActiveTheme as _, IndexPath};
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, Entity, Pixels, SharedString, Subscription, Window, div, px};
 
-use std::rc::Rc;
-
-use super::apply::{Change, pending_apply_button, write_line};
+use super::apply::write_line;
 use super::menu_item::ModeItem;
 use super::{Data, Page};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
-use crate::service::{Request, Setting};
+use crate::components::locked::locked_control;
+use crate::service::Setting;
 use crate::theme::size::*;
 
 const COLUMN_WIDTH: Pixels = px(244.);
@@ -46,6 +45,7 @@ const MODES: [(&str, &str); 5] = [
         "Windows documents it as the same as Aggressive.",
     ),
 ];
+const NOT_YET: &str = "Changing this is not available yet.";
 const SUPPLIES: [&str; 2] = ["Plugged in", "On battery"];
 
 /// A menu that keeps the user's pick while readings arrive.
@@ -135,7 +135,9 @@ impl Page {
             .flex_col()
             .gap(SPACE_3)
             .child(self.processor_card(window, cx))
-            .child(self.overclocking_card(data, window, cx))
+            .when(self.shows_overclocking, |column| {
+                column.child(self.overclocking_card(data, window, cx))
+            })
     }
 
     fn processor_card(
@@ -208,13 +210,9 @@ impl Page {
             .filter_map(|row| boost_change(SUPPLIES[row], current[row], picked[row]))
             .map(Into::into)
             .collect();
-        let apply = pending_apply_button(
-            "apply-boost",
-            "Apply",
-            boost_request(current, picked, changes.clone()),
-            window,
-            cx,
-        );
+        // The app does not write this yet.
+        let apply = locked_control("apply-boost", "Apply", NOT_YET, window, cx).into_any_element();
+        let not_yet = note(NOT_YET.to_owned()).debug_selector(|| "boost-unavailable".into());
         div()
             .flex()
             .flex_col()
@@ -230,6 +228,7 @@ impl Page {
                     .child(apply)
                     .child(refresh(cx)),
             )
+            .child(not_yet)
             .children(write_line(Setting::CpuBoost, cx))
             .into_any_element()
     }
@@ -238,27 +237,6 @@ impl Page {
 fn refresh(cx: &mut Context<Page>) -> impl IntoElement + use<> {
     secondary_button("refresh-boost", "Refresh", cx)
         .on_click(cx.listener(|page, _, _, cx| page.read_boost(cx)))
-}
-
-/// The change to send, if both menus have a mode to send.
-fn boost_request(
-    current: [u32; 2],
-    picked: [Option<usize>; 2],
-    lines: Vec<SharedString>,
-) -> Option<Change> {
-    let mode = |row: usize| {
-        let code = picked[row].map_or(Some(current[row]), |picked| u32::try_from(picked).ok());
-        code.and_then(CpuBoostMode::from_code)
-    };
-    let (plugged_in, on_battery) = (mode(0)?, mode(1)?);
-    (!lines.is_empty()).then(|| Change {
-        action: "Apply CPU boost mode",
-        lines,
-        request: Rc::new(move || Request::ApplyCpuBoost {
-            plugged_in,
-            on_battery,
-        }),
-    })
 }
 
 fn codes(boost: &CpuBoost) -> [u32; 2] {

@@ -11,6 +11,8 @@ mod choices;
 #[cfg(test)]
 mod control_tests;
 mod draft;
+#[cfg(test)]
+mod first_version_tests;
 mod geometry;
 mod maximum;
 mod menu_item;
@@ -92,6 +94,8 @@ pub struct Page {
     /// The card behind the latest write, so that its result carries its name.
     pressed: Option<SimpleChoice>,
     was_on: bool,
+    /// Off while the app cannot write what the card holds.
+    shows_overclocking: bool,
     /// Whether the rest of the page, under "Custom", is shown.
     custom_open: bool,
     columns: Vec<Column>,
@@ -144,6 +148,7 @@ impl Page {
             pending: None,
             pressed: None,
             was_on: false,
+            shows_overclocking: false,
             custom_open: false,
             columns: Vec::new(),
             notice: None,

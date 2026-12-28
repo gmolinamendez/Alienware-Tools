@@ -16,6 +16,7 @@ mod control;
 pub mod instance;
 mod lighting;
 pub mod options;
+pub(crate) mod processes;
 mod telemetry;
 #[cfg(test)]
 mod tests;
@@ -111,7 +112,8 @@ impl Global for Handle {}
 pub fn init(store: Option<Store>, cx: &mut App) {
     let backend = crate::backend::backend(cx);
     let writer = crate::backend::writer(cx);
-    let service = cx.new(|cx| Service::new(backend, writer, store, cx));
+    let processes = crate::backend::processes(cx);
+    let service = cx.new(|cx| Service::new(backend, writer, processes, store, cx));
     cx.set_global(Handle(service.clone()));
     let sleeping = service.clone();
     cx.on_system_sleep(move |cx| {
@@ -163,6 +165,7 @@ impl Service {
     fn new(
         backend: Arc<dyn ReadBackend>,
         writer: Option<Arc<dyn ThermalWriter>>,
+        processes: processes::Processes,
         store: Option<Store>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -173,7 +176,7 @@ impl Service {
             telemetry: Telemetry::default(),
             lighting: Lighting::default(),
             control: Control::default(),
-            driver: control::Driver::new(writer),
+            driver: control::Driver::new(writer, processes),
             closing: closing::Closing::default(),
             window_visible: true,
             reading: false,

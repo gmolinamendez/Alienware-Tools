@@ -24,6 +24,8 @@ struct Faulty {
     gone: AtomicBool,
     refuses: AtomicBool,
     panics: AtomicBool,
+    /// The state cannot be read, except by the fan loop and its checks.
+    blind: AtomicBool,
     polls: AtomicU32,
 }
 
@@ -58,7 +60,12 @@ impl ReadBackend for Faulty {
 
     fn thermal_snapshot(&self) -> Result<ThermalSnapshot, BackendError> {
         self.polls.fetch_add(1, Ordering::SeqCst);
-        self.check()?;
+        // Polls run on the test's own thread, where a panic would fail the
+        // test instead of reaching the session.
+        let panicking = self.panics.load(Ordering::SeqCst);
+        if panicking || self.gone.load(Ordering::SeqCst) || self.blind.load(Ordering::SeqCst) {
+            return Err(BackendError::Unavailable);
+        }
         self.mock.thermal_snapshot()
     }
 
@@ -381,11 +388,74 @@ fn noticed_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
 }
 
 #[gpui_kit::test]
-fn manual_mode_the_user_chose_is_not_warned_about(cx: &mut TestAppContext) {
-    ready(cx);
+fn plain_manual_mode_is_refused(cx: &mut TestAppContext) {
+    passes(refused_manual_case(cx));
+}
+
+fn refused_manual_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = ready(cx);
+    let before = backend.mode();
 
     ask(Request::ApplyPowerMode { index: 0 }, cx);
-    pass(Duration::from_secs(10), cx);
 
-    assert!(!read(cx, warns));
+    assert_eq!(backend.mode(), before);
+    assert!(read(cx, |control| matches!(
+        control.last_write(),
+        Some(LastWrite {
+            setting: Setting::PowerMode,
+            outcome: WriteOutcome::NotStarted(_),
+        })
+    )));
+
+    // Nothing was written, so manual mode set by another is still said.
+    other_program(&backend, 0)?;
+    until(cx, warns)
+}
+
+#[gpui_kit::test]
+fn manual_mode_is_said_after_curves_were_left_unread(cx: &mut TestAppContext) {
+    passes(unread_after_leaving_case(cx));
+}
+
+fn unread_after_leaving_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = running(cx)?;
+    assert_eq!(read(cx, |control| control.mode_code(2)), None);
+    backend.blind.store(true, Ordering::SeqCst);
+    ask(Request::ApplyPowerMode { index: 2 }, cx);
+    until(cx, |control| {
+        confirmed(control, Setting::PowerMode) && !control.curves_running()
+    })?;
+    // Learned from the read-back of that write, not from a later read.
+    assert_eq!(read(cx, Control::return_mode), backend.mode());
+    assert_eq!(read(cx, |control| control.mode_code(2)), backend.mode());
+    backend.blind.store(false, Ordering::SeqCst);
+
+    other_program(&backend, 0)?;
+
+    until(cx, warns)
+}
+
+#[gpui_kit::test]
+fn curves_for_a_stuck_loop_are_refused_with_a_reason(cx: &mut TestAppContext) {
+    passes(curves_while_stuck_case(cx));
+}
+
+fn curves_while_stuck_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = running(cx)?;
+    backend.gone.store(true, Ordering::SeqCst);
+    until(cx, stuck)?;
+
+    ask(Request::ApplyCurves(curves()?), cx);
+
+    let refused = read(cx, |control| {
+        matches!(
+            control.last_write(),
+            Some(LastWrite {
+                setting: Setting::Curves,
+                outcome: WriteOutcome::NotStarted(_),
+            })
+        )
+    });
+    assert!(refused);
+    Ok(())
 }

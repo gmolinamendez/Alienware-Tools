@@ -15,6 +15,8 @@ const NOT_OURS: &str = "Manual fan mode is on, but was not set since the app ope
 const UNREADABLE: &str = "The power mode could not be read, so the app cannot tell whether manual \
                           fan mode is on. Nothing was changed.";
 
+const OLD_APP_MAY_BE_WHY: &str =
+    " Alienware Fan Control or AlienRGB Control is running and may be the reason.";
 const MANUAL_SINCE: &str = "Manual fan mode is on, but the app did not set it, and nothing is \
                             watching the fans. Another program may be controlling them.";
 
@@ -37,7 +39,12 @@ pub(in crate::service) fn contents(control: &Control) -> Option<(String, Option<
         .then(|| (MANUAL_SINCE.to_owned(), Some(Action::Dismiss)));
     problem.or(by_another).or_else(|| {
         let stopped = control.curves_stopped()?;
-        Some((stopped_text(stopped).to_owned(), Some(Action::Dismiss)))
+        let mut text = stopped_text(stopped).to_owned();
+        let by_another = matches!(stopped, LoopExit::ModeChanged | LoopExit::WriteFailed);
+        if by_another && control.old_app_running {
+            text.push_str(OLD_APP_MAY_BE_WHY);
+        }
+        Some((text, Some(Action::Dismiss)))
     })
 }
 
@@ -112,6 +119,29 @@ mod tests {
 
         assert_eq!(readable.and_then(|shown| shown.1), Some(Action::Dismiss));
         assert_eq!(unreadable.and_then(|shown| shown.1), Some(Action::TurnOff));
+    }
+
+    #[test]
+    fn only_what_another_program_can_cause_names_a_running_old_app() {
+        let shown = |exit, old_app_running| {
+            let control = Control {
+                curves_stopped: Some(exit),
+                old_app_running,
+                ..Control::default()
+            };
+            contents(&control).map(|shown| shown.0)
+        };
+        for exit in [LoopExit::ModeChanged, LoopExit::WriteFailed] {
+            let without = stopped_text(exit);
+            assert_eq!(shown(exit, false).as_deref(), Some(without));
+            let with = format!("{without}{OLD_APP_MAY_BE_WHY}");
+            assert_eq!(shown(exit, true), Some(with));
+        }
+        let unrelated = stopped_text(LoopExit::ReadFailed);
+        assert_eq!(
+            shown(LoopExit::ReadFailed, true).as_deref(),
+            Some(unrelated)
+        );
     }
 
     #[test]

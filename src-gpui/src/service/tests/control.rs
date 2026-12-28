@@ -14,7 +14,7 @@ use crate::service::{Control, CurveRefusal, LastWrite, Phase, Setting, WriteOutc
 
 const DEADLINE: Duration = Duration::from_secs(20);
 
-type Mock = Arc<MockBackend>;
+pub(super) type Mock = Arc<MockBackend>;
 
 fn start_writable(cx: &mut TestAppContext) -> Mock {
     let backend = Arc::new(MockBackend::default());
@@ -28,7 +28,7 @@ fn start_writable(cx: &mut TestAppContext) -> Mock {
 }
 
 /// Started as the only running copy, with control on and a mode to go back to.
-fn ready(cx: &mut TestAppContext) -> Mock {
+pub(super) fn ready(cx: &mut TestAppContext) -> Mock {
     let backend = start_writable(cx);
     cx.update(crate::service::single_copy_held);
     ask(Request::EnableControl, cx);
@@ -36,16 +36,19 @@ fn ready(cx: &mut TestAppContext) -> Mock {
     backend
 }
 
-fn ask(request: Request, cx: &mut TestAppContext) {
+pub(super) fn ask(request: Request, cx: &mut TestAppContext) {
     cx.update(|cx| send(request, cx));
     cx.run_until_parked();
 }
 
-fn read<T>(cx: &mut TestAppContext, what: impl FnOnce(&Control) -> T) -> T {
+pub(super) fn read<T>(cx: &mut TestAppContext, what: impl FnOnce(&Control) -> T) -> T {
     cx.update(|cx| what(state(cx).read(cx).control()))
 }
 
-fn until(cx: &mut TestAppContext, true_now: impl Fn(&Control) -> bool) -> Result<(), &'static str> {
+pub(super) fn until(
+    cx: &mut TestAppContext,
+    true_now: impl Fn(&Control) -> bool,
+) -> Result<(), &'static str> {
     let asked = Instant::now();
     loop {
         pass(Duration::from_millis(200), cx);
@@ -59,7 +62,10 @@ fn until(cx: &mut TestAppContext, true_now: impl Fn(&Control) -> bool) -> Result
     }
 }
 
-fn curves(backend: &MockBackend, fans: &[usize]) -> Result<Vec<SavedCurve>, BackendError> {
+pub(super) fn curves(
+    backend: &MockBackend,
+    fans: &[usize],
+) -> Result<Vec<SavedCurve>, BackendError> {
     let sensor_name = backend.thermal_snapshot()?.temperatures[0].name.clone();
     let curve = |&fan: &usize| SavedCurve {
         fan,
@@ -70,7 +76,7 @@ fn curves(backend: &MockBackend, fans: &[usize]) -> Result<Vec<SavedCurve>, Back
     Ok(fans.iter().map(curve).collect())
 }
 
-fn mode(backend: &MockBackend) -> Result<Option<u8>, BackendError> {
+pub(super) fn mode(backend: &MockBackend) -> Result<Option<u8>, BackendError> {
     Ok(backend.thermal_snapshot()?.power_mode.map(|mode| mode.raw))
 }
 
@@ -83,7 +89,7 @@ fn running(cx: &mut TestAppContext) -> Result<Mock, BoxError> {
     Ok(backend)
 }
 
-fn curves_confirmed(write: &LastWrite) -> bool {
+pub(super) fn curves_confirmed(write: &LastWrite) -> bool {
     write.setting == Setting::Curves && matches!(write.outcome, WriteOutcome::Confirmed)
 }
 

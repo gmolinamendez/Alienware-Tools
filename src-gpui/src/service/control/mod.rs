@@ -4,6 +4,7 @@
 
 mod driver;
 pub(super) mod messages;
+mod other_apps;
 mod outcome;
 mod plan;
 mod session;
@@ -45,6 +46,8 @@ pub struct Control {
     disable_result: Option<Result<DisableReport, DisableError>>,
     last_write: Option<LastWrite>,
     tcc_range: Option<(u8, u8)>,
+    /// An old app was running when the loop ended.
+    old_app_running: bool,
     curves_stopped: Option<LoopExit>,
     /// The mode code each power state was seen to lead to, for this run.
     mode_codes: BTreeMap<usize, u8>,
@@ -56,6 +59,9 @@ pub struct Control {
     expects_normal: bool,
     /// Manual mode was read although the app did not set it.
     manual_not_ours: bool,
+    /// How many reports said the app wrote the mode. A reading started before
+    /// the latest of them says nothing about the machine now.
+    mode_writes: u64,
 }
 
 impl Control {
@@ -128,14 +134,23 @@ impl Control {
         let wrote_mode = report.leaving
             || report.plan.is_some()
             || report.disabled.is_some()
-            || matches!(&report.write, Some(write) if write.setting == Setting::PowerMode);
+            || matches!(
+                &report.write,
+                Some(write) if write.setting == Setting::PowerMode
+                    && !matches!(write.outcome, WriteOutcome::NotStarted(_))
+            );
         if wrote_mode {
+            self.mode_writes += 1;
             self.expects_normal = false;
             self.manual_not_ours = false;
         }
         if report.normal_mode.is_some() {
             self.expects_normal = true;
         }
+    }
+
+    pub(super) fn mode_writes(&self) -> u64 {
+        self.mode_writes
     }
 
     /// A reading taken while no loop runs can show that another program set

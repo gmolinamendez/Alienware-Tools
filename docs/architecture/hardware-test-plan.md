@@ -352,6 +352,31 @@ power-mode and G-Mode test plan in
 
 ---
 
+### Phase D — Find the keyboard light (only for an m16 R1 with a one-zone keyboard)
+
+#### Step 8. Find the light number of the keyboard
+
+The app knows lights `0`, `1`, `2` and the power button `4` of this model from
+`alienrgb-gui/Mappings/devices.csv`. That list comes from units with a per-key keyboard, so the number of
+a one-zone keyboard is not known, and the names of `0` to `2` are not confirmed on it.
+
+- **What it runs:**
+  1. Run `alienrgb-cli lowlevel status`, only after Step 1 found it safe. Write down the device number of
+     the `VID#6268, PID#1361` controller (`<dev>`) and its protocol version (`APIv4` is expected).
+  2. Set **one light at a time** to red: `alienrgb-cli lowlevel setone=<dev>,3,255,0,0`. Note which part
+     of the laptop changed. Then try `0`, `1`, `2`, and, if the keyboard has not changed yet, `5` to `15`.
+     **Never send number `4`: it is the power button.**
+  3. Record the number that lit the keyboard, and what `0`, `1` and `2` lit.
+- **Writes?** **Yes**: lighting. `setone` sends a colour effect and no save command.
+- **How to undo:** `alienrgb-cli lowlevel setone=<dev>,<light>,0,0,0` turns that light off. The colour it
+  had before cannot be read back; set it again by hand. A restart is expected to bring back the
+  controller's stored colours, which is not verified.
+- **When to stop:** Stop if the status read shows a device as `(inactive)` (the write commands can crash
+  then), if the protocol version is `APIv2` or `APIv3` (they never send a static colour), or if the power
+  button changes colour at any number. A number that lights nothing is not a failure.
+
+---
+
 ## Open question for lighting writes
 
 Does a colour sent by the app show on this PC while Dell's LightFX library is loaded? The source says
@@ -362,7 +387,7 @@ write the owner approves; the app reports "Sent, not confirmed" either way.
 
 ## Recording results
 
-After the owner runs any subset of Steps 1–7, record the measured numbers (command latencies,
+After the owner runs any subset of Steps 1–8, record the measured numbers (command latencies,
 sleeping-GPU `temp` output, CPU % per cadence, restore duration, pre-sleep window, and `T2`–`T4`
 outcomes) in `docs/architecture/power-modes.md` and `docs/architecture/ui-design-system.md` (§6.5
 and §8) before enabling `CliBackend` in `src-gpui`.

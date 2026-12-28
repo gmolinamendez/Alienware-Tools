@@ -15,10 +15,13 @@ use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
 
 use alien_core::{Capabilities, CpuBoost, LightingInventory, ThermalSnapshot};
-use registry::{registry_lists_light_device, stored_power_stage};
+use registry::{registry_lists_light_device, stored_power_stage, system_model};
 
 use crate::power_cfg::PowerCfg;
-use crate::{BackendError, ProcessError, ProcessLimits, ProcessOutput, ProcessRunner, ReadBackend};
+use crate::{
+    BackendError, ProcessError, ProcessLimits, ProcessOutput, ProcessRunner, ReadBackend,
+    known_models,
+};
 
 /// Windows `ERROR_ELEVATION_REQUIRED`.
 const ELEVATION_REQUIRED: i32 = 740;
@@ -52,6 +55,8 @@ pub struct CliBackend {
     pub(crate) fans: Mutex<Option<Capabilities>>,
     lighting: Mutex<()>,
     registry_lists_light_device: fn() -> bool,
+    /// Unknown until [`CliBackend::new`] sets it, so that tests read no registry.
+    pub(crate) system_model: fn() -> Option<String>,
     /// How long one run of a tool may take.
     process_timeout: Duration,
     pub(crate) power_cfg: PowerCfg,
@@ -73,6 +78,7 @@ impl CliBackend {
             PowerCfg::system(),
         );
         backend.process_timeout = limits.timeout;
+        backend.system_model = system_model;
         backend
     }
 
@@ -92,10 +98,19 @@ impl CliBackend {
             fans: Mutex::new(None),
             lighting: Mutex::new(()),
             registry_lists_light_device,
+            system_model: || None,
             process_timeout: Duration::ZERO,
             power_cfg,
             stored_power_stage,
         }
+    }
+
+    /// What the status read reports, completed for a known model. The page and
+    /// the check before a write both take it from here.
+    fn inventory(&self, status: &str) -> Result<LightingInventory, BackendError> {
+        let mut inventory = rgb_output::parse_status(status)?;
+        known_models::complete((self.system_model)().as_deref(), &mut inventory);
+        Ok(inventory)
     }
 
     /// Without arguments the fan tool only probes and prints its usage. It
@@ -155,7 +170,7 @@ impl ReadBackend for CliBackend {
             return Err(BackendError::LightingUnavailable);
         }
         let text = read(&*self.run_rgb, &self.rgb_cli, &LIGHTING_ARGS)?;
-        rgb_output::parse_status(&text)
+        self.inventory(&text)
     }
 }
 

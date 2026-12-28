@@ -1,22 +1,40 @@
-use std::num::NonZeroU8;
 use std::sync::Arc;
 
 use alien_backend::{MockBackend, MockScenario};
-use alien_core::{Applications, Profile, ProfileLights};
+use alien_core::{AppConfig, Profile, ProfileLights};
+use alien_store::Store;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{Entity, TestAppContext, VisualTestContext, px, size};
 
-use super::actions::Group;
-use super::hardware::probe;
+use super::hardware::Hardware;
 use super::menus::Menu;
 use super::{Page, Source};
+use crate::service::{self, Request};
+
+/// The library, the theme and a service that saves nowhere unless given a
+/// store.
+fn start(store: Option<Store>, cx: &mut gpui_kit::App) {
+    gpui_kit::init(cx);
+    crate::theme::init(cx);
+    crate::backend::init(cx);
+    service::init(store, cx);
+}
+
+/// Puts the sample profiles in the service, as if the file held them.
+fn load_sample(cx: &mut gpui_kit::App) {
+    let config = super::sample::config();
+    let request = Request::ChangeProfiles {
+        profiles: Box::new(config.profiles),
+        shared_fans: Box::new(config.shared_fans),
+    };
+    service::send(request, cx);
+}
 
 fn page(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
     cx.update(|cx| {
-        gpui_kit::init(cx);
-        crate::theme::init(cx);
-        crate::backend::init(cx);
+        start(None, cx);
+        load_sample(cx);
     });
     let (page, cx) = cx.add_window_view(Page::new);
     cx.run_until_parked();
@@ -44,61 +62,166 @@ fn a_typed_name_renames_and_a_taken_one_is_refused(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_path_that_is_not_local_is_refused(cx: &mut TestAppContext) {
-    let (page, cx) = page(cx);
+fn a_change_reaches_the_service_and_save_writes_it(cx: &mut TestAppContext) {
+    let folder = std::env::temp_dir().join(format!("alien-profiles-{}", std::process::id()));
+    assert!(std::fs::create_dir_all(&folder).is_ok());
+    cx.executor().allow_parking();
+    cx.update(|cx| start(Some(Store::new(folder.clone())), cx));
+    cx.run_until_parked();
+    let (page, cx) = cx.add_window_view(Page::new);
+    cx.run_until_parked();
+    let unsaved = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| service::state(cx).read(cx).config().unsaved())
+    };
+
+    page.update_in(cx, |page, window, cx| page.add_profile(window, cx));
+    cx.run_until_parked();
+    assert!(unsaved(cx));
+
+    // A name still in the field is saved too, and a taken one stops the save.
+    let save_as = |name: &'static str, cx: &mut VisualTestContext| {
+        page.update_in(cx, |page, window, cx| {
+            page.name
+                .update(cx, |input, cx| input.set_value(name, window, cx));
+            page.save(window, cx);
+        });
+        cx.run_until_parked();
+    };
+    save_as("Default", cx);
+    assert!(unsaved(cx));
+    save_as("Quiet nights", cx);
+    cx.run_until_parked();
+    assert!(!unsaved(cx));
+    let written = Store::new(folder.clone()).load().ok().flatten();
+    let names = written.map(|config| {
+        let list = config.profiles.list();
+        list.iter().map(|profile| profile.name.clone()).collect()
+    });
+    let expected: Vec<String> = vec!["Default".into(), "Quiet nights".into()];
+    assert_eq!(names, Some(expected));
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[cfg(windows)]
+#[gpui_kit::test]
+fn a_failed_save_keeps_the_changes(cx: &mut TestAppContext) {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    let folder = std::env::temp_dir().join(format!("alien-held-{}", std::process::id()));
+    assert!(std::fs::create_dir_all(&folder).is_ok());
+    let store = Store::new(folder.clone());
+    assert!(store.save(&AppConfig::default()).is_ok());
+    cx.executor().allow_parking();
+    cx.update(|cx| start(Some(Store::new(folder.clone())), cx));
+    cx.run_until_parked();
+    let (page, cx) = cx.add_window_view(Page::new);
+    cx.run_until_parked();
+    // Others may read the file, but not replace it.
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0x1)
+        .open(folder.join("settings.json"));
+    assert!(held.is_ok());
 
     page.update_in(cx, |page, window, cx| {
-        page.application.update(cx, |input, cx| {
-            input.set_value("\\\\server\\game.exe", window, cx);
-        });
-        page.add_application(window, cx);
-
-        assert!(page.path_error.is_some());
-        let paths = page
-            .profile()
-            .map(|p| p.triggers.applications.paths().len());
-        assert_eq!(paths, Some(0));
+        page.add_profile(window, cx);
+        page.save(window, cx);
     });
+    cx.run_until_parked();
+
+    cx.update(|_, cx| {
+        let service = service::state(cx);
+        let config = service.read(cx).config();
+        assert!(config.unsaved() && config.save_problem().is_some());
+    });
+    page.update(cx, |page, _| {
+        assert_eq!(page.profiles().map(|p| p.list().len()), Some(2));
+    });
+    drop(held);
+    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[gpui_kit::test]
-fn a_read_error_shows_no_profiles(cx: &mut TestAppContext) {
-    let (page, cx) = page(cx);
+fn a_file_that_cannot_be_used_shows_no_profiles(cx: &mut TestAppContext) {
+    let folder = std::env::temp_dir().join(format!("alien-damaged-{}", std::process::id()));
+    assert!(std::fs::create_dir_all(&folder).is_ok());
+    assert!(std::fs::write(folder.join("settings.json"), "not json").is_ok());
+    cx.executor().allow_parking();
+    cx.update(|cx| start(Some(Store::new(folder.clone())), cx));
+    cx.run_until_parked();
+    let (page, cx) = cx.add_window_view(Page::new);
+    cx.run_until_parked();
 
-    page.update_in(cx, |page, window, cx| {
-        page.set_config(Err("The file is damaged.".into()), window, cx);
+    page.update(cx, |page, _| {
         assert!(matches!(page.source, Source::Failed(_)));
         assert!(page.profile().is_none());
     });
-}
-
-#[test]
-fn missing_hardware_only_disables_its_own_options() {
-    let no_fans = probe(&MockBackend::new(MockScenario::NoFanDevice));
-    assert!(no_fans.fans.is_some() && no_fans.lights.is_none());
-    let no_lights = probe(Arc::new(MockBackend::new(MockScenario::NoLightDevice)).as_ref());
-    assert!(no_lights.fans.is_none() && no_lights.lights.is_some());
-}
-
-#[test]
-fn resetting_a_group_leaves_the_others() {
-    let config = super::sample::config();
-    let Some(mut gaming) = config.profiles.list().get(1).cloned() else {
-        panic!("the sample lost its second profile");
-    };
-    Group::Power.reset(&mut gaming);
-    assert!(gaming.fans.is_none());
-    assert!(gaming.priority && gaming.triggers.ac_power);
-    Group::Automatic.reset(&mut gaming);
-    assert!(!gaming.priority && !gaming.triggers.ac_power);
-    assert!(!gaming.software_effects);
+    let _ = std::fs::remove_dir_all(folder);
 }
 
 #[gpui_kit::test]
-fn menus_follow_the_profile_and_keep_an_unlisted_value(cx: &mut TestAppContext) {
+fn a_name_refused_on_save_is_explained_in_the_save_bar(cx: &mut TestAppContext) {
     let (page, cx) = page(cx);
-    let shown = |menu, page: &Page, cx: &gpui_kit::App| {
-        page.menus.state(menu).read(cx).selected_value().cloned()
+    page.update_in(cx, |page, window, cx| page.add_profile(window, cx));
+    cx.run_until_parked();
+
+    page.update_in(cx, |page, window, cx| {
+        page.name
+            .update(cx, |input, cx| input.set_value("Default", window, cx));
+        page.save(window, cx);
+        assert_eq!(Some(page.save_bar_text()), page.notice);
+    });
+}
+
+#[gpui_kit::test]
+fn a_file_that_becomes_unusable_leaves_no_save_button(cx: &mut TestAppContext) {
+    let folder = std::env::temp_dir().join(format!("alien-spoiled-{}", std::process::id()));
+    assert!(std::fs::create_dir_all(&folder).is_ok());
+    assert!(
+        Store::new(folder.clone())
+            .save(&AppConfig::default())
+            .is_ok()
+    );
+    cx.executor().allow_parking();
+    cx.update(|cx| start(Some(Store::new(folder.clone())), cx));
+    cx.run_until_parked();
+    let (page, cx) = cx.add_window_view(Page::new);
+    cx.run_until_parked();
+    page.update_in(cx, |page, window, cx| page.add_profile(window, cx));
+    cx.run_until_parked();
+    page.update(cx, |page, cx| assert!(page.save_bar(cx).is_some()));
+    assert!(std::fs::write(folder.join("settings.json"), "not json").is_ok());
+
+    page.update_in(cx, |page, window, cx| page.save(window, cx));
+    cx.run_until_parked();
+
+    page.update(cx, |page, cx| assert!(page.save_bar(cx).is_none()));
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[gpui_kit::test]
+fn missing_hardware_only_gives_a_reason_for_its_own_side(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        let backend = Arc::new(MockBackend::new(MockScenario::NoFanDevice));
+        crate::backend::init_with(backend, cx);
+        service::init(None, cx);
+    });
+    cx.run_until_parked();
+
+    cx.update(|cx| {
+        let hardware = Hardware::from_service(service::state(cx).read(cx));
+        assert!(hardware.fans.is_some() && hardware.lights.is_none());
+        assert!(hardware.fan_names.is_empty());
+    });
+}
+
+#[gpui_kit::test]
+fn menus_follow_the_profile(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    let shown = |page: &Page, cx: &gpui_kit::App| {
+        let menu = page.menus.state(Menu::Battery).read(cx);
+        menu.selected_value().cloned()
     };
 
     page.update_in(cx, |page, window, cx| {
@@ -106,69 +229,61 @@ fn menus_follow_the_profile_and_keep_an_unlisted_value(cx: &mut TestAppContext) 
     });
     cx.run_until_parked();
     page.update(cx, |page, cx| {
-        assert_eq!(shown(Menu::Battery, page, cx), Some("Quiet".into()));
-        // A key saved by hand that the menu does not offer.
-        page.change(|profile| profile.triggers.key = NonZeroU8::new(65), cx);
-    });
-    cx.run_until_parked();
-    page.update(cx, |page, cx| {
-        assert_eq!(shown(Menu::Key, page, cx), Some("Key code 65".into()));
+        assert_eq!(shown(page, cx), Some("Quiet".into()));
         page.pick(Menu::PluggedIn, None, cx);
     });
     cx.run_until_parked();
     page.update(cx, |page, cx| {
-        assert_eq!(
-            shown(Menu::Battery, page, cx),
-            Some("Same as plugged in".into())
-        );
+        assert_eq!(shown(page, cx), Some("Same as plugged in".into()));
     });
 }
 
 #[gpui_kit::test]
 fn a_menu_is_chosen_from_and_closed_with_the_keyboard(cx: &mut TestAppContext) {
     let (page, cx) = page(cx);
-    let shown = |page: &Entity<Page>, cx: &mut VisualTestContext| {
+    let stored = |page: &Entity<Page>, cx: &mut VisualTestContext| {
         page.update(cx, |page, cx| {
-            let state = page.menus.state(Menu::Refresh).read(cx);
-            let rate = page.profile().and_then(|profile| profile.refresh_rate);
-            (
-                state.selected_value().cloned(),
-                rate.map(|rate| rate.hertz()),
-            )
+            let menu = page.menus.state(Menu::PluggedIn).read(cx);
+            let mode = page.profile().and_then(|p| Menu::PluggedIn.stored(p));
+            (menu.selected_value().cloned(), mode)
         })
     };
     let open = |page: &Entity<Page>, cx: &mut VisualTestContext| {
         page.update_in(cx, |page, window, cx| {
             window.activate_window();
-            let menu = page.menus.state(Menu::Refresh).clone();
+            let menu = page.menus.state(Menu::PluggedIn).clone();
             menu.update(cx, |menu, cx| menu.focus(window, cx));
         });
         cx.run_until_parked();
         cx.simulate_keystrokes("enter");
         cx.run_until_parked();
     };
+    page.update_in(cx, |page, window, cx| {
+        page.select("Gaming".into(), window, cx);
+    });
+    cx.run_until_parked();
+    let chosen = (Some("Balanced Performance".into()), Some(161));
 
     open(&page, cx);
     cx.simulate_keystrokes("down");
     cx.run_until_parked();
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
-    assert_eq!(shown(&page, cx), (Some("60 Hz".into()), Some(60)));
+    assert_eq!(stored(&page, cx), chosen);
 
     open(&page, cx);
     cx.simulate_keystrokes("down");
     cx.run_until_parked();
     cx.simulate_keystrokes("escape");
     cx.run_until_parked();
-    assert_eq!(shown(&page, cx), (Some("60 Hz".into()), Some(60)));
+    assert_eq!(stored(&page, cx), chosen);
 }
 
 #[gpui_kit::test]
 fn own_settings_with_something_to_lose_are_not_deleted_without_asking(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        gpui_kit::init(cx);
-        crate::theme::init(cx);
-        crate::backend::init(cx);
+        start(None, cx);
+        load_sample(cx);
     });
     let mut page = None;
     let (_, cx) = cx.add_window_view(|window, cx| {
@@ -201,7 +316,6 @@ fn tab_keeps_the_focused_control_in_view_with_long_lists(cx: &mut TestAppContext
         window.activate_window();
         page.select("Gaming".into(), window, cx);
         page.change(lengthen_lists, cx);
-        page.automatic_open = true;
     });
     cx.run_until_parked();
     // A key press makes the focus changes keyboard ones.
@@ -238,14 +352,8 @@ fn tab_keeps_the_focused_control_in_view_with_long_lists(cx: &mut TestAppContext
     }
 }
 
-/// 30 programs and 30 lights: lists far taller than the window.
+/// 30 lights: a list far taller than the window.
 fn lengthen_lists(profile: &mut Profile) {
-    let paths: Vec<String> = (0..30)
-        .map(|number| format!("C:\\Games\\{number}.exe"))
-        .collect();
-    if let Ok(applications) = Applications::try_from(paths) {
-        profile.triggers.applications = applications;
-    }
     let Some(first) = profile.lights.settings().first().cloned() else {
         return;
     };

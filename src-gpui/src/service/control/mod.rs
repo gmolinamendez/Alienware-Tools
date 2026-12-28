@@ -11,13 +11,13 @@ mod session;
 
 use std::collections::BTreeMap;
 
-use alien_backend::{DisableError, DisableReport, LoopExit, codes_on_start};
-use alien_core::PowerMode;
+use alien_backend::{BackendError, DisableError, DisableReport, LoopExit, codes_on_start};
+use alien_core::{CpuBoost, PowerMode};
 
 use super::Service;
 pub(super) use driver::Driver;
 pub use outcome::{CurveRefusal, LastWrite, Setting, WriteOutcome};
-pub(super) use session::Operation;
+pub(super) use session::{Operation, Tuning};
 
 /// Where cooling control stands. It is never enabled when the app starts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -111,6 +111,13 @@ pub struct Control {
     /// How many reports said the app wrote the mode. A reading started before
     /// the latest of them says nothing about the machine now.
     mode_writes: u64,
+    /// A CPU boost write runs, beside whatever [`in_flight`](Self::in_flight)
+    /// says.
+    boost_writing: bool,
+    boost_reading: bool,
+    /// Asked for while it could not be read.
+    boost_wanted: bool,
+    cpu_boost: Option<Result<CpuBoost, BackendError>>,
 }
 
 impl Control {
@@ -121,6 +128,17 @@ impl Control {
     /// Whether a request is being carried out. It can take minutes.
     pub fn in_flight(&self) -> bool {
         self.in_flight
+    }
+
+    /// Whether a CPU boost write runs. Turning control off stays possible.
+    pub fn boost_writing(&self) -> bool {
+        self.boost_writing
+    }
+
+    /// The CPU boost mode as last read, once it was asked for with
+    /// [`ReadCpuBoost`](super::Request).
+    pub fn cpu_boost(&self) -> Option<&Result<CpuBoost, BackendError>> {
+        self.cpu_boost.as_ref()
     }
 
     /// Whether the app is holding the fans on curves.

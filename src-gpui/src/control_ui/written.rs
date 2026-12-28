@@ -27,9 +27,15 @@ pub(crate) fn written_as(write: &LastWrite, name: &str) -> String {
         WriteOutcome::Unconfirmed => {
             format!("{name} could not be confirmed. Check the current value before trying again.")
         }
-        WriteOutcome::Failed(error) => failed(error),
+        WriteOutcome::Failed(error) => failed(write.setting, error),
         WriteOutcome::CurvesRefused(refusal) => refusal.to_string(),
-        WriteOutcome::NotStarted(reason) => format!("The curves were not started: {reason}."),
+        WriteOutcome::NotStarted(reason) => {
+            let reason = reason.trim_end_matches('.');
+            match write.setting {
+                Setting::Curves => format!("The curves were not started: {reason}."),
+                _ => format!("{name} was not changed: {reason}."),
+            }
+        }
     }
 }
 
@@ -44,7 +50,9 @@ fn reported(setting: Setting, value: u8) -> String {
 }
 
 /// A failure after a write was sent never says that nothing was changed.
-fn failed(error: &BackendError) -> String {
+fn failed(setting: Setting, error: &BackendError) -> String {
+    // A boost write is two writes: the first may be stored when the second fails.
+    let maybe_sent = setting == Setting::CpuBoost;
     match error {
         BackendError::ControlOff => "Cooling control is off.".into(),
         BackendError::GModeOn => "Turn G-Mode off first.".into(),
@@ -59,7 +67,7 @@ fn failed(error: &BackendError) -> String {
         }
         BackendError::NoFanDevice => "No supported fan hardware.".into(),
         BackendError::NotAdministrator => "Fan control needs administrator rights.".into(),
-        BackendError::Unavailable | BackendError::Busy => {
+        BackendError::Unavailable | BackendError::Busy if !maybe_sent => {
             "The hardware service did not respond. Nothing was changed.".into()
         }
         BackendError::TccOutOfRange { min, max } => {
@@ -85,6 +93,22 @@ mod tests {
             said(Setting::Tcc, WriteOutcome::Differs(100)),
             "Temperature limit was not applied. The computer reports 100 °C."
         );
+    }
+
+    #[test]
+    fn a_write_not_started_is_worded_for_what_was_asked() {
+        let refused = || WriteOutcome::NotStarted("Close it first.".to_owned());
+
+        assert_eq!(
+            said(Setting::Curves, refused()),
+            "The curves were not started: Close it first."
+        );
+        assert_eq!(
+            said(Setting::Xmp, refused()),
+            "XMP memory profile was not changed: Close it first."
+        );
+        let busy = WriteOutcome::Failed(Arc::new(BackendError::Busy));
+        assert!(!said(Setting::CpuBoost, busy).contains("Nothing was changed."));
     }
 
     #[test]

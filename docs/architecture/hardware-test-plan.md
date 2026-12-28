@@ -412,8 +412,10 @@ restart the computer.** Later builds have the helper, which is tested in Phase F
 
 **Not run.** The helper is a second `alienware-tools.exe` process, started with `--watch` when
 control is turned on. If the app dies while the computer is in manual fan mode, the helper leaves
-manual mode. So far it was tested only with made-up hardware. Do this phase only after Phase E has
-passed, with a package that contains the helper (`v0.1.0-preview.1` does not).
+manual mode. So far it was tested only with made-up hardware. Do this phase only after Phase E and
+Steps 4 and 5 have passed (Step 10 leaves the computer in manual mode on purpose, so leaving it and
+the fans-at-full fallback must be proven first), with a package that contains the helper
+(`v0.1.0-preview.1` does not).
 
 **What Task Manager can do to it.** Task Manager's **End task** on the one app row on the
 **Details** tab ends only the app, and the helper stays to do its work. **End process tree ends the
@@ -421,41 +423,52 @@ helper too**, together with any tool command still running. Then **nothing gives
 the computer stays in manual fan mode with the fan boost last written, and nothing adjusts it as the
 temperature changes. With Maximum fans that is loud but cool; with your own curve the fans can be
 too slow for the next heavy task. Never use End process tree on this app. The **Processes** tab may
-show both as one group and end both; this was not checked, so use the Details tab.
+show both as one group and end both; this was not checked, so use the Details tab. If both were
+ended, go straight to "Back to Balanced by hand". Opening the app again and turning control on and
+off does not leave a manual mode that this new start did not set.
 
 **Before both steps.** Do the three steps of precondition 2, close the old lights app, keep a
-temperature monitor visible, and check that the computer is in Balanced. Use **Maximum fans** and
+temperature monitor visible, and check that the computer is in Balanced. Write down the Balanced
+index from Step 1.3 (in the report file, the line that ends in `0xA0`). Use **Maximum fans** and
 not your own curve: if something fails, the fans stay at full. Stop at once, and use "Back to
 Balanced by hand" below, if a temperature stays above 95 °C for 10 seconds or a spinning fan stops.
 
 #### Step 9. Turn control off the normal way
 
 1. Open the app. On **Fans**, press **Maximum fans** and confirm with **Turn control on**. If the
-   card asks for a power mode first, apply Balanced under **Custom**, then try again.
-2. See: the status bar says **Control: cooling**, the fans speed up to their highest, and the power
-   mode is **Manual**.
+   card asks for a power mode first: press the status bar button **Read-only**, then **Turn control
+   on**; under **Custom**, apply Balanced; then press **Maximum fans** and confirm with **Use
+   Maximum fans**.
+2. See: the status bar says **Control: cooling**, the fans speed up to their highest, **Fans** says
+   **Now: Maximum fans**, and the Power mode card on **Overview** says **Manual**.
 3. In Task Manager, **Details** tab, add the **Command line** column (right-click a column header,
    **Select columns**). See: two `alienware-tools.exe` rows, one of them with `--watch`.
 4. In the app, press the status bar button **Control: cooling**, then **Turn control off**.
-5. See: the status bar says **Turning control off…** and then **Read-only**, the power mode is
-   **Balanced**, the fans slow down, and the row with `--watch` is gone.
+5. See: the status bar says **Turning control off…** and then **Read-only**, the Power mode card on
+   **Overview** says **Balanced**, the fans slow down, and the row with `--watch` is gone.
 
 If the power mode is not Balanced or the fans stay at full, press **Try again** if the app offers
 it. Otherwise use "Back to Balanced by hand". **Do not go on to Step 10.**
 
 #### Step 10. Kill the app while Maximum fans run
 
-1. Turn **Maximum fans** on again as in Step 9, and check in Task Manager that both rows are there.
+1. Turn **Maximum fans** on again as in Step 9. Wait until **Fans** says **Now: Maximum fans**, and
+   check in Task Manager that both rows are there.
 2. On the **Details** tab, right-click the `alienware-tools.exe` row **without** `--watch` and choose
    **End task**. **Not End process tree.** Confirm.
 3. Wait, and watch the fans and the temperature monitor. Expected, not yet measured: within a few
    seconds the fans slow down, and then the `--watch` row disappears. Give it one minute.
-4. Open the app again. See: the status bar says **Read-only** and the power mode is **Balanced**.
+4. Open the app again. See: the status bar says **Read-only** and the Power mode card on **Overview**
+   says **Balanced**.
 
-It failed if after one minute the fans are still at full, or the app shows **Manual**. Use "Back to
+It failed if after one minute the fans are still at full, or the card says **Manual**. Use "Back to
 Balanced by hand", and write down whether the `--watch` row was still there.
 
 #### Back to Balanced by hand
+
+**First, let the helper finish**, so that two programs do not write at once. In Task Manager, wait
+until the `--watch` row is gone. If it is still there after two minutes, choose **End task** on it.
+Skip the wait if the temperature limit above was reached and the fans are **not** at full.
 
 **First way: the old app.** Close the new app (close its window). Open the old AlienFan app and,
 in **Power mode**, choose **Level 160**. Check that its fans slow down.

@@ -207,18 +207,28 @@ impl Page {
                 .into_any_element(),
             // A locked number is shown as text: there is nothing to edit.
             Control::Input(number) if locked => {
-                muted(number.get(super::settings(cx)).to_string(), cx)
+                let value = number.text(number.get(super::settings(cx)));
+                match number.unit() {
+                    Some(unit) => muted(format!("{value} {unit}"), cx),
+                    None => muted(value, cx),
+                }
             }
             // The input ignores a width of its own.
-            Control::Input(number) => div()
-                .w(NUMBER_INPUT_WIDTH)
-                .child(
+            Control::Input(number) => {
+                let input = div().w(NUMBER_INPUT_WIDTH).child(
                     NumberInput::new(self.fields.input(number))
                         .stepper(false)
                         .large()
                         .h(CONTROL_HEIGHT),
-                )
-                .into_any_element(),
+                );
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(SPACE_2)
+                    .child(input)
+                    .children(number.unit().map(|unit| muted(unit, cx)))
+                    .into_any_element()
+            }
             Control::Text(text) => muted(text, cx),
         }
     }

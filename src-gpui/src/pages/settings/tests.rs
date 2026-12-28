@@ -28,11 +28,7 @@ fn focus_polling_interval(
     page.update(cx, |page, cx| page.show(Section::Monitoring, cx));
     cx.run_until_parked();
     cx.update(|window, cx| {
-        let input = page
-            .read(cx)
-            .fields
-            .input(Number::PollingMilliseconds)
-            .clone();
+        let input = page.read(cx).fields.input(Number::PollingInterval).clone();
         input.update(cx, |input, cx| {
             if let Some(text) = text {
                 input.set_value(text, window, cx);
@@ -222,7 +218,7 @@ fn up_in_a_number_input_steps_the_saved_value(cx: &mut TestAppContext) {
 
     cx.update(|_, cx| {
         let interval = saved(cx).monitoring.polling_interval;
-        assert_eq!(interval.milliseconds(), 5001);
+        assert_eq!(interval.milliseconds(), 6000);
     });
 }
 
@@ -237,23 +233,29 @@ fn a_picked_refresh_rate_is_stored() {
 }
 
 #[test]
-fn the_polling_interval_stays_between_half_a_second_and_a_minute() {
-    assert_eq!(Number::PollingMilliseconds.parse("100"), Some(500));
-    assert_eq!(Number::PollingMilliseconds.parse("1000"), Some(1000));
-    assert_eq!(Number::PollingMilliseconds.parse("90000"), Some(60_000));
+fn the_interval_is_typed_in_seconds_and_stored_in_milliseconds() {
+    let number = Number::PollingInterval;
+    let read = |text| number.parse(text);
+    assert_eq!(
+        [read("0.1"), read("0,5"), read("5"), read("90")],
+        [Some(500), Some(500), Some(5000), Some(60_000)]
+    );
+    assert_eq!([read("soon"), read("NaN")], [None, None]);
+    let shown = [500, 1250, 5000, 60_000].map(|value| number.text(value));
+    assert_eq!(shown, ["0.5", "1.25", "5", "60"]);
 }
 
 #[gpui_kit::test]
 fn a_typed_polling_interval_is_stored_on_enter(cx: &mut TestAppContext) {
     let (page, cx) = page(MockScenario::Normal, cx);
-    focus_polling_interval(&page, cx, Some("1000"));
+    focus_polling_interval(&page, cx, Some("1.5"));
 
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
 
     cx.update(|_, cx| {
         let interval = saved(cx).monitoring.polling_interval;
-        assert_eq!(interval.milliseconds(), 1000);
+        assert_eq!(interval.milliseconds(), 1500);
     });
 }
 
@@ -323,18 +325,14 @@ fn a_notification_does_not_wipe_half_typed_text(cx: &mut TestAppContext) {
     let (page, cx) = page(MockScenario::Normal, cx);
     cx.update(|window, cx| {
         page.update(cx, |page, cx| page.show(Section::Monitoring, cx));
-        let input = page
-            .read(cx)
-            .fields
-            .input(Number::PollingMilliseconds)
-            .clone();
+        let input = page.read(cx).fields.input(Number::PollingInterval).clone();
         input.update(cx, |input, cx| input.set_value("7", window, cx));
         service::send(Request::Refresh, cx);
     });
     cx.run_until_parked();
 
     cx.update(|_, cx| {
-        let input = page.read(cx).fields.input(Number::PollingMilliseconds);
+        let input = page.read(cx).fields.input(Number::PollingInterval);
         assert_eq!(input.read(cx).value().as_ref(), "7");
     });
 }
@@ -351,11 +349,43 @@ fn only_rows_with_an_effect_are_listed() {
         listed,
         [
             "Read temperatures and fan speeds",
-            "Polling interval",
+            "Update every",
             "About this app",
             "Version",
             "License",
             "Homepage",
         ]
     );
+}
+
+#[gpui_kit::test]
+fn seconds_with_a_point_can_be_typed(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::Normal, cx);
+    focus_polling_interval(&page, cx, Some(""));
+
+    cx.simulate_input("2.5");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+
+    cx.update(|_, cx| {
+        let interval = saved(cx).monitoring.polling_interval;
+        assert_eq!(interval.milliseconds(), 2500);
+    });
+}
+
+#[gpui_kit::test]
+fn a_comma_typed_into_the_interval_is_not_dropped(cx: &mut TestAppContext) {
+    for (typed, milliseconds) in [("2,5", 2500), ("1,000", 1000)] {
+        let (page, cx) = page(MockScenario::Normal, cx);
+        focus_polling_interval(&page, cx, Some(""));
+
+        cx.simulate_input(typed);
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+
+        cx.update(|_, cx| {
+            let interval = saved(cx).monitoring.polling_interval;
+            assert_eq!(interval.milliseconds(), milliseconds, "{typed}");
+        });
+    }
 }

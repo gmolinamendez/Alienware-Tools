@@ -5,6 +5,7 @@ use std::num::NonZeroU32;
 use alien_core::{AppSettings, PollingInterval, RefreshRate};
 
 pub const POLLING_MILLISECONDS: (u32, u32) = (500, 60_000);
+const MILLISECONDS: u32 = 1000;
 pub const DIM_LEVELS: (u32, u32) = (0, 255);
 pub const OFF_AFTER_SECONDS: (u32, u32) = (1, 3600);
 /// The idle time offered when "off when idle" is switched on.
@@ -153,21 +154,18 @@ impl Choice {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Number {
-    PollingMilliseconds,
+    /// Shown and typed in seconds, stored in milliseconds.
+    PollingInterval,
     DimLevel,
     OffAfterSeconds,
 }
 
 impl Number {
-    pub const ALL: [Self; 3] = [
-        Self::PollingMilliseconds,
-        Self::DimLevel,
-        Self::OffAfterSeconds,
-    ];
+    pub const ALL: [Self; 3] = [Self::PollingInterval, Self::DimLevel, Self::OffAfterSeconds];
 
     pub fn range(self) -> (u32, u32) {
         match self {
-            Self::PollingMilliseconds => POLLING_MILLISECONDS,
+            Self::PollingInterval => POLLING_MILLISECONDS,
             Self::DimLevel => DIM_LEVELS,
             Self::OffAfterSeconds => OFF_AFTER_SECONDS,
         }
@@ -175,7 +173,7 @@ impl Number {
 
     pub fn get(self, settings: &AppSettings) -> u32 {
         match self {
-            Self::PollingMilliseconds => settings.monitoring.polling_interval.milliseconds(),
+            Self::PollingInterval => settings.monitoring.polling_interval.milliseconds(),
             Self::DimLevel => settings.lighting.dim_level.into(),
             Self::OffAfterSeconds => settings
                 .lighting
@@ -186,7 +184,7 @@ impl Number {
 
     pub fn set(self, settings: &mut AppSettings, value: u32) {
         match self {
-            Self::PollingMilliseconds => {
+            Self::PollingInterval => {
                 if let Ok(interval) = PollingInterval::try_from(value) {
                     settings.monitoring.polling_interval = interval;
                 }
@@ -205,11 +203,45 @@ impl Number {
         }
     }
 
+    /// The stored value as the input shows it.
+    pub fn text(self, value: u32) -> String {
+        match self {
+            // Milliseconds as seconds, without needless decimals: 5, 0.5, 1.25.
+            Self::PollingInterval => {
+                let text = format!("{}.{:03}", value / MILLISECONDS, value % MILLISECONDS);
+                text.trim_end_matches('0').trim_end_matches('.').to_owned()
+            }
+            Self::DimLevel | Self::OffAfterSeconds => value.to_string(),
+        }
+    }
+
+    /// What the input's unit is, if the row does not say it.
+    pub fn unit(self) -> Option<&'static str> {
+        (self == Self::PollingInterval).then_some("seconds")
+    }
+
+    /// What one press of an arrow key changes.
+    pub fn step(self) -> u32 {
+        match self {
+            Self::PollingInterval => MILLISECONDS,
+            Self::DimLevel | Self::OffAfterSeconds => 1,
+        }
+    }
+
     /// The value typed text stands for, kept inside the range. `None` if it is
-    /// not a whole number.
+    /// not a number of the kind the input takes.
     pub fn parse(self, text: &str) -> Option<u32> {
         let (min, max) = self.range();
-        let typed = text.trim().parse::<i64>().ok()?;
+        let text = text.trim();
+        let typed = match self {
+            Self::PollingInterval => {
+                let seconds: f64 = text.replace(',', ".").parse().ok()?;
+                let finite = seconds.is_finite().then_some(seconds)?;
+                // Saturates, and the range is applied next.
+                (finite * f64::from(MILLISECONDS)).round() as i64
+            }
+            Self::DimLevel | Self::OffAfterSeconds => text.parse().ok()?,
+        };
         u32::try_from(typed.clamp(min.into(), max.into())).ok()
     }
 }

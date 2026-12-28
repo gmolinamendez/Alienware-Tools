@@ -8,7 +8,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use alien_backend::{DisableError, LoopEvent, LoopExit, LoopReport, Restore, ThermalWriter};
+use alien_backend::{
+    CoolingControl, DisableError, LoopEvent, LoopExit, LoopReport, Restore, ThermalWriter,
+};
 use alien_core::{CurveData, SavedCurve};
 use gpui_kit::{AppContext as _, Context, Task};
 
@@ -28,6 +30,7 @@ const NOT_MONITORING: &str = "Turn monitoring on first.";
 #[derive(Default)]
 pub(in crate::service) struct Driver {
     session: Option<Arc<Mutex<Session>>>,
+    cooling: Option<Arc<CoolingControl>>,
     /// Held while this is known to be the only running copy.
     single_copy: bool,
     queue: VecDeque<(Operation, u64)>,
@@ -55,12 +58,11 @@ impl Driver {
         processes: Processes,
     ) -> Self {
         let sleeps = Arc::<AtomicU64>::default();
-        let session = backend.map(|backend| {
-            let session = Session::new(backend, processes, sleeps.clone());
-            Arc::new(Mutex::new(session))
-        });
+        let session = backend.map(|backend| Session::new(backend, processes, sleeps.clone()));
+        let cooling = session.as_ref().map(Session::cooling);
         Self {
-            session,
+            session: session.map(|session| Arc::new(Mutex::new(session))),
+            cooling,
             sleeps,
             sleep_wait: timing::SLEEP_WAIT,
             ..Self::default()
@@ -356,6 +358,10 @@ impl Service {
         };
         if !self.control.enabled && !self.driver.running {
             return;
+        }
+        // Now, while a loop or its start may hold the session or the tool.
+        if let Some(cooling) = &self.driver.cooling {
+            cooling.sleep_is_coming();
         }
         let asked = self.driver.sleeps.load(Ordering::SeqCst);
         let restore = self

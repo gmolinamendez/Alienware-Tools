@@ -236,8 +236,15 @@ fn slow_sleep_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     });
 
     // Back although the session is still held: the window is not frozen.
-    assert_eq!(mode(&backend)?, Some(PowerMode::MANUAL_RAW));
     assert_eq!(read(cx, Control::phase), Phase::Stopping);
+    // The fan loop was told at once, and gives the fans back without it.
+    let asked = Instant::now();
+    while mode(&backend)? == Some(PowerMode::MANUAL_RAW) {
+        if asked.elapsed() > DEADLINE {
+            return Err("the loop did not leave manual mode".into());
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
 
     drop(held);
     until(cx, |control| control.phase() == Phase::Off)?;

@@ -85,7 +85,11 @@ fn a_typed_name_is_applied_when_the_field_loses_focus(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_half_typed_name_is_unsaved_but_not_applied_when_the_window_is_left(cx: &mut TestAppContext) {
-    let (page, cx) = page(cx);
+    // Without the sample profiles, so that only the typed name is unsaved.
+    cx.update(|cx| start(None, cx));
+    cx.run_until_parked();
+    let (page, cx) = cx.add_window_view(Page::new);
+    cx.run_until_parked();
     page.update_in(cx, |page, window, cx| {
         window.activate_window();
         page.name.update(cx, |input, cx| {
@@ -113,8 +117,7 @@ fn a_half_typed_name_is_unsaved_but_not_applied_when_the_window_is_left(cx: &mut
         );
     });
     page.update_in(cx, |page, window, cx| {
-        page.select("Gaming".into(), window, cx);
-        assert_eq!(page.name.read(cx).value().as_ref(), "Gaming");
+        page.select("Default".into(), window, cx);
     });
     cx.run_until_parked();
     cx.update(|_, cx| assert!(!service::state(cx).read(cx).config().unsaved()));

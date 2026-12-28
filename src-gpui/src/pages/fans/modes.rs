@@ -7,10 +7,12 @@ use gpui_kit::component::{ActiveTheme as _, IndexPath};
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, Entity, Pixels, Subscription, Window, div, px};
 
-use super::apply::{Change, Cooling, apply_button, cooling, write_line};
+use super::apply::{Change, Cooling, cooling, explained_apply_button, write_line};
 use super::menu_item::ModeItem;
 use super::processor::{MENU_HEIGHT, MENU_WIDTH, Options};
 use super::{Data, Page};
+use crate::components::explain::explain;
+use crate::components::explanations::fans as texts;
 use crate::components::power_mode::PowerModeOption;
 use crate::service::{self, Control, Request, Setting};
 use crate::theme::size::*;
@@ -175,6 +177,9 @@ impl Page {
             .placeholder("Choose")
             .menu_width(MENU_WIDTH)
             .menu_max_h(MENU_HEIGHT);
+        let list = texts::POWER_MODE_LIST;
+        // Above: the menu opens below.
+        let select = explain("explain-mode", "Power mode", list, select).above();
         self.mode_menu = Some(menu);
         let apply = self.apply_mode(picked, present, &current, window, cx);
         let muted = cx.theme().muted_foreground;
@@ -189,7 +194,8 @@ impl Page {
             .child(apply)
             .when(data.capabilities.g_mode, |bar| {
                 let g_mode = g_mode.unwrap_or("--");
-                bar.child(div().text_color(muted).child(format!("G-Mode: {g_mode}")))
+                let line = div().text_color(muted).child(format!("G-Mode: {g_mode}"));
+                bar.child(explain("explain-g-mode", "G-Mode", texts::G_MODE, line).tab_stop())
             })
             .children(write_line(Setting::PowerMode, cx))
     }
@@ -211,7 +217,7 @@ impl Page {
             lines: lines.into_iter().map(Into::into).collect(),
             request: Rc::new(move || Request::ApplyPowerMode { index }),
         });
-        apply_button("apply-mode", "Apply", change, window, cx)
+        explained_apply_button("apply-mode", texts::APPLY_MODE, change, window, cx)
     }
 }
 

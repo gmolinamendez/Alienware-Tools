@@ -74,9 +74,9 @@ fn a_saved_curve_comes_back_and_is_saved_again() {
 #[test]
 fn what_cannot_be_put_back_is_named_and_kept() {
     let damaged = saved(0, 0, "CPU", CurveData::check(vec![(0, 0), (100, 101)]));
-    let moved = saved(1, 0, "Ambient", usable());
+    let gone = saved(1, 0, "Ambient", usable());
     let no_fan = saved(7, 0, "CPU", usable());
-    let entries = [damaged, moved, no_fan];
+    let entries = [damaged, gone, no_fan];
     let mut draft = Draft::default();
 
     let problems = draft.restore(&entries, &fans(), &sensors(&["CPU"]));
@@ -87,12 +87,17 @@ fn what_cannot_be_put_back_is_named_and_kept() {
             .iter()
             .any(|problem| problem.line.contains("damaged"))
     );
-    assert!(problems.iter().all(|problem| draft.still_stands(problem)));
+    assert!(
+        problems
+            .iter()
+            .all(|problem| draft.still_stands(problem, &sensors(&["CPU"])))
+    );
     assert!(
         draft.saved(&sensors(&["CPU"])).is_empty(),
         "it can be applied"
     );
-    assert_eq!(draft.to_keep(&sensors(&["CPU"])), entries);
+    let [damaged, gone, no_fan] = entries;
+    assert_eq!(draft.to_keep(&sensors(&["CPU"])), [damaged, no_fan, gone]);
 }
 
 #[test]
@@ -103,7 +108,11 @@ fn a_new_curve_replaces_the_kept_one_of_its_place() {
 
     draft.set_active(0, true);
 
-    assert!(problems.iter().all(|problem| !draft.still_stands(problem)));
+    assert!(
+        problems
+            .iter()
+            .all(|problem| !draft.still_stands(problem, &sensors(&["CPU"])))
+    );
 
     let expected = saved(0, 0, "CPU", CurveData::Usable(FanCurve::default()));
     assert_eq!(draft.to_keep(&sensors(&["CPU"])), [expected]);
@@ -122,6 +131,52 @@ fn a_switched_off_curve_is_not_saved_and_discard_returns_to_the_saved_one() {
 
     draft.set_active(0, false);
     assert!(draft.to_keep(&sensors(&["CPU"])).is_empty());
+}
+
+#[test]
+fn a_curve_follows_its_sensor_to_another_place() {
+    let entry = saved(0, 0, "GPU", usable());
+    let mut draft = Draft::default();
+    let now = sensors(&["CPU", "GPU"]);
+
+    let problems = draft.restore(std::slice::from_ref(&entry), &fans(), &now);
+
+    assert!(problems.is_empty());
+    assert_eq!(draft.to_keep(&now), [saved(0, 1, "GPU", usable())]);
+    // The sensor now in the old place gets a curve of its own.
+    draft.set_active(0, true);
+    assert_eq!(draft.to_keep(&now).len(), 2);
+}
+
+#[test]
+fn a_kept_curve_is_not_lost_to_another_sensor_in_its_place() {
+    let gone = saved(0, 0, "Ambient", usable());
+    let mut draft = Draft::default();
+    let now = sensors(&["CPU"]);
+    draft.restore(std::slice::from_ref(&gone), &fans(), &now);
+
+    draft.set_active(0, true);
+
+    let curves = draft.to_keep(&now);
+    assert_eq!(curves.len(), 2);
+    assert_eq!(curves[1], saved(0, 1, "Ambient", usable()));
+}
+
+#[test]
+fn drawing_a_damaged_curve_again_where_its_sensor_went_ends_the_notice() {
+    let damaged = saved(0, 0, "GPU", CurveData::check(vec![(0, 0)]));
+    let mut draft = Draft::default();
+    let now = sensors(&["CPU", "GPU"]);
+    let problems = draft.restore(&[damaged], &fans(), &now);
+
+    draft.set_active(1, true);
+
+    assert!(
+        problems
+            .iter()
+            .all(|problem| !draft.still_stands(problem, &now))
+    );
+    assert_eq!(draft.to_keep(&now).len(), 1);
 }
 
 /// A settings folder of one test, removed with it.

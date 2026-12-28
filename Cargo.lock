@@ -237,10 +237,12 @@ dependencies = [
  "alien-backend",
  "alien-core",
  "alien-store",
+ "embed-resource",
  "gpui-kit",
  "gpui_platform_windows",
  "sysinfo",
  "windows 0.62.2",
+ "windows-registry 0.6.1",
 ]
 
 [[package]]

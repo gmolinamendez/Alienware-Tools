@@ -43,6 +43,8 @@ pub enum OptionsError {
     /// The app's own folder could not be found, so no tools next to it.
     NoAppFolder,
     MissingTool(PathBuf),
+    /// An option of development builds, given to the installed app.
+    NotInPackage(&'static str),
 }
 
 impl std::error::Error for OptionsError {}
@@ -69,6 +71,9 @@ impl fmt::Display for OptionsError {
             Self::ToolsWithoutHardware => write!(to, "{TOOLS} only goes with {HARDWARE}"),
             Self::NoAppFolder => write!(to, "the app's own folder is unknown, so use {TOOLS}"),
             Self::MissingTool(tool) => write!(to, "{} was not found", tool.display()),
+            Self::NotInPackage(option) => {
+                write!(to, "{option} is not allowed in the installed app")
+            }
         }
     }
 }
@@ -76,9 +81,28 @@ impl fmt::Display for OptionsError {
 impl Options {
     /// `arguments` are those after the program's own name.
     pub fn read(arguments: impl IntoIterator<Item = OsString>) -> Result<Self, OptionsError> {
+        Self::read_for(arguments, cfg!(feature = "packaged"))
+    }
+
+    /// The installed app always uses the real computer, through the tools
+    /// beside it. It runs as administrator, so anything that would point it at
+    /// other tools or settings is refused: a normal program could pass that.
+    pub(crate) fn read_for(
+        arguments: impl IntoIterator<Item = OsString>,
+        packaged: bool,
+    ) -> Result<Self, OptionsError> {
         let mut arguments = arguments.into_iter();
-        let mut options = Self::default();
+        let mut options = Self {
+            hardware: packaged,
+            ..Self::default()
+        };
         while let Some(argument) = arguments.next() {
+            let refused = [DATA_FOLDER, TOOLS];
+            if let Some(&option) = refused.iter().find(|&&option| argument == option)
+                && packaged
+            {
+                return Err(OptionsError::NotInPackage(option));
+            }
             if argument == WATCH {
                 options.watch = true;
             } else if argument == HARDWARE {
@@ -201,6 +225,27 @@ mod tests {
             read(&[DATA_FOLDER, &folder(), DATA_FOLDER, &folder()]),
             Err(OptionsError::Twice(DATA_FOLDER))
         );
+    }
+
+    #[test]
+    fn the_installed_app_uses_the_hardware_and_takes_no_other_folder() {
+        let installed =
+            |arguments: &[&str]| Options::read_for(arguments.iter().map(OsString::from), true);
+
+        for given in [&[][..], &[HARDWARE]] {
+            assert!(installed(given).is_ok_and(|options| options.hardware));
+        }
+        for option in [TOOLS, DATA_FOLDER] {
+            assert_eq!(
+                installed(&[option, &folder()]),
+                Err(OptionsError::NotInPackage(option))
+            );
+        }
+        // Its tools are those beside it, and missing ones are not replaced.
+        let app = PathBuf::from(folder()).join("none").join("app.exe");
+        let tools = installed(&[]).and_then(|options| options.tools(Some(&app)));
+        let beside = app.with_file_name(FAN_TOOL);
+        assert_eq!(tools, Err(OptionsError::MissingTool(beside)));
     }
 
     #[test]

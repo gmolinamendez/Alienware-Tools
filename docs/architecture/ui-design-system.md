@@ -815,6 +815,21 @@ this session, also after a failed disable, when control already reads off. Its t
 "Monitoring stays on until a normal power mode is confirmed." It unlocks when a retry of disable
 succeeds or a later reading shows a normal power mode.
 
+### 6.6 If the app dies or hangs
+
+When control is turned on with real hardware, the app starts a second process of itself that only
+watches. It gets its orders from the pipe it was started with and nothing else. The fan loop, not
+the window, tells it before manual mode is set and then at every step.
+
+It leaves manual mode, the same way turning control off does, if the app dies while manual mode is
+held or the loop says nothing for 30 seconds. A sleep starts that count again. It writes only if
+the machine is in manual mode at that moment, does nothing while an old fan app runs, and after the
+app's death leaves the machine to a new copy that has control on. When control ends normally it
+writes nothing and ends.
+
+A lock that a copy holds while control is on keeps a new copy from turning control on while the
+helper is still at work. Without a helper, control stays off.
+
 ## 7. Accessibility
 
 - **Tab order:** title bar, tab bar, banner, page regions left to right then top to bottom,

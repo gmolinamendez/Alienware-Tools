@@ -377,6 +377,36 @@ a one-zone keyboard is not known, and the names of `0` to `2` are not confirmed 
 
 ---
 
+### Phase E: first start of the preview app
+
+The release package (`scripts/package/`) is the first build that uses the real hardware as soon as it
+opens. **Only the owner starts it.** No agent and no CI job runs a packaged build; it is tested by
+its contents, its manifest and unit tests of its start checks. Do this step only after Phase A has
+passed.
+
+**This version is for testing with the owner at the computer, not for everyday fan control.** The
+helper that gives the fans back after a crash is not in yet. If the app crashes or is killed while
+Maximum fans or curves run, **open the old AlienFan app at once, or restart the computer.**
+
+1. **Before.** Close the old AlienFan app with the three steps of precondition 2, and close the old
+   lights app (AlienRGB Control) too. Keep a temperature monitor visible.
+2. **Install.** Unzip the package, open "Terminal (Admin)" in that folder and run
+   `powershell -ExecutionPolicy Bypass -File .\install.ps1`. It checks the file hashes and installs
+   into `C:\Program Files\Alienware Tools`. Nothing is set to start with Windows.
+3. **First start.** Open "Alienware Tools (preview)" from the Start menu and allow the administrator
+   prompt. The name in the prompt says it is unofficial.
+4. **What to expect.** The status bar says the hardware is used, not test data. Overview shows the
+   four fans, the temperatures and the current power mode, and they match the temperature monitor.
+   Control is off ("Read-only"): nothing changes on the computer.
+5. **Stop** and close the app if a value is plainly wrong, the power mode reads `Manual`, or a
+   temperature stays above 85 °C. Then open the old app again.
+6. **When done**, close this app and open the old AlienFan app again.
+7. **Uninstall.** Close the app, then run in "Terminal (Admin)":
+   `powershell -ExecutionPolicy Bypass -File "$env:ProgramFiles\Alienware Tools\uninstall.ps1"`.
+   It asks before it removes the settings. Open the old app again.
+
+---
+
 ## Open question for lighting writes
 
 Does a colour sent by the app show on this PC while Dell's LightFX library is loaded? The source says

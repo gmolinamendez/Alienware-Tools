@@ -81,6 +81,18 @@ impl ManualWatch for Link {
     }
 }
 
+/// The installed app takes no tools folder and always uses the real computer.
+fn watch_arguments(tools: &Tools, packaged: bool) -> Vec<OsString> {
+    let mut arguments: Vec<OsString> = vec![WATCH.into()];
+    if !packaged {
+        arguments.push("--hardware".into());
+        if let Some(folder) = tools.fan.parent() {
+            arguments.extend(["--tools".into(), folder.into()]);
+        }
+    }
+    arguments
+}
+
 #[derive(Debug)]
 pub(crate) struct Guardian {
     program: PathBuf,
@@ -94,14 +106,9 @@ pub(crate) struct Guardian {
 impl Guardian {
     /// `program` is this app and `folder` holds its locks.
     pub(crate) fn new(program: &Path, tools: &Tools, folder: &Path) -> Self {
-        let tools_folder = tools.fan.parent().map(Path::as_os_str);
-        let mut arguments: Vec<OsString> = vec![WATCH.into(), "--hardware".into()];
-        if let Some(tools_folder) = tools_folder {
-            arguments.extend(["--tools".into(), tools_folder.to_owned()]);
-        }
         Self {
             program: program.to_owned(),
-            arguments,
+            arguments: watch_arguments(tools, cfg!(feature = "packaged")),
             folder: folder.to_owned(),
             link: Arc::default(),
             lock: None,
@@ -158,6 +165,7 @@ impl Guardian {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::service::options::Options;
 
     fn guardian(name: &str) -> Guardian {
         let folder = std::env::temp_dir().join(format!("alien-{name}-{}", std::process::id()));
@@ -166,6 +174,18 @@ mod tests {
             lights: folder.join("alienrgb-cli.exe"),
         };
         Guardian::new(&folder.join("no-such-app.exe"), &tools, &folder)
+    }
+
+    #[test]
+    fn the_app_and_the_installed_app_accept_what_the_helper_is_started_with() {
+        let tools = Tools {
+            fan: std::env::temp_dir().join("alienfan-cli.exe"),
+            lights: std::env::temp_dir().join("alienrgb-cli.exe"),
+        };
+        for packaged in [false, true] {
+            let read = Options::read_for(watch_arguments(&tools, packaged), packaged);
+            assert_eq!(read.map(|options| options.watches()), Ok(true));
+        }
     }
 
     #[test]

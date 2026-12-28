@@ -1,6 +1,9 @@
 //! The helper as a real process, on the mock backend: it reads its pipe, and
 //! the mock is never in manual mode, so nothing is ever written.
 
+// The installed app takes no data folder, and always uses the real computer.
+#![cfg(not(feature = "packaged"))]
+
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

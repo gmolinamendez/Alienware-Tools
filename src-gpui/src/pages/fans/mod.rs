@@ -86,6 +86,8 @@ pub struct Page {
     own_curves_shown: bool,
     /// A choice waiting for control to be on.
     pending: Option<SimpleChoice>,
+    /// The card behind the latest write, so that its result carries its name.
+    pressed: Option<SimpleChoice>,
     /// Whether the rest of the page, under "Custom", is shown.
     custom_open: bool,
     columns: Vec<Column>,
@@ -136,6 +138,7 @@ impl Page {
             curves_ran: false,
             own_curves_shown: false,
             pending: None,
+            pressed: None,
             custom_open: false,
             columns: Vec::new(),
             notice: None,

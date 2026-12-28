@@ -264,6 +264,8 @@ fn maximum_fans_from_control_off_runs_and_is_marked(cx: &mut TestAppContext) {
     confirm_and_wait(cx, Control::fans_at_full);
 
     assert_eq!(marked(&page, cx), Some(SimpleChoice::MaximumFans));
+    let said = page.update(cx, |page, cx| page.result_below_cards(cx));
+    assert_eq!(said, Some(("Maximum fans applied.".to_owned(), true)));
 }
 
 /// Curves that hold the first sensor's own shape, not full speed.

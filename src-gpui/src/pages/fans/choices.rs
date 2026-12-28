@@ -13,7 +13,7 @@ use crate::components::button::secondary_button;
 use crate::components::confirm::{Confirmation, confirm};
 use crate::components::power_mode::PowerModeOption;
 use crate::components::simple_choices::{Blocked, Shown, SimpleChoice, simple_choices};
-use crate::control_ui::written;
+use crate::control_ui::{written, written_as};
 use crate::service::{self, Control, Phase, Request, Setting, WriteOutcome};
 use crate::theme::size::*;
 
@@ -46,6 +46,15 @@ fn in_force(control: &Control, code: Option<u8>) -> Option<SimpleChoice> {
             Some(BALANCED) => Some(SimpleChoice::Balanced),
             _ => None,
         }
+    }
+}
+
+/// What a press on `choice` writes.
+fn setting_of(choice: SimpleChoice) -> Option<Setting> {
+    match choice {
+        SimpleChoice::Quiet | SimpleChoice::Balanced => Some(Setting::PowerMode),
+        SimpleChoice::MaximumFans => Some(Setting::Curves),
+        SimpleChoice::Custom => None,
     }
 }
 
@@ -120,9 +129,13 @@ impl Page {
         }
         let service = service::state(cx);
         let write = service.read(cx).control().last_write()?;
+        let name = self
+            .pressed
+            .filter(|choice| setting_of(*choice) == Some(write.setting));
         matches!(write.setting, Setting::PowerMode | Setting::Curves).then(|| {
             let confirmed = matches!(write.outcome, WriteOutcome::Confirmed);
-            (written(write), confirmed)
+            let text = name.map_or_else(|| written(write), |name| written_as(write, name.name()));
+            (text, confirmed)
         })
     }
 
@@ -168,6 +181,7 @@ impl Page {
         let open = secondary_button("open-custom", "Open Custom", cx).on_click(cx.listener(
             |page, _, _, cx| {
                 page.custom_open = true;
+                page.pressed = None;
                 cx.notify();
             },
         ));
@@ -206,6 +220,8 @@ impl Page {
     ) {
         if choice == SimpleChoice::Custom {
             self.custom_open = !self.custom_open;
+            // What is changed under "Custom" is not a card's doing.
+            self.pressed = None;
             cx.notify();
             return;
         }
@@ -259,11 +275,12 @@ impl Page {
         confirm(confirmation, apply, window, cx);
     }
 
-    fn send_choice(&self, choice: SimpleChoice, cx: &mut App) {
+    fn send_choice(&mut self, choice: SimpleChoice, cx: &mut App) {
         let Some(data) = self.data.clone() else {
             return;
         };
         if let Some(Ok(request)) = request_for(choice, &data, cx) {
+            self.pressed = Some(choice);
             service::send(request, cx);
         }
     }

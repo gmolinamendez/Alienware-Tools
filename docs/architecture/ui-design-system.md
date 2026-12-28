@@ -823,7 +823,7 @@ the window, tells it before manual mode is set and then at every step.
 
 It leaves manual mode, the same way turning control off does, if the app dies while manual mode is
 held or the loop says nothing for 30 seconds. A sleep starts that count again. It writes only if
-the machine is in manual mode at that moment, does nothing while an old fan app runs, and after the
+the machine is in manual mode at that moment, and after the
 app's death leaves the machine to a new copy that has control on. When control ends normally it
 writes nothing and ends.
 

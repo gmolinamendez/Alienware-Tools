@@ -217,6 +217,7 @@ impl CoolingControl {
     }
 
     pub(super) fn settled_power_mode(&self) -> Option<PowerMode> {
+        self.tell_working();
         self.backend.settled_snapshot().ok()?.power_mode
     }
 

@@ -300,6 +300,12 @@ impl Session {
         if let Some(refused) = self.held_back() {
             return Some(refused);
         }
+        // Again too: a helper that died meanwhile is replaced.
+        if let Some(guardian) = &mut self.guardian
+            && let Err(problem) = guardian.control_begins()
+        {
+            return Some(WriteOutcome::NotStarted(problem.to_owned()));
+        }
         if let Some(fans) = self.fans.as_mut().filter(|fans| fans.is_running()) {
             if self.leaving {
                 return Some(not_now());

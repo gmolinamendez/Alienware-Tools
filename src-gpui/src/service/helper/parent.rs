@@ -2,17 +2,18 @@
 //! fan loop holds.
 
 use std::ffi::OsString;
-use std::io::Write as _;
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
+use std::time::Duration;
 
 use alien_backend::{ManualHold, ManualWatch, clean_command};
 
-use super::wire::{self, Message};
+use super::wire::{self, Message, READY};
 use crate::service::instance::{self, ControlLock};
 use crate::service::options::{Tools, WATCH};
 
@@ -21,6 +22,8 @@ const GIVING_BACK: &str =
     "The fans are still being given back after the app ended. Try again in a moment.";
 /// Far more than the loop says before a helper that reads takes it.
 const UNREAD_LINES: usize = 64;
+/// How long a helper may take to say that it watches.
+const READY_WAIT: Duration = Duration::from_secs(5);
 
 /// What the fan loop writes to. A thread of its own writes the pipe, so that a
 /// helper that does not read never holds the loop up.
@@ -30,6 +33,8 @@ struct Link {
     restore_previous: AtomicBool,
     /// Manual mode was said to be held and not yet released.
     held: AtomicBool,
+    /// What was last said to be held, to say it again while at work.
+    last: Mutex<Option<Message>>,
 }
 
 impl Link {
@@ -58,11 +63,17 @@ impl Link {
 
     fn held(&self, hold: &ManualHold, timed: bool) {
         self.held.store(true, Ordering::SeqCst);
-        self.send(&Message::Held {
+        let message = Message::Held {
             hold: hold.clone(),
             restore_previous: self.restore_previous.load(Ordering::SeqCst),
             timed,
-        });
+        };
+        self.send(&message);
+        *self.last() = Some(message);
+    }
+
+    fn last(&self) -> MutexGuard<'_, Option<Message>> {
+        self.last.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -77,7 +88,14 @@ impl ManualWatch for Link {
 
     fn released(&self) {
         self.held.store(false, Ordering::SeqCst);
+        *self.last() = None;
         self.send(&Message::Released);
+    }
+
+    fn working(&self) {
+        if let Some(message) = self.last().as_ref() {
+            self.send(message);
+        }
     }
 }
 
@@ -91,6 +109,16 @@ fn watch_arguments(tools: &Tools, packaged: bool) -> Vec<OsString> {
         }
     }
     arguments
+}
+
+fn says_ready(stdout: ChildStdout) -> bool {
+    let (said, heard) = mpsc::channel();
+    thread::spawn(move || {
+        let mut line = String::new();
+        let read = BufReader::new(stdout.take(16)).read_line(&mut line);
+        let _ = said.send(read.is_ok() && line.trim_end() == READY);
+    });
+    heard.recv_timeout(READY_WAIT).unwrap_or(false)
 }
 
 #[derive(Debug)]
@@ -138,9 +166,14 @@ impl Guardian {
         command
             .args(&self.arguments)
             .stdin(Stdio::piped())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null());
         let mut helper = command.spawn().map_err(|_| NOT_STARTED)?;
+        if !helper.stdout.take().is_some_and(says_ready) {
+            // It did not come to watch, so it must not linger.
+            let _ = helper.kill();
+            return Err(NOT_STARTED);
+        }
         self.link.connect(helper.stdin.take().ok_or(NOT_STARTED)?);
         self.helper = Some(helper);
         Ok(())
@@ -203,6 +236,24 @@ mod tests {
     }
 
     #[test]
+    fn a_helper_that_died_is_not_taken_for_a_running_one() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let mut guardian = guardian("died");
+        let mut ended = std::process::Command::new(std::env::current_exe()?)
+            .arg("--list")
+            .stdout(Stdio::null())
+            .spawn()?;
+        ended.wait()?;
+        guardian.helper = Some(ended);
+
+        // Another is started, and here there is no program to start.
+        assert_eq!(guardian.control_begins(), Err(NOT_STARTED));
+        guardian.control_ended();
+        std::fs::remove_dir_all(&guardian.folder)?;
+        Ok(())
+    }
+
+    #[test]
     fn the_lock_and_the_pipe_stay_while_manual_mode_is_held()
     -> Result<(), Box<dyn std::error::Error>> {
         let mut guardian = guardian("kept");
@@ -216,15 +267,20 @@ mod tests {
         };
         let watch = guardian.watch();
 
+        watch.working();
         watch.holding(&hold);
+        watch.working();
         guardian.control_ended();
         assert!(guardian.lock.is_some());
         watch.released();
+        watch.working();
         guardian.control_ended();
 
         assert!(guardian.lock.is_none());
         let said: Vec<String> = received.try_iter().collect();
-        assert_eq!(said, ["hold 160 - 0 \n", "released\n"]);
+        // Nothing to repeat before the first hold, nor after the release.
+        let held = "hold 160 - 0 \n";
+        assert_eq!(said, [held, held, "released\n"]);
         std::fs::remove_dir_all(&guardian.folder)?;
         Ok(())
     }

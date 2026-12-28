@@ -4,6 +4,8 @@ use alien_backend::ManualHold;
 
 /// Longer than any line the app writes. Longer input is not read as one.
 const LONGEST_LINE: usize = 512;
+/// What the helper says once it watches.
+pub(super) const READY: &str = "ready";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Message {

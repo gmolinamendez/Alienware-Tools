@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use alien_gpui::service::instance;
+use alien_store::Store;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -25,6 +26,7 @@ fn said(folder: &Path, lines: &str) -> Result<String, Box<dyn std::error::Error>
         .args(["--watch", "--data-folder"])
         .arg(folder)
         .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
     let mut pipe = helper.stdin.take().ok_or("no pipe")?;
@@ -32,6 +34,7 @@ fn said(folder: &Path, lines: &str) -> Result<String, Box<dyn std::error::Error>
     drop(pipe);
     let output = helper.wait_with_output()?;
     assert!(output.status.success());
+    assert_eq!(String::from_utf8(output.stdout)?, "ready\n");
     Ok(String::from_utf8(output.stderr)?)
 }
 
@@ -56,5 +59,32 @@ fn it_leaves_the_machine_to_a_copy_that_has_control() -> TestResult {
 
     drop(lock);
     std::fs::remove_dir_all(&folder)?;
+    Ok(())
+}
+
+/// The app starts it without the caller's environment and without a data
+/// folder, so Windows alone has to say where the user's folder is. Nothing is
+/// held, so the folder is not touched.
+#[test]
+fn started_as_the_app_starts_it_it_finds_the_app_s_folder() -> TestResult {
+    let program = Path::new(env!("CARGO_BIN_EXE_alien-gpui"));
+    let store = Store::for_current_user().ok_or("no user folder")?;
+    let folder = store.path();
+    let folder = folder.parent().ok_or("no folder")?.display().to_string();
+
+    let output = alien_backend::clean_command(program)
+        .arg("--watch")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?
+        .wait_with_output()?;
+
+    let said = String::from_utf8(output.stderr)?;
+    assert!(
+        said.contains(&format!("Watching with {folder}\n")),
+        "{said}"
+    );
+    assert!(said.contains("Nothing held"), "{said}");
     Ok(())
 }

@@ -31,6 +31,10 @@ pub trait ManualWatch: Send + Sync {
     /// so only its death calls for help.
     fn waiting(&self, hold: &ManualHold);
     fn released(&self);
+    /// A run of the tool is about to start: what was last said still holds,
+    /// and the app is not hung. One restore can take longer than the
+    /// helper waits.
+    fn working(&self);
 }
 
 /// What [`CoolingControl::give_back`] found and did.
@@ -82,6 +86,12 @@ impl CoolingControl {
             boost: true,
         });
         GivenBack::Restored(self.restore(state, restore_previous_mode))
+    }
+
+    pub(super) fn tell_working(&self) {
+        if let Some(watch) = self.watch.get() {
+            watch.working();
+        }
     }
 
     /// Says that the app is still at work on a manual mode it holds.

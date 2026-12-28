@@ -4,7 +4,7 @@
 
 mod driver;
 pub(super) mod messages;
-pub(in crate::service) mod other_apps;
+mod other_apps;
 mod outcome;
 mod plan;
 mod session;

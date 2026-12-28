@@ -1,9 +1,11 @@
 //! What a helper process is told, and what it may then write.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use super::*;
 
 #[derive(Default)]
-struct Told(Mutex<Vec<(&'static str, Option<ManualHold>)>>);
+struct Told(Mutex<Vec<(&'static str, Option<ManualHold>)>>, AtomicUsize);
 
 impl Told {
     fn said(&self) -> Vec<(&'static str, Option<ManualHold>)> {
@@ -34,6 +36,10 @@ impl ManualWatch for Told {
 
     fn released(&self) {
         self.push("released", None);
+    }
+
+    fn working(&self) {
+        self.1.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -74,9 +80,12 @@ fn a_manual_mode_that_cannot_be_left_waits_for_the_user() -> TestResult {
     rig.control.watch(told.clone());
     rig.in_manual_mode()?;
     rig.machine().refuses_power = true;
+    let runs = told.1.load(Ordering::SeqCst);
 
     assert!(rig.control.disable(true).is_err());
 
+    // Heard before each run, not only at the start of the restore.
+    assert!(told.1.load(Ordering::SeqCst) >= runs + 4);
     assert_eq!(told.last(), Some("waiting"));
     Ok(())
 }

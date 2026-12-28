@@ -308,6 +308,7 @@ impl CoolingControl {
 
     pub(super) fn send(&self, action: Action) -> Result<Written, BackendError> {
         let command = Command(action);
+        self.tell_working();
         if self.hurried() {
             return self.backend.write_at_once(&command);
         }

@@ -1,7 +1,7 @@
 //! The helper's end: waits, and leaves manual mode only if the app dies or its
 //! fan loop falls silent while holding it.
 
-use std::io::{BufRead as _, IsTerminal as _, Read as _};
+use std::io::{BufRead as _, IsTerminal as _, Read as _, Write as _};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -12,13 +12,13 @@ use std::time::{Duration, Instant};
 use alien_backend::{
     CoolingControl, DisableError, GivenBack, ManualHold, MockBackend, ThermalWriter,
 };
+use alien_store::FolderError;
 
-use super::wire::{self, Message};
+use super::wire::{self, Message, READY};
 use crate::backend::hardware;
-use crate::service::control::other_apps;
-use crate::service::instance;
+use crate::service::instance::{self, ControlLock};
 use crate::service::options::Tools;
-use crate::service::processes;
+use crate::service::timing::TOOL_TIMEOUT;
 
 const TICK: Duration = Duration::from_secs(1);
 /// A fan loop step takes at most a few tool timeouts, well under this.
@@ -26,6 +26,9 @@ const SILENCE_LIMIT: Duration = Duration::from_secs(30);
 /// A tick this late means the computer slept, not that the app hangs.
 const SLEPT: Duration = Duration::from_secs(5);
 const TRIES: u32 = 3;
+/// Windows may let a dead process's locks go a moment after its pipe.
+const LOCK_TRIES: u32 = 50;
+const LOCK_PAUSE: Duration = Duration::from_millis(100);
 const LINE_LIMIT: u64 = 1024;
 
 #[derive(Debug, Default)]
@@ -113,43 +116,64 @@ pub(crate) fn watch(tools: Option<Tools>, folder: Option<&Path>) -> ExitCode {
         eprintln!("The helper is started by the app, with a pipe.");
         return ExitCode::FAILURE;
     };
-    let real = tools.is_some();
     let backend: Arc<dyn ThermalWriter> = match tools {
         Some(tools) => Arc::new(hardware(tools)),
         None => Arc::new(MockBackend::default()),
     };
     let lines = read_input();
+    eprintln!("Watching with {}", folder.display());
+    // Fails only if the app is gone, which the pipe says too.
+    let _ = writeln!(std::io::stdout(), "{READY}");
     let mut watching = Watching::default();
     let ended = follow(&lines, &mut watching);
     let Some((hold, restore_previous, _)) = watching.held else {
         eprintln!("Nothing held. Nothing written.");
         return ExitCode::SUCCESS;
     };
+    let app_gone = ended == Ended::AppGone;
     // A hung app holds the lock itself and will not write. After a death,
     // another holder is a new copy with control on: it is its turn.
-    let lock = instance::claim_control(folder);
-    if ended == Ended::AppGone && !matches!(lock, Ok(Some(_))) {
+    let claim = || instance::claim_control(folder);
+    let lock = app_gone.then(|| once_free(claim, thread::sleep));
+    if matches!(lock, Some(Ok(None))) {
         eprintln!("Another copy has control. Nothing written.");
         return ExitCode::SUCCESS;
     }
-    let listed = if real {
-        processes::of_this_computer()()
-    } else {
-        Vec::new()
-    };
-    if other_apps::old_fan_app_runs(&listed) {
-        eprintln!("An old fan app runs. Nothing written.");
-        return ExitCode::SUCCESS;
-    }
     let control = CoolingControl::new(backend);
-    let given = give_back(&control, &hold, restore_previous);
+    let attempt = || control.give_back(&hold, restore_previous);
+    let given = see_through(attempt, app_gone, thread::sleep);
     eprintln!("Gave back: {given:?}");
     drop(lock);
     ExitCode::SUCCESS
 }
 
-fn give_back(control: &CoolingControl, hold: &ManualHold, restore_previous: bool) -> GivenBack {
-    let mut given = control.give_back(hold, restore_previous);
+/// Claims the control lock, waiting a moment for a holder to let go of it.
+fn once_free(
+    mut claim: impl FnMut() -> Result<Option<ControlLock>, FolderError>,
+    mut pause: impl FnMut(Duration),
+) -> Result<Option<ControlLock>, FolderError> {
+    for _ in 1..LOCK_TRIES {
+        match claim() {
+            Ok(None) => pause(LOCK_PAUSE),
+            claimed => return claimed,
+        }
+    }
+    claim()
+}
+
+/// Tries again where one look is not enough. A run of the tool that the app
+/// started can outlive it, so after its death a machine not yet in manual
+/// mode is looked at once more when that run is over.
+fn see_through(
+    mut attempt: impl FnMut() -> GivenBack,
+    app_gone: bool,
+    mut pause: impl FnMut(Duration),
+) -> GivenBack {
+    let mut given = attempt();
+    if app_gone && given == GivenBack::NotManual {
+        pause(TOOL_TIMEOUT);
+        given = attempt();
+    }
     for _ in 1..TRIES {
         let failed = matches!(
             given,
@@ -161,8 +185,8 @@ fn give_back(control: &CoolingControl, hold: &ManualHold, restore_previous: bool
         if !failed {
             break;
         }
-        thread::sleep(TICK);
-        given = control.give_back(hold, restore_previous);
+        pause(TICK);
+        given = attempt();
     }
     given
 }
@@ -216,6 +240,39 @@ mod tests {
 
         assert!(!hangs(&mut watching, 29));
         assert!(hangs(&mut watching, 1));
+    }
+
+    #[test]
+    fn the_lock_is_waited_for_before_it_counts_as_taken() {
+        let mut asked = 0;
+        let mut waited = Duration::ZERO;
+        let claimed = once_free(
+            || {
+                asked += 1;
+                Ok(None)
+            },
+            |pause| waited += pause,
+        );
+
+        assert!(matches!(claimed, Ok(None)));
+        assert_eq!((asked, waited), (LOCK_TRIES, Duration::from_millis(4900)));
+    }
+
+    #[test]
+    fn after_a_death_a_machine_not_yet_manual_is_looked_at_again() {
+        let restored = GivenBack::Restored(Ok(Default::default()));
+        for (app_gone, looks) in [(true, 2), (false, 1)] {
+            let mut seen = [GivenBack::NotManual, restored.clone()].into_iter();
+            let mut left = 2;
+            let attempt = || {
+                left -= 1;
+                seen.next().unwrap_or(GivenBack::Unreadable)
+            };
+
+            see_through(attempt, app_gone, |_| {});
+
+            assert_eq!(2 - left, looks, "app gone: {app_gone}");
+        }
     }
 
     #[test]

@@ -34,7 +34,8 @@ const KNOWN_MODELS: &[KnownModel] = &[KnownModel {
     ],
 }];
 
-/// Adds the names and lights of a known model to what the status read reports.
+/// Adds the names and lights of a known model to what the status read reports,
+/// while its controller is connected.
 /// A name the user gave is kept, and a power-button flag is never removed.
 /// Light 4 of this controller is guarded on every model, known or not.
 pub(crate) fn complete(model: Option<&str>, inventory: &mut LightingInventory) {
@@ -45,7 +46,8 @@ pub(crate) fn complete(model: Option<&str>, inventory: &mut LightingInventory) {
     };
     let mut found = false;
     let mut unlisted_light = false;
-    for device in inventory.devices.iter_mut().filter(|d| is_controller(d)) {
+    let controllers = inventory.devices.iter_mut().filter(|d| is_controller(d));
+    for device in controllers.filter(|device| device.is_present()) {
         found = true;
         inventory.names_unchecked |= add_lights(known, device);
         unlisted_light |= device.lights.iter().any(|light| !known.lists(light.id));

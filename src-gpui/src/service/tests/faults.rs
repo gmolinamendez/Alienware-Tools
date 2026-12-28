@@ -1,0 +1,391 @@
+//! The control session when the tool fails under it. The fan loop is a real
+//! thread, so what it does is waited for.
+
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::thread;
+use std::time::Instant;
+
+use alien_backend::{Command, CoolingControl, PlanBoost, PlanWrite, ThermalWriter, Written};
+use alien_core::{CurveData, FanCurve, PowerMode, SavedCurve};
+use gpui_kit::{Empty, WindowHandle};
+
+use super::config::passes;
+use super::*;
+use crate::service::control::messages;
+use crate::service::timing::SLEEP_WAIT;
+use crate::service::{Control, LastWrite, Phase, Setting, WriteOutcome};
+
+const DEADLINE: Duration = Duration::from_secs(20);
+
+/// The mock, with a tool that can go missing, refuse writes or panic.
+#[derive(Default)]
+struct Faulty {
+    mock: MockBackend,
+    gone: AtomicBool,
+    refuses: AtomicBool,
+    panics: AtomicBool,
+    polls: AtomicU32,
+}
+
+impl Faulty {
+    fn check(&self) -> Result<(), BackendError> {
+        assert!(!self.panics.load(Ordering::SeqCst), "the tool panics");
+        if self.gone.load(Ordering::SeqCst) {
+            return Err(BackendError::Unavailable);
+        }
+        Ok(())
+    }
+
+    fn check_write(&self) -> Result<(), BackendError> {
+        self.check()?;
+        if self.refuses.load(Ordering::SeqCst) {
+            return Err(BackendError::Unavailable);
+        }
+        Ok(())
+    }
+
+    fn mode(&self) -> Option<u8> {
+        let read = self.mock.thermal_snapshot().ok()?;
+        read.power_mode.map(|mode| mode.raw)
+    }
+}
+
+impl ReadBackend for Faulty {
+    fn capabilities(&self) -> Result<Capabilities, BackendError> {
+        self.check()?;
+        self.mock.capabilities()
+    }
+
+    fn thermal_snapshot(&self) -> Result<ThermalSnapshot, BackendError> {
+        self.polls.fetch_add(1, Ordering::SeqCst);
+        self.check()?;
+        self.mock.thermal_snapshot()
+    }
+
+    fn lighting_inventory(&self) -> Result<LightingInventory, BackendError> {
+        self.mock.lighting_inventory()
+    }
+}
+
+impl ThermalWriter for Faulty {
+    fn write(&self, command: &Command) -> Result<Written, BackendError> {
+        self.check_write()?;
+        self.mock.write(command)
+    }
+
+    fn plan_boost(&self, plan: Option<&str>) -> Result<PlanBoost, BackendError> {
+        self.check()?;
+        self.mock.plan_boost(plan)
+    }
+
+    fn write_plan(&self, write: &PlanWrite) -> Result<(), BackendError> {
+        self.check_write()?;
+        self.mock.write_plan(write)
+    }
+
+    fn settled_snapshot(&self) -> Result<ThermalSnapshot, BackendError> {
+        self.check()?;
+        self.mock.settled_snapshot()
+    }
+
+    fn loop_snapshot(&self) -> Result<ThermalSnapshot, BackendError> {
+        self.check()?;
+        self.mock.loop_snapshot()
+    }
+
+    fn max_read_time(&self) -> Duration {
+        self.mock.max_read_time()
+    }
+
+    fn g_mode_return_index(&self) -> u8 {
+        self.mock.g_mode_return_index()
+    }
+}
+
+fn read<T>(cx: &mut TestAppContext, what: impl FnOnce(&Control) -> T) -> T {
+    cx.update(|cx| what(state(cx).read(cx).control()))
+}
+
+fn until(cx: &mut TestAppContext, true_now: impl Fn(&Control) -> bool) -> Result<(), BoxError> {
+    let asked = Instant::now();
+    loop {
+        pass(Duration::from_millis(200), cx);
+        if read(cx, &true_now) {
+            return Ok(());
+        }
+        if asked.elapsed() > DEADLINE {
+            return Err(read(cx, |control| format!("{control:?}")).into());
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn ask(request: Request, cx: &mut TestAppContext) {
+    cx.update(|cx| send(request, cx));
+    cx.run_until_parked();
+}
+
+fn curves() -> Result<Vec<SavedCurve>, BackendError> {
+    let read = MockBackend::default().thermal_snapshot()?;
+    let sensor_name = read.temperatures[0].name.clone();
+    let curve = |fan| SavedCurve {
+        fan,
+        sensor: 0,
+        sensor_name: sensor_name.clone(),
+        curve: CurveData::Usable(FanCurve::default()),
+    };
+    Ok((0..2).map(curve).collect())
+}
+
+fn confirmed(control: &Control, setting: Setting) -> bool {
+    matches!(
+        control.last_write(),
+        Some(LastWrite {
+            setting: written,
+            outcome: WriteOutcome::Confirmed,
+        }) if *written == setting
+    )
+}
+
+/// Control on, a normal mode to return to.
+fn ready(cx: &mut TestAppContext) -> Arc<Faulty> {
+    let backend = Arc::new(Faulty::default());
+    let shared = backend.clone();
+    cx.update(|cx| {
+        crate::backend::init_with_writer(shared, cx);
+        crate::service::init(None, cx);
+        crate::service::single_copy_held(cx);
+    });
+    cx.run_until_parked();
+    ask(Request::EnableControl, cx);
+    ask(Request::ApplyPowerMode { index: 1 }, cx);
+    backend
+}
+
+fn running(cx: &mut TestAppContext) -> Result<Arc<Faulty>, BoxError> {
+    let backend = ready(cx);
+    ask(Request::ApplyCurves(curves()?), cx);
+    until(cx, |control| confirmed(control, Setting::Curves))?;
+    Ok(backend)
+}
+
+fn stuck(control: &Control) -> bool {
+    matches!(control.phase(), Phase::StuckInManual { .. })
+}
+
+fn gave_up(control: &Control) -> bool {
+    stuck(control) && !control.curves_running() && !control.in_flight()
+}
+
+/// How a mode change gets stuck.
+#[derive(Clone, Copy)]
+enum Stuck {
+    /// The loop had ended by itself, and then a mode was chosen.
+    BeforeTheChange,
+    /// The machine refuses the change and everything after it.
+    DuringTheChange,
+}
+
+fn stuck_changing(how: Stuck, cx: &mut TestAppContext) -> Result<Arc<Faulty>, BoxError> {
+    let backend = running(cx)?;
+    match how {
+        Stuck::BeforeTheChange => {
+            backend.gone.store(true, Ordering::SeqCst);
+            until(cx, stuck)?;
+            ask(Request::ApplyPowerMode { index: 1 }, cx);
+        }
+        Stuck::DuringTheChange => {
+            backend.refuses.store(true, Ordering::SeqCst);
+            ask(Request::ApplyPowerMode { index: 1 }, cx);
+            until(cx, stuck)?;
+        }
+    }
+    // Shown as stuck, and the change is not called done.
+    assert!(!read(cx, |control| confirmed(control, Setting::PowerMode)));
+    assert!(!read(cx, Control::in_flight));
+    Ok(backend)
+}
+
+fn recovers(backend: &Faulty) {
+    backend.gone.store(false, Ordering::SeqCst);
+    backend.refuses.store(false, Ordering::SeqCst);
+}
+
+fn disable_case(how: Stuck, cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = stuck_changing(how, cx)?;
+
+    ask(Request::DisableControl, cx);
+    until(cx, gave_up)?;
+
+    // Another restore is allowed.
+    recovers(&backend);
+    ask(Request::DisableControl, cx);
+    until(cx, |control| control.phase() == Phase::Off)?;
+    assert_ne!(backend.mode(), Some(PowerMode::MANUAL_RAW));
+    Ok(())
+}
+
+fn close_case(how: Stuck, cx: &mut TestAppContext) -> Result<(), BoxError> {
+    stuck_changing(how, cx)?;
+    let window: WindowHandle<Empty> = cx.add_window(|_, _| Empty);
+
+    let may_close = window.update(cx, |_, window, cx| {
+        state(cx).update(cx, |service, cx| service.should_close(window, cx))
+    })?;
+
+    assert!(!may_close);
+    cx.run_until_parked();
+    until(cx, gave_up)?;
+    // The failed disable keeps the window open.
+    assert!(window.update(cx, |_, _, _| ()).is_ok());
+    Ok(())
+}
+
+fn sleep_case(how: Stuck, cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = stuck_changing(how, cx)?;
+
+    cx.update(|cx| state(cx).update(cx, |service, cx| service.end_now(SLEEP_WAIT, cx)));
+
+    until(cx, gave_up)?;
+    recovers(&backend);
+    ask(Request::DisableControl, cx);
+    until(cx, |control| control.phase() == Phase::Off)
+}
+
+macro_rules! cases {
+    ($($test:ident: $case:ident, $how:ident;)*) => {$(
+        #[gpui_kit::test]
+        fn $test(cx: &mut TestAppContext) {
+            passes($case(Stuck::$how, cx));
+        }
+    )*};
+}
+
+cases! {
+    disable_reaches_a_loop_stuck_before_a_mode_change: disable_case, BeforeTheChange;
+    disable_reaches_a_loop_stuck_in_a_mode_change: disable_case, DuringTheChange;
+    closing_reaches_a_loop_stuck_before_a_mode_change: close_case, BeforeTheChange;
+    closing_reaches_a_loop_stuck_in_a_mode_change: close_case, DuringTheChange;
+    sleep_reaches_a_loop_stuck_before_a_mode_change: sleep_case, BeforeTheChange;
+    sleep_reaches_a_loop_stuck_in_a_mode_change: sleep_case, DuringTheChange;
+}
+
+#[gpui_kit::test]
+fn a_tool_that_panics_leaves_the_session_usable(cx: &mut TestAppContext) {
+    passes(panic_case(cx));
+}
+
+fn panic_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = running(cx)?;
+    backend.panics.store(true, Ordering::SeqCst);
+    until(cx, stuck)?;
+
+    ask(Request::DisableControl, cx);
+
+    until(cx, |control| {
+        gave_up(control) && control.disable_result().is_some()
+    })
+}
+
+/// Another program, going round the app.
+fn other_program(backend: &Arc<Faulty>, index: usize) -> Result<(), Box<dyn std::error::Error>> {
+    let other = CoolingControl::new(backend.clone());
+    let (permit, _) = other.enable(false)?;
+    other.set_power_mode(&permit, 1)?;
+    other.set_power_mode(&permit, index)?;
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_loop_that_ends_turns_control_off_and_is_let_go_of(cx: &mut TestAppContext) {
+    passes(loop_end_case(cx));
+}
+
+fn loop_end_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = running(cx)?;
+
+    other_program(&backend, 2)?;
+
+    until(cx, |control| {
+        control.phase() == Phase::Off && !control.curves_running()
+    })?;
+    // Reaped: a new loop starts.
+    ask(Request::EnableControl, cx);
+    ask(Request::ApplyPowerMode { index: 1 }, cx);
+    ask(Request::ApplyCurves(curves()?), cx);
+    until(cx, |control| confirmed(control, Setting::Curves))
+}
+
+#[gpui_kit::test]
+fn nothing_polls_beside_the_loop(cx: &mut TestAppContext) {
+    passes(no_polling_case(cx));
+}
+
+fn no_polling_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = running(cx)?;
+    let before = backend.polls.load(Ordering::SeqCst);
+
+    pass(Duration::from_secs(30), cx);
+
+    assert_eq!(backend.polls.load(Ordering::SeqCst), before);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_report_from_before_a_sleep_is_discarded(cx: &mut TestAppContext) {
+    passes(stale_report_case(cx));
+}
+
+fn stale_report_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = ready(cx);
+    cx.update(|cx| send(Request::ApplyCurves(curves().unwrap_or_default()), cx));
+    // The request is carried out, but its report is not yet taken in.
+    let asked = Instant::now();
+    while backend.mode() != Some(PowerMode::MANUAL_RAW) {
+        cx.executor().tick();
+        if asked.elapsed() > DEADLINE {
+            return Err("the curves did not start".into());
+        }
+    }
+
+    cx.update(|cx| state(cx).update(cx, |service, cx| service.end_now(SLEEP_WAIT, cx)));
+    cx.run_until_parked();
+
+    assert_eq!(read(cx, Control::phase), Phase::Off);
+    assert!(!read(cx, Control::curves_running));
+    Ok(())
+}
+
+fn warns(control: &Control) -> bool {
+    let message = messages::contents(control);
+    message.is_some_and(|(text, _)| text.contains("the app did not set it"))
+}
+
+#[gpui_kit::test]
+fn manual_mode_set_by_another_while_no_loop_runs_is_said(cx: &mut TestAppContext) {
+    passes(noticed_case(cx));
+}
+
+fn noticed_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = ready(cx);
+    pass(Duration::from_secs(10), cx);
+    assert!(!read(cx, warns));
+
+    other_program(&backend, 0)?;
+    until(cx, warns)?;
+
+    ask(Request::DismissControlMessage, cx);
+    pass(Duration::from_secs(10), cx);
+    assert!(!read(cx, warns));
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn manual_mode_the_user_chose_is_not_warned_about(cx: &mut TestAppContext) {
+    ready(cx);
+
+    ask(Request::ApplyPowerMode { index: 0 }, cx);
+    pass(Duration::from_secs(10), cx);
+
+    assert!(!read(cx, warns));
+}

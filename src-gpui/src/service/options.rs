@@ -3,53 +3,69 @@
 
 use std::ffi::OsString;
 use std::fmt;
-use std::path::{Component, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use alien_store::Store;
 
 const DATA_FOLDER: &str = "--data-folder";
 const HARDWARE: &str = "--hardware";
+const TOOLS: &str = "--tools";
+const FAN_TOOL: &str = "alienfan-cli.exe";
+const LIGHT_TOOL: &str = "alienrgb-cli.exe";
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Options {
     /// Holds this run's settings and single-copy lock instead of the user's.
     data_folder: Option<PathBuf>,
+    hardware: bool,
+    /// Where the vendor tools are, if not next to the app.
+    tools: Option<PathBuf>,
+}
+
+/// The vendor tools the real backend runs.
+#[derive(Debug, PartialEq)]
+pub struct Tools {
+    pub fan: PathBuf,
+    pub lights: PathBuf,
 }
 
 #[derive(Debug, PartialEq)]
 pub enum OptionsError {
     Unknown(OsString),
-    NoFolder,
-    Twice,
-    NotAbsolute(PathBuf),
+    NoFolder(&'static str),
+    Twice(&'static str),
+    NotAbsolute(&'static str, PathBuf),
     TestFolderWithHardware,
-    NoHardwareYet,
+    ToolsWithoutHardware,
+    /// The app's own folder could not be found, so no tools next to it.
+    NoAppFolder,
+    MissingTool(PathBuf),
 }
+
+impl std::error::Error for OptionsError {}
 
 impl fmt::Display for OptionsError {
     fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unknown(option) => write!(
                 to,
-                "unknown option {option:?}. The only option is {DATA_FOLDER} <absolute path>"
+                "unknown option {option:?}. The options are {DATA_FOLDER} <absolute path>, \
+                 {HARDWARE} and {TOOLS} <absolute path>"
             ),
-            Self::NoFolder => write!(to, "{DATA_FOLDER} needs a folder after it"),
-            Self::Twice => write!(to, "{DATA_FOLDER} was given twice"),
-            Self::NotAbsolute(folder) => write!(
+            Self::NoFolder(option) => write!(to, "{option} needs a folder after it"),
+            Self::Twice(option) => write!(to, "{option} was given twice"),
+            Self::NotAbsolute(option, folder) => write!(
                 to,
-                "{DATA_FOLDER} needs an absolute path without \"..\", not \"{}\"",
+                "{option} needs an absolute path without \"..\", not \"{}\"",
                 folder.display()
             ),
             Self::TestFolderWithHardware => write!(
                 to,
                 "{DATA_FOLDER} is for test runs and cannot be used with {HARDWARE}"
             ),
-            Self::NoHardwareYet => {
-                write!(
-                    to,
-                    "{HARDWARE} is not available yet: this build reads no hardware"
-                )
-            }
+            Self::ToolsWithoutHardware => write!(to, "{TOOLS} only goes with {HARDWARE}"),
+            Self::NoAppFolder => write!(to, "the app's own folder is unknown, so use {TOOLS}"),
+            Self::MissingTool(tool) => write!(to, "{} was not found", tool.display()),
         }
     }
 }
@@ -59,44 +75,75 @@ impl Options {
     pub fn read(arguments: impl IntoIterator<Item = OsString>) -> Result<Self, OptionsError> {
         let mut arguments = arguments.into_iter();
         let mut options = Self::default();
-        let mut hardware = false;
         while let Some(argument) = arguments.next() {
             if argument == HARDWARE {
-                hardware = true;
+                options.hardware = true;
             } else if argument == DATA_FOLDER {
-                if options.data_folder.is_some() {
-                    return Err(OptionsError::Twice);
-                }
-                let folder = arguments.next().ok_or(OptionsError::NoFolder)?;
-                options.data_folder = Some(absolute(folder.into())?);
+                folder(&mut options.data_folder, DATA_FOLDER, arguments.next())?;
+            } else if argument == TOOLS {
+                folder(&mut options.tools, TOOLS, arguments.next())?;
             } else {
                 return Err(OptionsError::Unknown(argument));
             }
         }
-        match (hardware, &options.data_folder) {
-            (true, Some(_)) => Err(OptionsError::TestFolderWithHardware),
-            (true, None) => Err(OptionsError::NoHardwareYet),
-            (false, _) => Ok(options),
+        match (options.hardware, &options.data_folder, &options.tools) {
+            (true, Some(_), _) => Err(OptionsError::TestFolderWithHardware),
+            (false, _, Some(_)) => Err(OptionsError::ToolsWithoutHardware),
+            _ => Ok(options),
         }
+    }
+
+    /// The tools to run, if the real backend was asked for. Never searched
+    /// for in PATH or the current folder, and never replaced by the mock.
+    pub fn tools(&self, app: Option<&Path>) -> Result<Option<Tools>, OptionsError> {
+        if !self.hardware {
+            return Ok(None);
+        }
+        let beside_app = app.and_then(Path::parent);
+        let folder = self.tools.as_deref().or(beside_app);
+        let folder = folder
+            .filter(|folder| folder.is_absolute())
+            .ok_or(OptionsError::NoAppFolder)?;
+        let found = |name: &str| {
+            let tool = folder.join(name);
+            if tool.is_file() {
+                Ok(tool)
+            } else {
+                Err(OptionsError::MissingTool(tool))
+            }
+        };
+        Ok(Some(Tools {
+            fan: found(FAN_TOOL)?,
+            lights: found(LIGHT_TOOL)?,
+        }))
     }
 
     /// The given data folder, or else the user's. Never the user's if a folder
     /// was given, even one that turns out to be unusable.
-    pub fn store(self) -> Option<Store> {
-        match self.data_folder {
+    pub fn store(&self) -> Option<Store> {
+        match &self.data_folder {
             Some(folder) => Some(Store::new(folder)),
             None => Store::for_current_user(),
         }
     }
 }
 
-fn absolute(folder: PathBuf) -> Result<PathBuf, OptionsError> {
-    let steps_back = folder.components().any(|part| part == Component::ParentDir);
-    if folder.is_absolute() && !steps_back {
-        Ok(folder)
-    } else {
-        Err(OptionsError::NotAbsolute(folder))
+/// Takes the folder after `option` into `slot`.
+fn folder(
+    slot: &mut Option<PathBuf>,
+    option: &'static str,
+    given: Option<OsString>,
+) -> Result<(), OptionsError> {
+    if slot.is_some() {
+        return Err(OptionsError::Twice(option));
     }
+    let folder = PathBuf::from(given.ok_or(OptionsError::NoFolder(option))?);
+    let steps_back = folder.components().any(|part| part == Component::ParentDir);
+    if !folder.is_absolute() || steps_back {
+        return Err(OptionsError::NotAbsolute(option, folder));
+    }
+    *slot = Some(folder);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -132,14 +179,17 @@ mod tests {
         for given in ["data", "\\data", "C:data", "", back.as_str()] {
             assert_eq!(
                 read(&[DATA_FOLDER, given]),
-                Err(OptionsError::NotAbsolute(given.into())),
+                Err(OptionsError::NotAbsolute(DATA_FOLDER, given.into())),
                 "{given}"
             );
         }
-        assert_eq!(read(&[DATA_FOLDER]), Err(OptionsError::NoFolder));
+        assert_eq!(
+            read(&[DATA_FOLDER]),
+            Err(OptionsError::NoFolder(DATA_FOLDER))
+        );
         assert_eq!(
             read(&[DATA_FOLDER, &folder(), DATA_FOLDER, &folder()]),
-            Err(OptionsError::Twice)
+            Err(OptionsError::Twice(DATA_FOLDER))
         );
     }
 
@@ -164,6 +214,51 @@ mod tests {
                 "{arguments:?}"
             );
         }
-        assert_eq!(read(&[HARDWARE]), Err(OptionsError::NoHardwareYet));
+    }
+
+    #[test]
+    fn tools_are_only_taken_from_a_folder_that_holds_both() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let name = format!("alien-tools-{}", std::process::id());
+        let tools = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(&tools)?;
+        std::fs::write(tools.join(FAN_TOOL), "")?;
+        let app = tools.join("app.exe");
+        let given = read(&[HARDWARE, TOOLS, &tools.display().to_string()])?;
+        let beside = read(&[HARDWARE])?;
+
+        let missing = Err(OptionsError::MissingTool(tools.join(LIGHT_TOOL)));
+        assert_eq!(given.tools(None), missing);
+        std::fs::write(tools.join(LIGHT_TOOL), "")?;
+        let found = Some(Tools {
+            fan: tools.join(FAN_TOOL),
+            lights: tools.join(LIGHT_TOOL),
+        });
+        assert_eq!(given.tools(None)?, found);
+        // --tools wins over the folder of the app.
+        let elsewhere = tools.join("elsewhere").join("app.exe");
+        assert_eq!(given.tools(Some(&elsewhere))?, found);
+        assert_eq!(beside.tools(Some(&app))?, found);
+        assert_eq!(beside.tools(None), Err(OptionsError::NoAppFolder));
+        assert_eq!(
+            beside.tools(Some(Path::new("app.exe"))),
+            Err(OptionsError::NoAppFolder)
+        );
+        // Without --hardware nothing is looked for.
+        assert_eq!(read(&[])?.tools(Some(&app))?, None);
+        std::fs::remove_dir_all(&tools)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_tools_folder_must_be_absolute_and_goes_with_hardware() {
+        assert_eq!(
+            read(&[HARDWARE, TOOLS, "tools"]),
+            Err(OptionsError::NotAbsolute(TOOLS, "tools".into()))
+        );
+        assert_eq!(
+            read(&[TOOLS, &folder()]),
+            Err(OptionsError::ToolsWithoutHardware)
+        );
     }
 }

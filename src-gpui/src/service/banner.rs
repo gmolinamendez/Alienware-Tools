@@ -6,6 +6,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App};
 
 use super::config::ConfigState;
+use super::control::messages;
 use super::{Request, send, state};
 use crate::components::banner::{BannerKind, banner as strip};
 use crate::components::button::secondary_button;
@@ -14,6 +15,9 @@ use crate::components::button::secondary_button;
 pub(super) enum Action {
     KeepOld,
     Retry,
+    /// Turn control off again: the retry after a failed disable.
+    TurnOff,
+    Dismiss,
 }
 
 /// What the banner says and offers. `None` when there is nothing to say.
@@ -49,21 +53,35 @@ pub fn has_banner(cx: &App) -> bool {
 
 pub fn banner(cx: &App) -> Option<AnyElement> {
     let service = state(cx);
-    let (message, action) = contents(service.read(cx).config())?;
+    let service = service.read(cx);
+    // What may leave the fans low outranks what concerns the settings.
+    let problem = |(message, action)| (BannerKind::Error, message, action);
+    let closing = || {
+        let notice = service.closing_notice()?.to_owned();
+        Some((BannerKind::Info, notice, None))
+    };
+    let (kind, message, action) = messages::contents(service.control())
+        .map(problem)
+        .or_else(closing)
+        .or_else(|| contents(service.config()).map(problem))?;
     let button = action.map(|action| {
         let (id, label) = match action {
             Action::KeepOld => ("keep-old-settings", "Keep it and start new"),
             Action::Retry => ("retry-save", "Try again"),
+            Action::TurnOff => ("retry-disable", "Try again"),
+            Action::Dismiss => ("dismiss-message", "Dismiss"),
         };
         secondary_button(id, label, cx)
             .on_click(move |_, _, cx| {
                 let request = match action {
                     Action::KeepOld => Request::KeepOldAndStartNew,
                     Action::Retry => Request::RetrySave,
+                    Action::TurnOff => Request::DisableControl,
+                    Action::Dismiss => Request::DismissControlMessage,
                 };
                 send(request, cx);
             })
             .into_any_element()
     });
-    Some(strip(BannerKind::Error, message, button, cx).into_any_element())
+    Some(strip(kind, message, button, cx).into_any_element())
 }

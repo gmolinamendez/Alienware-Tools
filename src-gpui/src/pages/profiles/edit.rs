@@ -61,10 +61,6 @@ pub fn rename(profiles: &Profiles, from: &str, to: &str) -> Result<Profiles, Pro
     Profiles::new(list, default.to_string())
 }
 
-pub fn set_default(profiles: &Profiles, name: &str) -> Result<Profiles, ProfileError> {
-    Profiles::new(profiles.list().to_vec(), name.to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

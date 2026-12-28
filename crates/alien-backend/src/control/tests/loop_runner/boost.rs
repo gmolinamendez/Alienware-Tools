@@ -1,6 +1,6 @@
 //! The CPU boost mode waits until the fan tries are over.
 
-use std::sync::mpsc;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
@@ -15,6 +15,16 @@ const QUICK: LoopSettings = LoopSettings {
     ..SETTINGS
 };
 
+/// The next event that is not a step's reading.
+fn next(received: &Receiver<LoopEvent>) -> Result<LoopEvent, RecvTimeoutError> {
+    loop {
+        match received.recv_timeout(DEADLINE)? {
+            LoopEvent::Tick { .. } => {}
+            event => return Ok(event),
+        }
+    }
+}
+
 /// A loop that changed the boost mode and can no longer leave manual mode.
 /// `recovers` says whether the tool comes back before the stop.
 fn stuck_then_stopped(recovers: bool) -> Result<(Rig, LoopReport), Box<dyn std::error::Error>> {
@@ -26,7 +36,7 @@ fn stuck_then_stopped(recovers: bool) -> Result<(Rig, LoopReport), Box<dyn std::
     // A restore that fails is kept, so an early one would be run again.
     rig.plans().fails = Some("/qh");
     rig.machine().tool_missing = true;
-    let first = received.recv_timeout(DEADLINE)?;
+    let first = next(&received)?;
     assert!(matches!(first, LoopEvent::StuckInManualMode(_)));
     rig.plans().runs = 0;
     thread::sleep(Duration::from_millis(100));
@@ -34,8 +44,12 @@ fn stuck_then_stopped(recovers: bool) -> Result<(Rig, LoopReport), Box<dyn std::
 
     rig.plans().fails = None;
     let report = if recovers {
+        // Between two tries: a tool that comes back in the middle of one can
+        // leave manual mode on with the fans at full, which ends the loop too.
+        let between = rig.control.state();
         rig.machine().tool_missing = false;
-        match received.recv_timeout(DEADLINE)? {
+        drop(between);
+        match next(&received)? {
             LoopEvent::Ended(report) => report,
             other => return Err(format!("{other:?}").into()),
         }
@@ -49,7 +63,11 @@ fn stuck_then_stopped(recovers: bool) -> Result<(Rig, LoopReport), Box<dyn std::
 fn is_restored_once_manual_mode_is_left() -> TestResult {
     let (rig, report) = stuck_then_stopped(true)?;
 
-    assert!(matches!(report.restore, Restore::Disabled(Ok(_))));
+    assert!(
+        matches!(report.restore, Restore::Disabled(Ok(_))),
+        "{:?}",
+        report.restore
+    );
     assert_eq!(rig.values(BALANCED), [5, 2]);
     Ok(())
 }

@@ -1,4 +1,4 @@
-//! Made-up profiles, shown until the app service hands the page the saved file.
+//! Made-up profiles for the tests.
 
 use alien_core::{
     AppConfig, Applications, CurveData, DetectedDevice, Effect, EffectAction, EffectChain,

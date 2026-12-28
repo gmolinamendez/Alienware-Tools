@@ -24,15 +24,25 @@ fn within<T: Send + 'static>(
     result.recv_timeout(DEADLINE)
 }
 
+/// The next event that is not a step's reading.
+fn next(received: &Receiver<LoopEvent>) -> Result<LoopEvent, RecvTimeoutError> {
+    loop {
+        match received.recv_timeout(DEADLINE)? {
+            LoopEvent::Tick { .. } => {}
+            event => return Ok(event),
+        }
+    }
+}
+
 fn stuck(received: &Receiver<LoopEvent>) -> Result<Restore, Box<dyn std::error::Error>> {
-    match received.recv_timeout(DEADLINE)? {
+    match next(received)? {
         LoopEvent::StuckInManualMode(restore) => Ok(restore),
         other => Err(format!("{other:?}").into()),
     }
 }
 
 fn ended(received: &Receiver<LoopEvent>) -> Result<LoopReport, Box<dyn std::error::Error>> {
-    match received.recv_timeout(DEADLINE)? {
+    match next(received)? {
         LoopEvent::Ended(report) => Ok(report),
         other => Err(format!("{other:?}").into()),
     }
@@ -133,7 +143,7 @@ fn a_stuck_loop_pauses_and_lets_an_outside_disable_work() -> TestResult {
     rig.machine().tool_missing = false;
     rig.control.disable(true)?;
     assert_eq!(state_of(&rig), (0xa1, [0, 0]));
-    stop.send(StopRequest::User)?;
+    stop.send(StopRequest::User.into())?;
 
     let report = finished.recv_timeout(DEADLINE)?;
     assert!(matches!(report.restore, Restore::Disabled(Ok(_))));

@@ -1,8 +1,6 @@
 //! How stored values read on screen.
 
-use alien_core::{
-    CurveData, CurveError, Effect, LightSetting, PowerMode, Rgb, SavedCurve, Triggers,
-};
+use alien_core::{CurveData, CurveError, Effect, LightSetting, PowerMode, Rgb, SavedCurve};
 
 use crate::components::power_mode::PowerModeOption;
 
@@ -14,17 +12,6 @@ pub fn power_mode(raw: u8) -> String {
         "Manual".to_string()
     } else {
         PowerModeOption::from_raw(raw).plain_name.to_string()
-    }
-}
-
-/// F13 to F24, as Windows virtual-key codes.
-pub const TRIGGER_KEYS: std::ops::RangeInclusive<u8> = 0x7c..=0x87;
-
-pub fn trigger_key(code: u8) -> String {
-    if TRIGGER_KEYS.contains(&code) {
-        format!("F{}", u16::from(code) - 0x7c + 13)
-    } else {
-        format!("Key code {code}")
     }
 }
 
@@ -44,27 +31,6 @@ pub fn curve(saved: &SavedCurve, fan_names: &[String]) -> String {
             };
             format!("{fan}: custom curve not used, {reason}. It will not be applied.")
         }
-    }
-}
-
-/// What switches to a profile, in a few words.
-pub fn triggers(triggers: &Triggers) -> String {
-    let programs = triggers.applications.paths().len();
-    let parts = [
-        triggers.ac_power.then(|| "plugged in".to_string()),
-        triggers.battery_power.then(|| "on battery".to_string()),
-        triggers.lock_screen.then(|| "lock screen".to_string()),
-        (programs == 1).then(|| "1 program".to_string()),
-        (programs > 1).then(|| format!("{programs} programs")),
-        triggers
-            .key
-            .map(|key| format!("{} key", trigger_key(key.get()))),
-    ];
-    let parts: Vec<String> = parts.into_iter().flatten().collect();
-    if parts.is_empty() {
-        "Not set".to_string()
-    } else {
-        format!("On: {}", parts.join(", "))
     }
 }
 
@@ -94,11 +60,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn modes_and_keys_read_as_names() {
+    fn modes_read_as_names() {
         assert_eq!(power_mode(0), "Manual");
         assert_eq!(power_mode(163), "Quiet");
         assert_eq!(power_mode(9), "Level 9");
-        assert_eq!(trigger_key(0x87), "F24");
-        assert_eq!(trigger_key(65), "Key code 65");
     }
 }

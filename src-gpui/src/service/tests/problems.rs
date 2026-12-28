@@ -42,7 +42,7 @@ fn cannot_be_moved_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     cx.run_until_parked();
 
     let (message, action) = offered(cx).ok_or("no banner")?;
-    assert!(message.starts_with("The old file could not be moved"));
+    assert!(message.starts_with("The old settings file could not be moved"));
     assert!(message.len() < 100);
     assert_eq!(action, Some(Action::KeepOld));
     drop(held);

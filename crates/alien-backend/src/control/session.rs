@@ -7,6 +7,7 @@ use alien_core::{
     Capabilities, Machine, Percent, PowerMode, Readback, RememberedModes, ThermalSnapshot,
 };
 
+use super::boost_record::BoostKeeper;
 use super::cpu_boost::BoostMemory;
 use super::known_modes::KnownModes;
 use super::permit::new_session;
@@ -83,6 +84,7 @@ pub struct CoolingControl {
     /// fan write. Lock order: this one, then `state`, never the reverse.
     pub(super) cpu_boost: Mutex<BoostMemory>,
     pub(super) watch: OnceLock<Arc<dyn ManualWatch>>,
+    pub(super) keeper: OnceLock<Arc<dyn BoostKeeper>>,
     /// Raised while the computer is about to sleep.
     pub(super) hurry: AtomicBool,
 }
@@ -94,6 +96,7 @@ impl CoolingControl {
             state: Mutex::default(),
             cpu_boost: Mutex::default(),
             watch: OnceLock::new(),
+            keeper: OnceLock::new(),
             hurry: AtomicBool::default(),
         }
     }

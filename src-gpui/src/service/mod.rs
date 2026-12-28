@@ -9,7 +9,9 @@
 //! let readings = service.read(cx).telemetry();
 //! ```
 
+mod apply_profile;
 mod banner;
+mod boost_record;
 mod closing;
 mod config;
 mod control;
@@ -19,6 +21,7 @@ pub mod instance;
 mod lighting;
 pub mod options;
 pub(crate) mod processes;
+mod save_words;
 mod telemetry;
 #[cfg(test)]
 mod tests;
@@ -31,6 +34,7 @@ use alien_core::{AppSettings, CpuBoostMode, Profiles, SavedCurve, XmpProfile};
 use alien_store::Store;
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task, Window};
 
+pub use apply_profile::{Forecast, PartForecast, PartResult, ProfileApply};
 pub use banner::{banner, has_banner};
 pub use config::ConfigState;
 pub use control::{Control, CurveRefusal, LastWrite, Phase, Setting, WriteOutcome};
@@ -98,6 +102,12 @@ pub enum Request {
     },
     /// Read the CPU boost mode. It is never polled.
     ReadCpuBoost,
+    /// Use the profile of this name, as it is in memory.
+    ApplyProfile {
+        name: String,
+    },
+    /// Put back the boost mode an earlier run changed and never restored.
+    RestoreCpuBoost,
 }
 
 pub struct Service {
@@ -108,6 +118,7 @@ pub struct Service {
     control: Control,
     driver: control::Driver,
     closing: closing::Closing,
+    applying: apply_profile::Applying,
     config: ConfigState,
     window_visible: bool,
     reading: bool,
@@ -191,10 +202,12 @@ impl Service {
             control: Control::default(),
             driver: control::Driver::new(writer, processes, guardian),
             closing: closing::Closing::default(),
+            applying: apply_profile::Applying::default(),
             window_visible: true,
             reading: false,
             polling: Task::ready(()),
         };
+        boost_record::keep(&service.driver, service.store.clone());
         service.load_config(cx);
         service
     }
@@ -216,6 +229,7 @@ impl Service {
     }
 
     fn handle(&mut self, request: Request, cx: &mut Context<Self>) {
+        self.interrupt_profile(&request);
         match request {
             Request::Refresh => {
                 self.read(cx);
@@ -237,6 +251,7 @@ impl Service {
             Request::DisableControl => self.push(Operation::Disable, cx),
             Request::ForgetLastWrite => {
                 self.control.forget_last_write();
+                self.forget_profile_apply();
                 cx.notify();
             }
             Request::DismissControlMessage => {
@@ -252,6 +267,8 @@ impl Service {
             Request::ApplyTcc { celsius } => self.apply_tuning(Tuning::Tcc(celsius), cx),
             Request::ApplyXmp { profile } => self.apply_tuning(Tuning::Xmp(profile), cx),
             Request::ReadCpuBoost => self.read_cpu_boost(cx),
+            Request::ApplyProfile { name } => self.apply_profile(name, cx),
+            Request::RestoreCpuBoost => self.restore_cpu_boost(cx),
         }
     }
 }

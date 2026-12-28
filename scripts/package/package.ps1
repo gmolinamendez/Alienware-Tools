@@ -1,4 +1,5 @@
-# Builds the release package into target\package. It starts none of the programs it packs.
+# Builds the release package into target\package: the setup program and the zip. It starts none of
+# the programs it packs.
 # Run:  powershell -ExecutionPolicy Bypass -File scripts\package\package.ps1
 # Without cargo-about, -SkipNotices makes a package for testing that must not be handed out.
 
@@ -14,6 +15,8 @@ $work = Join-Path $root 'target\package'
 $stage = Join-Path $work 'Alienware Tools'
 $zip = Join-Path $work 'alienware-tools-preview.zip'
 . (Join-Path $PSScriptRoot 'common.ps1')
+. (Join-Path $PSScriptRoot 'inno.ps1')
+$setup = Join-Path $work 'alienware-tools-setup.exe'
 
 $release = 'https://github.com/T-Troll/alienfx-tools/releases/download/10.2.1/alien-tools.zip'
 $releaseSha256 = '18647529C8FE5C3C194E8CD8B33872E766F9FEC2DE1417F539C4C9FFE7460E4A'
@@ -124,5 +127,17 @@ Set-Content -LiteralPath (Join-Path $stage 'SHA256SUMS') -Value $sums -Encoding 
 Assert-Package $program
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip }
 [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, 'Optimal', $true)
+
+# The setup program is built from the folder that was just checked.
+$manifest = Get-Content -Raw -LiteralPath (Join-Path $root 'Cargo.toml')
+if ($manifest -notmatch '(?m)^version = "(?<version>[0-9]+\.[0-9]+\.[0-9]+)"') { throw 'the version was not found.' }
+$version = $Matches.version
+if (Test-Path -LiteralPath $setup) { Remove-Item -LiteralPath $setup }
+$compiler = Get-InnoCompiler $work
+Invoke-Checked 'Inno Setup' {
+    & $compiler /Qp "/DStageDir=$stage" "/DAppVersion=$version" "/DOutputFolder=$work" (Join-Path $PSScriptRoot 'setup.iss')
+}
+if (-not (Test-Path -LiteralPath $setup)) { throw 'the setup program was not made.' }
+Write-Host "Setup: $setup"
 Write-Host "Package: $zip"
 Get-Content -LiteralPath (Join-Path $stage 'SHA256SUMS')

@@ -16,6 +16,7 @@ use super::session::{Disabled, Operation, Report, Session};
 use super::{LastWrite, Setting, WriteOutcome, plan};
 use crate::service::Service;
 use crate::service::processes::Processes;
+use crate::service::timing;
 
 /// How often what a running loop reports is taken in.
 const LOOP_REPORTS_EVERY: Duration = Duration::from_millis(200);
@@ -31,6 +32,8 @@ pub(in crate::service) struct Driver {
     single_copy: bool,
     queue: VecDeque<(Operation, u64)>,
     running: bool,
+    /// How long the UI thread waits for control to end before a sleep.
+    sleep_wait: Duration,
     sleeps: Arc<AtomicU64>,
     events: Option<Receiver<LoopEvent>>,
     /// The result of an end that took longer than the UI thread waited.
@@ -59,6 +62,7 @@ impl Driver {
         Self {
             session,
             sleeps,
+            sleep_wait: timing::SLEEP_WAIT,
             ..Self::default()
         }
     }
@@ -253,6 +257,7 @@ impl Service {
         let late = self.driver.late.as_ref();
         if let Some(report) = late.and_then(|late| late.try_recv().ok()) {
             self.driver.late = None;
+            self.control.ending = false;
             self.take_in(report, cx);
             cx.notify();
         }
@@ -317,6 +322,11 @@ impl Service {
         }
     }
 
+    /// The computer is about to sleep.
+    pub(in crate::service) fn sleep(&mut self, cx: &mut Context<Self>) {
+        self.end_now(self.driver.sleep_wait, cx);
+    }
+
     /// Ends control now, for sleep and quit. This is the one place where the
     /// UI thread waits, and for no longer than `wait`.
     pub(in crate::service) fn end_now(&mut self, wait: Duration, cx: &mut Context<Self>) {
@@ -335,6 +345,9 @@ impl Service {
             .settings
             .cooling
             .restore_previous_power_mode;
+        // Shown from now on, also if the end outlasts the wait.
+        self.control.ending = true;
+        self.control.settle();
         let (done, received) = mpsc::channel();
         thread::spawn(move || {
             // Sent before the lock is freed, so that whatever runs next finds
@@ -345,7 +358,10 @@ impl Service {
             let _ = done.send(report);
         });
         match received.recv_timeout(wait) {
-            Ok(report) => self.take_in(report, cx),
+            Ok(report) => {
+                self.control.ending = false;
+                self.take_in(report, cx);
+            }
             Err(_) => {
                 self.driver.late = Some(received);
                 self.watch_loop(cx);
@@ -357,18 +373,23 @@ impl Service {
 
 #[cfg(test)]
 impl Service {
-    /// Holds the session as a slow vendor tool would.
-    pub(in crate::service) fn keep_session_busy(&self, time: Duration) {
-        let Some(session) = self.driver.session.clone() else {
-            return;
-        };
+    pub(in crate::service) fn set_sleep_wait(&mut self, wait: Duration) {
+        self.driver.sleep_wait = wait;
+    }
+
+    /// Holds the session, as a slow vendor tool would, until the returned
+    /// sender is dropped.
+    pub(in crate::service) fn hold_session(&self) -> Option<mpsc::Sender<()>> {
+        let session = self.driver.session.clone()?;
+        let (release, released) = mpsc::channel();
         let (held, holding) = mpsc::channel();
         thread::spawn(move || {
             let _session = locked(&session);
             let _ = held.send(());
-            thread::sleep(time);
+            let _ = released.recv();
         });
         let _ = holding.recv();
+        Some(release)
     }
 }
 
@@ -402,6 +423,7 @@ impl super::Control {
     fn settle(&mut self) {
         self.phase = match self.stuck {
             Some(fans_at_full) => super::Phase::StuckInManual { fans_at_full },
+            None if self.ending => super::Phase::Stopping,
             None if self.enabled => super::Phase::On,
             None => super::Phase::Off,
         };

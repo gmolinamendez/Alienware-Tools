@@ -9,7 +9,7 @@ use alien_core::{CurveData, FanCurve, PowerMode, SavedCurve};
 use super::config::passes;
 // Named so that they win over the ones `super::*` may bring.
 use super::*;
-use crate::service::timing::{QUIT_WAIT, SLEEP_WAIT};
+use crate::service::timing::QUIT_WAIT;
 use crate::service::{Control, CurveRefusal, LastWrite, Phase, Setting, WriteOutcome};
 
 const DEADLINE: Duration = Duration::from_secs(20);
@@ -34,6 +34,15 @@ pub(super) fn ready(cx: &mut TestAppContext) -> Mock {
     ask(Request::EnableControl, cx);
     ask(Request::ApplyPowerMode { index: 1 }, cx);
     backend
+}
+
+/// The computer goes to sleep, with a wait no load can outlast: what these
+/// tests check is what happens, not how fast.
+pub(super) fn sleep(cx: &mut gpui_kit::App) {
+    state(cx).update(cx, |service, cx| {
+        service.set_sleep_wait(DEADLINE);
+        service.sleep(cx);
+    });
 }
 
 pub(super) fn ask(request: Request, cx: &mut TestAppContext) {
@@ -202,7 +211,7 @@ fn sleep_ends_control_before_the_handler_returns(cx: &mut TestAppContext) {
 fn sleep_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     let backend = running(cx)?;
 
-    cx.update(|cx| state(cx).update(cx, |service, cx| service.end_now(SLEEP_WAIT, cx)));
+    cx.update(sleep);
 
     assert_ne!(mode(&backend)?, Some(PowerMode::MANUAL_RAW));
     assert_eq!(read(cx, Control::phase), Phase::Off);
@@ -210,30 +219,51 @@ fn sleep_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
 }
 
 #[gpui_kit::test]
-fn quitting_waits_for_the_fans_longer_than_sleep_does(cx: &mut TestAppContext) {
-    passes(slow_end_case(cx));
+fn a_restore_slower_than_the_sleep_wait_goes_on_and_says_so(cx: &mut TestAppContext) {
+    passes(slow_sleep_case(cx));
 }
 
-fn slow_end_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+fn slow_sleep_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     let backend = running(cx)?;
-    let slow = SLEEP_WAIT + Duration::from_millis(500);
 
-    cx.update(|cx| {
+    let held = cx.update(|cx| {
         state(cx).update(cx, |service, cx| {
-            service.keep_session_busy(slow);
-            service.end_now(SLEEP_WAIT, cx);
-        });
+            let held = service.hold_session();
+            service.set_sleep_wait(Duration::from_millis(10));
+            service.sleep(cx);
+            held
+        })
     });
-    assert_eq!(mode(&backend)?, Some(PowerMode::MANUAL_RAW));
-    until(cx, |control| control.phase() == Phase::Off)?;
 
+    // Back although the session is still held: the window is not frozen.
+    assert_eq!(mode(&backend)?, Some(PowerMode::MANUAL_RAW));
+    assert_eq!(read(cx, Control::phase), Phase::Stopping);
+
+    drop(held);
+    until(cx, |control| control.phase() == Phase::Off)?;
+    assert_ne!(mode(&backend)?, Some(PowerMode::MANUAL_RAW));
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn quitting_waits_for_a_slow_restore(cx: &mut TestAppContext) {
+    passes(slow_quit_case(cx));
+}
+
+fn slow_quit_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     let backend = running(cx)?;
+
     cx.update(|cx| {
         state(cx).update(cx, |service, cx| {
-            service.keep_session_busy(slow);
+            let held = service.hold_session();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(200));
+                drop(held);
+            });
             service.end_now(QUIT_WAIT, cx);
         });
     });
+
     assert_ne!(mode(&backend)?, Some(PowerMode::MANUAL_RAW));
     Ok(())
 }
@@ -268,7 +298,7 @@ fn nothing_asked_before_a_sleep_starts_after_it(cx: &mut TestAppContext) {
 
     cx.update(|cx| {
         send(Request::EnableControl, cx);
-        state(cx).update(cx, |service, cx| service.end_now(SLEEP_WAIT, cx));
+        sleep(cx);
     });
     cx.run_until_parked();
 
@@ -307,7 +337,7 @@ fn curves_before_sleep_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
 
     cx.update(|cx| {
         send(Request::ApplyCurves(wanted), cx);
-        state(cx).update(cx, |service, cx| service.end_now(SLEEP_WAIT, cx));
+        sleep(cx);
     });
     cx.run_until_parked();
 

@@ -1,6 +1,7 @@
 //! Writes. Nothing here runs unless the user enables them: thermal and power
 //! through [`CoolingControl`], lights through [`LightingControl`].
 
+mod boost_record;
 mod cpu_boost;
 mod fan_loop;
 mod g_mode;
@@ -21,6 +22,7 @@ use alien_core::{Machine, ThermalSnapshot, XmpProfile};
 
 use crate::{BackendError, ReadBackend};
 
+pub use boost_record::BoostKeeper;
 pub(crate) use cpu_boost::{PlanAction, Supply};
 pub use cpu_boost::{PlanBoost, PlanWrite};
 pub use fan_loop::{

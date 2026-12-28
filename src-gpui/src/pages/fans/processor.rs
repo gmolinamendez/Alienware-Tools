@@ -1,6 +1,8 @@
 //! The right column, and its Processor card: CPU boost mode plugged in and on
 //! battery.
 
+mod unrestored;
+
 use std::rc::Rc;
 
 use alien_core::{CpuBoost, CpuBoostMode};
@@ -253,10 +255,12 @@ impl Page {
             .collect();
         let apply = boost_apply(picked, &changes, window, cx);
         let left = left_alone(cx).then(|| div().text_color(warning).child(LEFT_ALONE));
+        let unrestored = unrestored::line(window, cx);
         div()
             .flex()
             .flex_col()
             .gap(SPACE_3)
+            .children(unrestored)
             .children(fields)
             .children(changes.into_iter().map(|change| div().child(change)))
             .child(

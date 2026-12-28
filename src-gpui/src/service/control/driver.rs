@@ -81,6 +81,11 @@ impl Driver {
         }
     }
 
+    /// Only the service's own control writes the boost mode.
+    pub(in crate::service) fn cooling(&self) -> Option<&Arc<CoolingControl>> {
+        self.cooling.as_ref()
+    }
+
     /// What the saved power modes are kept for, if it can be told.
     pub(super) fn machine(&self) -> Option<&Machine> {
         self.machine.as_ref()

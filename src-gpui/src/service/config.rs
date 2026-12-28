@@ -8,6 +8,7 @@
 //! [`Request::SaveConfig`]: super::Request::SaveConfig
 
 use super::{NameDraft, renamed};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -45,6 +46,8 @@ pub struct ConfigState {
     failed: Option<Scope>,
     saving: Option<Scope>,
     save_next: Option<Scope>,
+    /// The name an unusable file was kept under, until the user has read it.
+    kept_file: Option<String>,
     autosave: Task<()>,
     name_draft: Option<NameDraft>,
 }
@@ -62,6 +65,7 @@ impl ConfigState {
             failed: None,
             saving: None,
             save_next: None,
+            kept_file: None,
             autosave: Task::ready(()),
             name_draft: None,
         }
@@ -164,6 +168,11 @@ impl ConfigState {
         matches!(&self.load_problem, Some(problem) if !matches!(**problem, LoadError::Folder(_)))
     }
 
+    /// Where the unusable file went, to be told once.
+    pub fn kept_file(&self) -> Option<&str> {
+        self.kept_file.as_deref()
+    }
+
     /// Why the latest save failed. [`RetrySave`](super::Request) tries again.
     pub fn save_problem(&self) -> Option<&str> {
         self.save_problem.as_deref()
@@ -250,11 +259,12 @@ impl Service {
 
     /// The power modes beside the curves stay as they were.
     pub(super) fn change_curves(&mut self, curves: Vec<SavedCurve>, cx: &mut Context<Self>) {
-        let power_modes = self.config.config.shared_fans.power_modes();
+        let old = &self.config.config.shared_fans;
         // Refused only for two curves in one place, which the page cannot make.
-        let Ok(shared_fans) = FanSettings::new(power_modes, curves) else {
+        let Ok(shared_fans) = FanSettings::new(old.power_modes(), curves) else {
             return;
         };
+        let shared_fans = shared_fans.with_cooling(old.cooling());
         let config = AppConfig {
             shared_fans,
             ..self.config.config.clone()
@@ -424,10 +434,17 @@ impl Service {
         .detach();
     }
 
-    fn moved_aside<T>(&mut self, moved: std::io::Result<T>, cx: &mut Context<Self>) {
+    pub(super) fn dismiss_kept_file(&mut self, cx: &mut Context<Self>) {
+        self.config.kept_file = None;
+        cx.notify();
+    }
+
+    fn moved_aside(&mut self, moved: std::io::Result<PathBuf>, cx: &mut Context<Self>) {
         self.config.saving = None;
         match moved {
-            Ok(_) => {
+            Ok(kept) => {
+                let name = kept.file_name();
+                self.config.kept_file = name.map(|name| name.to_string_lossy().into_owned());
                 self.config.load_problem = None;
                 self.config.save_problem = None;
                 self.config.failed = None;

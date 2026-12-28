@@ -105,7 +105,7 @@ fn page(machine: Machine, cx: &mut TestAppContext) -> (Entity<Page>, &mut Visual
     });
     let (page, cx) = cx.add_window_view(Page::new);
     page.update(cx, |page, cx| {
-        page.custom_open = true;
+        page.open_custom(cx);
         cx.notify();
     });
     cx.run_until_parked();
@@ -310,7 +310,7 @@ fn the_card_is_there_only_with_the_setting_on(cx: &mut TestAppContext) {
     });
     let (page, cx) = cx.add_window_view(Page::new);
     page.update(cx, |page, cx| {
-        page.custom_open = true;
+        page.open_custom(cx);
         cx.notify();
     });
     cx.run_until_parked();
@@ -387,7 +387,7 @@ fn a_confirmed_value_is_written_and_the_old_one_is_offered(cx: &mut TestAppConte
         service::send(Request::EnableControl, cx);
     });
     page.update(cx, |page, cx| {
-        page.custom_open = true;
+        page.open_custom(cx);
         cx.notify();
     });
     cx.run_until_parked();
@@ -485,7 +485,7 @@ fn a_refused_limit_turns_the_field_into_a_slider(cx: &mut TestAppContext) {
         service::send(Request::EnableControl, cx);
     });
     page.update(cx, |page, cx| {
-        page.custom_open = true;
+        page.open_custom(cx);
         cx.notify();
     });
     cx.run_until_parked();

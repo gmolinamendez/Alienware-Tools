@@ -1,6 +1,6 @@
 //! Saving the user's own fan curves.
 
-use alien_core::{CurveData, Profile, Profiles, SavedCurve};
+use alien_core::{AppConfig, CoolingChoice, CurveData, FanSettings, Profile, Profiles, SavedCurve};
 
 use super::config::passes;
 use super::*;
@@ -65,5 +65,29 @@ fn a_curve_changed_just_before_quitting_case(cx: &mut TestAppContext) -> Result<
     cx.quit();
 
     assert_eq!(saved_curves(&folder)?, curves());
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn changing_curves_keeps_the_cooling_choice(cx: &mut TestAppContext) {
+    passes(changing_curves_keeps_the_cooling_choice_case(cx));
+}
+
+fn changing_curves_keeps_the_cooling_choice_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let folder = Folder::new()?;
+    let chosen = FanSettings::default().with_cooling(Some(CoolingChoice::Custom));
+    folder.store().save(&AppConfig {
+        shared_fans: chosen,
+        ..AppConfig::default()
+    })?;
+    start(Some(folder.store()), cx);
+    cx.run_until_parked();
+
+    cx.update(|cx| send(Request::ChangeCurves(curves()), cx));
+    cx.quit();
+
+    let saved = folder.store().load()?.ok_or("nothing saved")?.shared_fans;
+    assert_eq!(saved.curves(), curves());
+    assert_eq!(saved.cooling(), Some(CoolingChoice::Custom));
     Ok(())
 }

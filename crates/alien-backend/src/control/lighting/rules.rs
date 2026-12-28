@@ -142,14 +142,11 @@ pub fn power_button_warning(
     chain: &EffectChain,
     api_version: Option<u8>,
 ) -> Result<String, LightWriteError> {
-    let (plugged_in, on_battery) = power_colours(chain)?;
-    let hex = |c: Rgb| format!("#{:02X}{:02X}{:02X}", c.red, c.green, c.blue);
-    let mut warning = format!(
-        "Plugged in: {}. On battery: {}. The device uses these for charging, sleep and low \
-         battery too. This is saved in the device and stays after a restart.",
-        hex(plugged_in),
-        hex(on_battery)
-    );
+    // Refused if the chain is not two plain colours. They show as swatches.
+    power_colours(chain)?;
+    let mut warning = "The device uses these colours for charging, sleep and low battery too. \
+                       This is saved in the device and stays after a restart."
+        .to_owned();
     // While charging, the battery colour is the fourth action of a packet.
     if api_version == Some(4) {
         warning.push_str(" While charging, the battery colour can look different on this device.");

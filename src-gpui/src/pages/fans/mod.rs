@@ -7,13 +7,14 @@ mod apply;
 mod choice_stuck_tests;
 #[cfg(test)]
 mod choice_tests;
-mod choices;
 #[cfg(test)]
 mod control_tests;
 mod draft;
 #[cfg(test)]
 mod first_version_tests;
 mod geometry;
+#[cfg(test)]
+mod hover_tests;
 mod maximum;
 mod menu_item;
 mod modes;
@@ -21,9 +22,9 @@ mod overclocking;
 mod paint;
 mod plot;
 mod processor;
-mod result;
 mod saved;
 mod side;
+mod summary;
 #[cfg(test)]
 mod tab_tests;
 mod table;
@@ -43,15 +44,17 @@ use super::age;
 use alien_backend::BackendError;
 use alien_core::{Capabilities, CurvePoint, ThermalSnapshot};
 use gpui_kit::{
-    App, Bounds, Context, FocusHandle, Hsla, Pixels, ScrollHandle, Subscription, Task, Window,
+    App, Bounds, Context, Entity, FocusHandle, Hsla, Pixels, ScrollHandle, Subscription, Task,
+    Window,
 };
 
+use crate::choice_panel::ChoicePanel;
 use crate::components::confirm::{Confirmation, confirm};
 use crate::components::reveal::Reveal;
-use crate::components::simple_choices::SimpleChoice;
 use crate::service::{self, Request};
 use crate::theme;
 use draft::{Draft, Refusal};
+use gpui_kit::AppContext as _;
 use menu_item::ModeItem;
 use modes::ModeMenu;
 use overclocking::Overclocking;
@@ -90,13 +93,8 @@ pub struct Page {
     mode_menu: Option<ModeMenu>,
     curves_ran: bool,
     own_curves_shown: bool,
-    /// A choice waiting for control to be on.
-    pending: Option<SimpleChoice>,
-    /// The card behind the latest write, so that its result carries its name.
-    pressed: Option<SimpleChoice>,
-    was_on: bool,
-    /// Whether the rest of the page, under "Custom", is shown.
-    custom_open: bool,
+    /// The four choices at the top.
+    choices: Entity<ChoicePanel>,
     columns: Vec<Column>,
     /// Why the last edit did nothing.
     notice: Option<Refusal>,
@@ -142,10 +140,7 @@ impl Page {
             mode_menu: None,
             curves_ran: false,
             own_curves_shown: false,
-            pending: None,
-            pressed: None,
-            was_on: false,
-            custom_open: false,
+            choices: cx.new(ChoicePanel::new),
             columns: Vec::new(),
             notice: None,
             plot_focus: cx.focus_handle().tab_stop(true),
@@ -194,17 +189,16 @@ impl Page {
         // The page opens on the user's own curves; it can be closed again.
         let control = service.control();
         let own_curves = control.curves_confirmed() && !control.fans_at_full();
+        let busy = control.in_flight();
         if own_curves && !self.own_curves_shown {
-            self.custom_open = true;
+            self.choices
+                .update(cx, |choices, cx| choices.show_custom(cx));
         }
         self.own_curves_shown = running && (self.own_curves_shown || own_curves);
-        let busy = service.control().in_flight();
         // Something was just applied or put back.
         if std::mem::replace(&mut self.control_busy, busy) && !busy {
             service::send(Request::Refresh, cx);
         }
-        self.forget_press_when_off(cx);
-        self.apply_pending(cx);
         cx.notify();
     }
 

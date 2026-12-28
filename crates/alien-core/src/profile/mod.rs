@@ -3,10 +3,12 @@
 
 mod fans;
 mod lights;
+mod maximum;
 mod triggers;
 
-pub use fans::{CurveData, FanSettings, PowerModes, SavedCurve};
+pub use fans::{CoolingChoice, CurveData, FanSettings, PowerModes, SavedCurve};
 pub use lights::{LightSetting, ProfileLights};
+pub use maximum::flat_out;
 pub use triggers::{
     ApplicationPath, Applications, MAX_APPLICATIONS, MAX_PATH_CHARACTERS, TriggerError, Triggers,
 };

@@ -11,7 +11,9 @@ use gpui_kit::{AnyElement, App, Context, SharedString, Window, div};
 use super::all_fans::missing_curves;
 use super::{Data, Page};
 use crate::components::confirm::{Confirmation, confirm};
-use crate::components::locked::locked_control;
+use crate::components::explain::explain;
+use crate::components::explanations::fans as texts;
+use crate::components::locked::{explained_locked_control, locked_control};
 use crate::control_ui::written;
 use crate::service::{self, Phase, Request, Setting, WriteOutcome};
 use crate::theme::size::*;
@@ -99,6 +101,25 @@ fn ask(change: &Change, window: &mut Window, cx: &mut App) {
     );
 }
 
+/// [`apply_button`], saying what it does also while it is locked.
+pub(super) fn explained_apply_button(
+    id: &'static str,
+    explanation: &'static str,
+    change: Option<Change>,
+    window: &mut Window,
+    cx: &mut Context<Page>,
+) -> AnyElement {
+    if !cooling(cx).on {
+        let locked =
+            explained_locked_control(id, "Apply", explanation, "Control is off", window, cx);
+        return locked.into_any_element();
+    }
+    let button = apply_button(id, "Apply", change, window, cx);
+    explain((id, 0usize), "Apply", explanation, button)
+        .above()
+        .into_any_element()
+}
+
 /// How the latest write of `setting` went, to show beside its control.
 pub(super) fn write_line(setting: Setting, cx: &App) -> Option<AnyElement> {
     let service = service::state(cx);
@@ -132,7 +153,9 @@ impl Page {
     ) -> AnyElement {
         let missing = missing_curves(&self.draft, &data.snapshot.fans).is_some();
         if let Some(why) = curve_lock(cooling(cx), missing) {
-            return locked_control("apply-curve", "Apply", why, window, cx).into_any_element();
+            let text = texts::APPLY_CURVE;
+            let locked = explained_locked_control("apply-curve", "Apply", text, why, window, cx);
+            return locked.into_any_element();
         }
         let curves = self.draft.saved(&data.snapshot.temperatures);
         let fans = &data.snapshot.fans;
@@ -151,7 +174,7 @@ impl Page {
             lines,
             request: Rc::new(move || Request::ApplyCurves(curves.clone())),
         });
-        apply_button("apply-curve", "Apply", change, window, cx)
+        explained_apply_button("apply-curve", texts::APPLY_CURVE, change, window, cx)
     }
 }
 

@@ -11,7 +11,7 @@ use alien_core::{TccReading, XmpProfile};
 use gpui_kit::component::select::Select;
 use gpui_kit::component::{ActiveTheme as _, IndexPath};
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Context, SharedString, Window, div};
+use gpui_kit::{AnyElement, App, Context, SharedString, Window, div};
 
 use super::apply::{Change, apply_button, cooling, write_line};
 use super::processor::Menu;
@@ -20,7 +20,8 @@ use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
 use crate::components::explain::explain;
 use crate::components::explanations::fans as texts;
-use crate::service::{Request, Setting};
+use crate::components::locked::locked_control;
+use crate::service::{self, Request, Setting};
 use crate::theme::size::*;
 
 use limit::LimitField;
@@ -116,10 +117,17 @@ impl Page {
             .capabilities
             .xmp
             .then(|| self.profile_section(data, window, cx));
+        let again = enable_again(cx).then(|| {
+            div()
+                .debug_selector(|| "enable-again".into())
+                .text_color(cx.theme().warning)
+                .child(ENABLE_AGAIN)
+        });
         let body = div()
             .flex()
             .flex_col()
             .gap(SPACE_4)
+            .children(again)
             .children(limit)
             .children(profile)
             .into_any_element();
@@ -146,7 +154,7 @@ impl Page {
                 Request::ApplyTcc { celsius }
             }),
         });
-        let apply = apply_button("apply-limit", "Apply limit", request, window, cx);
+        let apply = guarded_button("apply-limit", "Apply limit", request, window, cx);
         let known = cooling(cx).tcc_range.is_some();
         let back = self.limit_back(tcc.current, cx);
         let field = self.reveal.block("limit", window, cx).child(explain(
@@ -244,7 +252,7 @@ impl Page {
                 texts::MEMORY_PROFILE,
                 Select::new(&menu.state).accessibility_label(label),
             ));
-        let apply = apply_button("apply-profile", "Apply profile", request, window, cx);
+        let apply = guarded_button("apply-profile", "Apply profile", request, window, cx);
         let apply = self
             .reveal
             .block("apply-profile-row", window, cx)
@@ -281,4 +289,26 @@ fn muted(text: &'static str, cx: &Context<Page>) -> AnyElement {
         .text_color(cx.theme().muted_foreground)
         .child(text)
         .into_any_element()
+}
+
+const ENABLE_AGAIN: &str = "Turn control off and on again first.";
+
+/// Control was turned on before overclocking controls were.
+fn enable_again(cx: &App) -> bool {
+    let service = service::state(cx);
+    cooling(cx).on && !service.read(cx).control().guarded_writes()
+}
+
+/// An apply button that says beforehand why the service would refuse.
+fn guarded_button(
+    id: &'static str,
+    label: &'static str,
+    change: Option<Change>,
+    window: &mut Window,
+    cx: &mut Context<Page>,
+) -> AnyElement {
+    if enable_again(cx) {
+        return locked_control(id, label, ENABLE_AGAIN, window, cx).into_any_element();
+    }
+    apply_button(id, label, change, window, cx)
 }

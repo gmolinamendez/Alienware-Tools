@@ -72,8 +72,24 @@ pub struct PowerModes {
     pub battery: Option<u8>,
 }
 
+/// The one cooling choice the user made. It is stored, never worked out from
+/// the modes and curves beside it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoolingChoice {
+    /// The quiet power mode. No curves run.
+    Quiet,
+    /// The balanced power mode. No curves run.
+    Balanced,
+    /// Every fan at full. The curves are built when applied, none are stored.
+    Maximum,
+    /// The settings' own curves, else the shared ones.
+    Custom,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FanSettings {
+    /// `None` is not chosen yet, and never starts curves.
+    cooling: Option<CoolingChoice>,
     power_modes: Option<PowerModes>,
     curves: Vec<SavedCurve>,
 }
@@ -95,9 +111,20 @@ impl FanSettings {
             }
         }
         Ok(Self {
+            cooling: None,
             power_modes,
             curves,
         })
+    }
+
+    #[must_use]
+    pub fn with_cooling(mut self, cooling: Option<CoolingChoice>) -> Self {
+        self.cooling = cooling;
+        self
+    }
+
+    pub fn cooling(&self) -> Option<CoolingChoice> {
+        self.cooling
     }
 
     pub fn power_modes(&self) -> Option<PowerModes> {

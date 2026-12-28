@@ -88,9 +88,13 @@ pub mod fans {
         "The fan boost at this temperature. Higher usually means louder and cooler.";
     pub const ADD_POINT: &str = "Adds a point to the curve.";
     pub const REMOVE_POINT: &str = "Removes this point from the curve.";
+    pub const APPLY_MODE: &str = "Uses the power mode you picked, after you confirm.";
+    pub const EDIT_CURVE: &str = "Shows this sensor's curve, so that you can change it.";
+    pub const COPY_TO_ALL: &str = "Gives every other fan the same sensors and curves as this one.";
     pub const UNDO: &str = "Takes back your last change to the curve.";
     pub const REDO: &str = "Puts back the change you took back.";
-    pub const REVERT: &str = "Drops your unapplied changes to the curve.";
+    pub const REVERT: &str =
+        "Puts this curve back to how it was when you opened the app. You are asked first.";
     pub const APPLY_CURVE: &str =
         "Sends the curve to the computer after you confirm. Fan noise and temperature can change.";
     pub const CLEAR_CURVES: &str = "Removes every curve of this fan after you confirm.";
@@ -154,7 +158,8 @@ pub mod profiles {
     pub const PRIORITY: &str = "Marks this as the priority profile.";
     pub const DIM_LIGHTS: &str = "Makes the lights darker while this profile is used.";
     pub const SOFTWARE_EFFECTS: &str = "Allows effects run by the app while this profile is used.";
-    pub const KEEP_FAN_SETTINGS: &str = "Saves fan settings as part of this profile.";
+    pub const KEEP_CHOICE: &str =
+        "Keeps this choice in the profile. The computer does not change now.";
     pub const REFRESH_RATE: &str = "The screen refresh rate used with this profile.";
     pub const TRIGGERS: &str =
         "Chooses when this profile turns on, for example on battery or with an app.";
@@ -166,7 +171,6 @@ pub mod profiles {
     pub const NAME: &str = "The name of this profile. Press Enter or leave the field to rename it.";
     pub const PLUGGED_IN: &str =
         "The power mode this profile keeps for when the computer is plugged in.";
-    pub const ON_BATTERY: &str = "The power mode this profile keeps for battery power.";
     pub const RESET_LIGHTS: &str =
         "Removes the light colours this profile keeps. You are asked first.";
     pub const SAVE: &str = "Writes your changes to the settings file, so they are there next time.";

@@ -1,11 +1,11 @@
 //! The line under the cards: how the latest press went.
 
-use gpui_kit::{App, Context};
+use gpui_kit::App;
 
-use super::Page;
+use super::{ChoicePanel, request_for};
 use crate::components::simple_choices::SimpleChoice;
 use crate::control_ui::{written, written_as};
-use crate::service::{self, Control, Phase, Request, Setting, WriteOutcome};
+use crate::service::{self, Control, Phase, Setting, WriteOutcome};
 
 /// What a press on `choice` writes.
 fn setting_of(choice: SimpleChoice) -> Option<Setting> {
@@ -33,10 +33,10 @@ fn worth_saying(confirmed: bool, phase: Phase) -> bool {
     !confirmed || phase == Phase::On
 }
 
-impl Page {
+impl ChoicePanel {
     /// Shown while "Custom", which says it beside its controls, is closed. The
     /// flag says whether nothing went wrong.
-    pub(super) fn result_below_cards(&self, cx: &App) -> Option<(String, bool)> {
+    pub(crate) fn result_below_cards(&self, cx: &App) -> Option<(String, bool)> {
         if self.custom_open {
             return None;
         }
@@ -85,51 +85,12 @@ impl Page {
             return Some((format!("Applying {name}…"), control.phase() != Phase::On));
         }
         // Why control did not start, or why the choice was refused once on.
-        let refusal = || {
-            let data = self.data.as_ref()?;
-            super::choices::request_for(choice, data, cx)?.err()
-        };
+        let refusal = || request_for(choice, cx)?.err();
         let why = control
             .start_problem()
             .or_else(refusal)
             .map_or_else(String::new, |problem| format!(" {problem}"));
         Some((format!("{name} was not applied.{why}"), false))
-    }
-
-    /// Once control has gone off, the press belongs to a session that is over.
-    /// Only its failure is still worth reading.
-    pub(super) fn forget_press_when_off(&mut self, cx: &App) {
-        let service = service::state(cx);
-        let control = service.read(cx).control();
-        if control.phase() == Phase::On {
-            self.was_on = true;
-            return;
-        }
-        let ended = control.phase() == Phase::Off && !control.in_flight();
-        if ended && std::mem::take(&mut self.was_on) && control.last_write().is_none() {
-            self.pressed = None;
-        }
-    }
-
-    /// The card's dialog was confirmed. The page is looked at again, because
-    /// it may have changed while the dialog was open.
-    pub(super) fn confirmed(&mut self, choice: SimpleChoice, on: bool, cx: &mut Context<Self>) {
-        let Some(data) = self.data.clone() else {
-            return;
-        };
-        if !matches!(super::choices::request_for(choice, &data, cx), Some(Ok(_))) {
-            return;
-        }
-        self.pressed = Some(choice);
-        service::send(Request::ForgetLastWrite, cx);
-        if on {
-            self.send_choice(choice, cx);
-        } else {
-            // Sent once control is on, so that a start which fails asks for
-            // nothing more and keeps its reason.
-            self.pending = Some(choice);
-            service::send(Request::EnableControl, cx);
-        }
     }
 }
 

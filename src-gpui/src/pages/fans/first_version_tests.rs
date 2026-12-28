@@ -22,7 +22,7 @@ fn page(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
         panic!("no page");
     };
     page.update(cx, |page, cx| {
-        page.custom_open = true;
+        page.open_custom(cx);
         cx.notify();
     });
     cx.run_until_parked();

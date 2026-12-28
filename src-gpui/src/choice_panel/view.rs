@@ -1,0 +1,116 @@
+//! What the panel shows: the cards, the mode the computer is in and the result.
+
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::prelude::*;
+use gpui_kit::{App, Context, IntoElement, Window, div};
+
+use super::ChoicePanel;
+use super::request::{NOT_LEARNED, in_force, request_for};
+use crate::components::button::secondary_button;
+use crate::components::power_mode::PowerModeOption;
+use crate::components::simple_choices::{Blocked, Shown, SimpleChoice, simple_choices};
+use crate::pages::age;
+use crate::service;
+use crate::theme::size::*;
+
+const NEITHER_LEARNED: &str = "The app does not know yet how to switch to Quiet or Balanced. In \
+                               Custom, use each power mode once.";
+
+/// Then what the computer does now is not known from here.
+fn reading_is_old(cx: &App) -> bool {
+    let service = service::state(cx);
+    let service = service.read(cx);
+    !service.config().config().settings.monitoring.enabled || age::of_old_reading(service).is_some()
+}
+
+fn mode_code(cx: &App) -> Option<u8> {
+    let service = service::state(cx);
+    let snapshot = service.read(cx).telemetry().snapshot()?;
+    snapshot.power_mode.as_ref().map(|mode| mode.raw)
+}
+
+impl ChoicePanel {
+    /// The choice in force on the computer.
+    pub(crate) fn selected_choice(&self, cx: &App) -> Option<SimpleChoice> {
+        if reading_is_old(cx) {
+            return None;
+        }
+        let code = mode_code(cx);
+        let service = service::state(cx);
+        in_force(service.read(cx).control(), code)
+    }
+
+    /// "Now: ...", also for a mode that is none of the four.
+    fn now(&self, cx: &App) -> String {
+        if reading_is_old(cx) {
+            return "Now: not known, the last reading is old".to_owned();
+        }
+        let now = self.selected_choice(cx).map_or_else(
+            || {
+                mode_code(cx).map_or_else(
+                    || "--".to_owned(),
+                    |raw| PowerModeOption::from_raw(raw).plain_name.to_string(),
+                )
+            },
+            |choice| choice.name().to_owned(),
+        );
+        format!("Now: {now}")
+    }
+}
+
+impl Render for ChoicePanel {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let reasons = SimpleChoice::ALL.map(|choice| request_for(choice, cx).and_then(Result::err));
+        // One line under the row instead of the same text on two cards.
+        let neither = reasons[..2] == [Some(NOT_LEARNED); 2];
+        let panel = cx.entity();
+        let shown = Shown {
+            selected: self.selected_choice(cx),
+            custom_open: self.custom_open,
+        };
+        let cards = simple_choices(
+            shown,
+            |choice| {
+                let why = reasons[choice as usize]?;
+                Some(if neither && why == NOT_LEARNED {
+                    Blocked::SaidElsewhere
+                } else {
+                    Blocked::Because(why.into())
+                })
+            },
+            move |choice, window, cx| {
+                panel.update(cx, |panel, cx| panel.pick(choice, window, cx));
+            },
+            cx,
+        );
+        let open = secondary_button("open-custom", "Open Custom", cx).on_click(cx.listener(
+            |panel, _, _, cx| {
+                panel.pressed = None;
+                panel.show_custom(cx);
+            },
+        ));
+        let explanation = neither.then(|| {
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(SPACE_3)
+                .child(div().child(NEITHER_LEARNED))
+                .when(!self.custom_open, |line| line.child(open))
+        });
+        let theme = cx.theme();
+        let (muted, warning) = (theme.muted_foreground, theme.warning);
+        let result = self.result_below_cards(cx).map(|(text, confirmed)| {
+            let color = if confirmed { muted } else { warning };
+            div().text_color(color).child(text)
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(SPACE_3)
+            .child(cards)
+            .children(explanation)
+            .child(self.now(cx))
+            .children(result)
+    }
+}

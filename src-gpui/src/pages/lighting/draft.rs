@@ -96,6 +96,20 @@ impl ChainDraft {
         })
     }
 
+    /// What to say when only the colour is on screen and there is more to the
+    /// chain than that colour.
+    pub fn hidden_effects(&self) -> Option<String> {
+        let count = self.len();
+        if count > 1 {
+            let shown = self.selected + 1;
+            return Some(format!(
+                "This zone has {count} effect steps. The colour shown is step {shown}."
+            ));
+        }
+        self.is_timed()
+            .then(|| "This zone has an effect. Open Effects to see it.".to_owned())
+    }
+
     pub fn set_speed(&mut self, speed: EffectSpeed) {
         for action in &mut self.actions {
             action.speed = speed;

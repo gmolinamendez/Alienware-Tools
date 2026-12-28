@@ -428,3 +428,29 @@ fn lengthen_lists(profile: &mut Profile) {
         profile.lights = lights;
     }
 }
+
+#[gpui_kit::test]
+fn every_control_reached_by_keyboard_explains_itself(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    page.update_in(cx, |page, window, cx| {
+        window.activate_window();
+        page.select("Gaming".into(), window, cx);
+    });
+    cx.run_until_parked();
+    // A key press makes the focus changes keyboard ones.
+    cx.simulate_keystrokes("a");
+
+    // More steps than there are controls, so that every one is visited.
+    for step in 0..30 {
+        cx.update(|window, cx| window.focus_next(cx));
+        cx.run_until_parked();
+        // Draw again, at the position the page scrolled to.
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+
+        assert!(
+            cx.debug_bounds("explanation").is_some(),
+            "step {step} has no explanation"
+        );
+    }
+}

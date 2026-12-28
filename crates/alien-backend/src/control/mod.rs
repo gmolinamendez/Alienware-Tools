@@ -25,6 +25,7 @@ pub use fan_loop::{
     FanLoop, FanPlan, LoopEvent, LoopExit, LoopReport, LoopSettings, Restore, SensorCurve,
     StartError, StopRequest,
 };
+pub use known_modes::KnownState;
 pub(crate) use lighting::Steps;
 pub use lighting::{
     LightCommand, LightRefusal, LightWriteError, LightingControl, LightingDisabled, LightingPermit,
@@ -34,7 +35,7 @@ pub use lighting::{
 pub use measured_modes::codes_on_start;
 pub use permit::{CoolingPermit, OverclockingConfirmer, TccConfirmation, XmpConfirmation};
 pub use restore::{DisableError, DisableReport, ModeSource};
-pub use session::{CoolingControl, EnableError, KnownState};
+pub use session::{CoolingControl, EnableError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Action {

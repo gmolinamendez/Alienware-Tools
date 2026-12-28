@@ -6,9 +6,11 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, Window};
 
-use super::detail::{column, explained, note, section};
+use super::detail::{column, explained, note, section, with_reason};
 use super::menus::Menu;
 use super::{Page, words};
+use crate::components::explain::explain;
+use crate::components::explanations::profiles as texts;
 
 impl Page {
     pub(super) fn power(
@@ -30,7 +32,13 @@ impl Page {
         } else {
             "Off: the settings shared by all profiles are used."
         };
-        let own = explained(own, explanation, cx);
+        let own = explain(
+            "explain-own-fans",
+            "Own settings",
+            texts::KEEP_FAN_SETTINGS,
+            own,
+        );
+        let own = explained(with_reason(own, unusable), explanation, cx);
         let body = column()
             .children(unusable.map(|reason| note(reason, cx)))
             .child(self.revealed("reveal-own-fans", own, window, cx));
@@ -40,11 +48,19 @@ impl Page {
         let without_plugged_in = fans.power_modes().is_none();
         let disabled = unusable.is_some();
         let body = body
-            .child(self.menu("Plugged in", Menu::PluggedIn, disabled, window, cx))
+            .child(self.menu(
+                "Plugged in",
+                Menu::PluggedIn,
+                disabled,
+                unusable,
+                window,
+                cx,
+            ))
             .child(self.menu(
                 "On battery",
                 Menu::Battery,
                 disabled || without_plugged_in,
+                unusable,
                 window,
                 cx,
             ));

@@ -1,30 +1,32 @@
-//! What this computer offers, to say why an option cannot be used. Profiles
-//! stay editable whatever it says.
+//! What this computer offers, as far as the service has read it, to say why an
+//! option cannot be used. Profiles stay editable whatever it says. The page
+//! reads nothing itself.
 
-use alien_backend::{BackendError, ReadBackend};
+use alien_backend::BackendError;
 use alien_core::FanReading;
 
-/// `None` in a field means the options can be used.
+use crate::service::Service;
+
+/// `None` in a reason field means there is nothing to say.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Hardware {
     pub fans: Option<&'static str>,
     pub lights: Option<&'static str>,
-    /// In the order saved curves count fans. Empty if they cannot be read.
+    /// In the order saved curves count fans. Empty if they were not read.
     pub fan_names: Vec<String>,
 }
 
-/// Blocks, so call it off the UI thread.
-pub fn probe(backend: &dyn ReadBackend) -> Hardware {
-    Hardware {
-        fans: backend.capabilities().err().map(|error| reason(&error)),
-        lights: backend
-            .lighting_inventory()
-            .err()
-            .map(|error| reason(&error)),
-        fan_names: backend
-            .thermal_snapshot()
-            .map(|snapshot| snapshot.fans.iter().map(FanReading::name).collect())
-            .unwrap_or_default(),
+impl Hardware {
+    pub fn from_service(service: &Service) -> Self {
+        let telemetry = service.telemetry();
+        Self {
+            fans: telemetry.error().map(|error| reason(error)),
+            lights: service.lighting().error().map(|error| reason(error)),
+            fan_names: telemetry
+                .snapshot()
+                .map(|snapshot| snapshot.fans.iter().map(FanReading::name).collect())
+                .unwrap_or_default(),
+        }
     }
 }
 

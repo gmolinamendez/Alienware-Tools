@@ -1,7 +1,7 @@
-//! The drop-down menus of the selected profile. Each value is a plain number:
-//! hertz, a power mode code or a key code. `None` is the first entry.
+//! The power mode menus of the selected profile. Each value is a power mode
+//! code, and `None` is the first entry.
 
-use alien_core::{Profile, RefreshRate};
+use alien_core::Profile;
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::select::{SearchableVec, SelectEvent, SelectState};
 use gpui_kit::prelude::*;
@@ -11,57 +11,34 @@ use super::{Page, words};
 
 pub type Options = SearchableVec<SharedString>;
 
-const REFRESH_RATES: [u16; 8] = [60, 90, 120, 144, 165, 240, 300, 360];
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Menu {
-    Refresh,
     PluggedIn,
     Battery,
-    Key,
 }
 
 impl Menu {
-    const ALL: [Self; 4] = [Self::Refresh, Self::PluggedIn, Self::Battery, Self::Key];
+    const ALL: [Self; 2] = [Self::PluggedIn, Self::Battery];
 
     fn offered(self) -> Vec<Option<u16>> {
-        let none = std::iter::once(None);
-        match self {
-            Self::Refresh => none.chain(REFRESH_RATES.map(Some)).collect(),
-            Self::PluggedIn | Self::Battery => none
-                .chain(words::POWER_MODES.map(|raw| Some(raw.into())))
-                .collect(),
-            Self::Key => none
-                .chain(words::TRIGGER_KEYS.map(|code| Some(code.into())))
-                .collect(),
-        }
+        std::iter::once(None)
+            .chain(words::POWER_MODES.map(|raw| Some(raw.into())))
+            .collect()
     }
 
     fn label(self, value: Option<u16>) -> String {
-        let Some(value) = value else {
-            let none = match self {
-                Self::Refresh => "Leave as is",
-                Self::PluggedIn => "Leave as is",
-                Self::Battery => "Same as plugged in",
-                Self::Key => "No key",
-            };
-            return none.to_string();
-        };
-        let byte = u8::try_from(value).unwrap_or(u8::MAX);
-        match self {
-            Self::Refresh => format!("{value} Hz"),
-            Self::PluggedIn | Self::Battery => words::power_mode(byte),
-            Self::Key => words::trigger_key(byte),
+        match (value, self) {
+            (None, Self::PluggedIn) => "Leave as is".to_string(),
+            (None, Self::Battery) => "Same as plugged in".to_string(),
+            (Some(value), _) => words::power_mode(u8::try_from(value).unwrap_or(u8::MAX)),
         }
     }
 
     pub fn stored(self, profile: &Profile) -> Option<u16> {
         let modes = profile.fans.as_ref().and_then(|fans| fans.power_modes());
         match self {
-            Self::Refresh => profile.refresh_rate.map(RefreshRate::hertz),
             Self::PluggedIn => modes.map(|modes| modes.ac.into()),
             Self::Battery => modes.and_then(|modes| modes.battery).map(Into::into),
-            Self::Key => profile.triggers.key.map(|code| code.get().into()),
         }
     }
 }
@@ -77,7 +54,7 @@ struct Slot {
 
 pub struct Menus {
     /// In `Menu::ALL` order.
-    slots: [Slot; 4],
+    slots: [Slot; 2],
     _subscriptions: Vec<Subscription>,
 }
 

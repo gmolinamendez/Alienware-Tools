@@ -21,7 +21,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{App, Context, Div, ElementId, Entity, SharedString, Subscription, Window};
 
 use crate::components::reveal::Reveal;
-use crate::service::{self, Request};
+use crate::service::{self, NameDraft, Request};
 use hardware::Hardware;
 use menus::{Menu, Menus};
 
@@ -45,7 +45,7 @@ pub struct Page {
     reveal: Reveal,
     /// Why the last edit did nothing.
     notice: Option<SharedString>,
-    _subscriptions: [Subscription; 2],
+    _subscriptions: [Subscription; 3],
 }
 
 impl Page {
@@ -53,13 +53,26 @@ impl Page {
         let name = cx.new(|cx| InputState::new(window, cx));
         let subscriptions = [
             cx.subscribe_in(&name, window, |page, _, event, window, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
-                    page.rename(window, cx);
+                // Leaving the field applies the name, so that closing the window
+                // later does not drop it.
+                match event {
+                    InputEvent::PressEnter { .. } => {
+                        page.rename(window, cx);
+                    }
+                    // Switching to another program blurs the field too, maybe
+                    // halfway through a name.
+                    InputEvent::Blur if window.is_window_active() => {
+                        page.rename(window, cx);
+                    }
+                    InputEvent::Change => page.draft_name(cx),
+                    _ => {}
                 }
             }),
             cx.observe_in(&service::state(cx), window, |page, _, window, cx| {
                 page.follow(window, cx);
             }),
+            // A page that goes away takes its typed name with it.
+            cx.on_release(|_, cx| service::send(Request::NameDraft(None), cx)),
         ];
         let mut page = Self {
             source: Source::Loading,
@@ -93,7 +106,12 @@ impl Page {
             self.source = Source::Ready(new);
             if !same {
                 if self.profile().is_none() {
-                    self.selected = default;
+                    // Closing may just have applied the typed name.
+                    let typed = self.typed_name(cx);
+                    let renamed = self.profiles().is_some_and(|profiles| {
+                        profiles.list().iter().any(|profile| profile.name == typed)
+                    });
+                    self.selected = if renamed { typed } else { default };
                 }
                 self.show_selected(window, cx);
             }
@@ -113,12 +131,27 @@ impl Page {
         list.find(|profile| profile.name == self.selected)
     }
 
+    fn typed_name(&self, cx: &App) -> String {
+        self.name.read(cx).value().trim().to_string()
+    }
+
+    /// Tells the service what the name field holds, so that closing the window
+    /// does not drop it.
+    fn draft_name(&self, cx: &mut Context<Self>) {
+        let draft = self.profile().map(|profile| NameDraft {
+            from: profile.name.clone(),
+            to: self.typed_name(cx),
+        });
+        service::send(Request::NameDraft(draft), cx);
+    }
+
     /// Puts the selected profile's name in the name field.
     fn show_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.selected.clone();
         self.name
             .update(cx, |input, cx| input.set_value(name, window, cx));
         self.notice = None;
+        service::send(Request::NameDraft(None), cx);
         cx.notify();
     }
 

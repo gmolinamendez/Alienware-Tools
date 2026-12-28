@@ -1,6 +1,7 @@
 use alien_backend::DisableError;
 
 use super::*;
+use crate::service::NameDraft;
 
 const NOTHING: Answers = Answers {
     tried_off: false,
@@ -74,6 +75,53 @@ fn changes_that_cannot_be_saved_are_not_dropped_without_asking() {
         ..NOTHING
     };
 
-    assert_eq!(next_step(&off, &unusable, NOTHING), Step::AskCannotSave);
+    assert_eq!(
+        next_step(&off, &unusable, NOTHING),
+        Step::AskCannotSave(None)
+    );
     assert_eq!(next_step(&off, &unusable, discard), Step::Close);
+}
+
+fn drafting(to: &str) -> ConfigState {
+    let mut state = edited();
+    state.set_name_draft(Some(NameDraft {
+        from: "Loud".to_owned(),
+        to: to.to_owned(),
+    }));
+    state
+}
+
+#[test]
+fn a_typed_name_is_asked_about_and_applied_once() {
+    let mut state = drafting("Silent");
+    assert_eq!(
+        next_step(&Control::default(), &state, NOTHING),
+        Step::AskUnsaved
+    );
+
+    state.apply_name_draft();
+    state.apply_name_draft();
+
+    assert_eq!(state.config().profiles.default_name(), "Silent");
+}
+
+#[test]
+fn a_refused_name_is_explained_instead_of_saved() {
+    let step = next_step(&Control::default(), &drafting(""), NOTHING);
+
+    assert!(matches!(step, Step::AskCannotSave(Some(_))));
+}
+
+#[test]
+fn a_cleared_draft_is_not_asked_about() {
+    let mut state = ConfigState::new(true);
+    state.set_name_draft(Some(NameDraft {
+        from: "Default".to_owned(),
+        to: "Silent".to_owned(),
+    }));
+    assert!(state.unsaved());
+
+    state.set_name_draft(None);
+
+    assert!(!state.unsaved());
 }

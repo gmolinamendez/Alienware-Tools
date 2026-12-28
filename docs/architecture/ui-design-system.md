@@ -595,7 +595,8 @@ Quiet, Balanced, Maximum fans and Custom, each with an icon, its name and one se
 follows what the computer is doing, never the last press; the one in force is not greyed even when it
 cannot be pressed. A press asks once, and with control off also turns it on. Quiet (code 163) and
 Balanced (160) work only once their power state has been seen; while both are unknown one line under
-the row says so, with "Open Custom". Other reasons are written inside the card. Everything else
+the row says so, with "Open Custom". Other reasons are written inside the card. With control off Maximum fans is offered when a way back
+is expected, and is checked again once control is on. Everything else
 opens under Custom and can be closed again; running user curves open it.
 
 **Power mode menu.** The modes the machine reports, without Manual: manual fan mode is reached only

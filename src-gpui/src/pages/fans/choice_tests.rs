@@ -473,3 +473,27 @@ fn after_off_and_on_nothing_is_said_about_the_press_before(cx: &mut TestAppConte
 
     assert_eq!(said(&page, cx), None);
 }
+
+#[gpui_kit::test]
+fn all_four_cards_work_at_the_first_start_of_a_measured_model(cx: &mut TestAppContext) {
+    start(cx, |cx| {
+        crate::backend::init_with_writer(Arc::new(MockBackend::like_the_m16_r1()), cx);
+    });
+    cx.update(service::single_copy_held);
+    let (page, cx) = open(cx);
+
+    let refused = page.update(cx, |page, cx| {
+        let data = page.data.clone();
+        SimpleChoice::ALL.map(|choice| {
+            data.as_ref()
+                .and_then(|data| request_for(choice, data, cx)?.err())
+        })
+    });
+    assert_eq!(refused, [None; 4]);
+    pick(&page, SimpleChoice::MaximumFans, cx);
+    press("tab enter", cx);
+    assert!(!asking(cx), "a second confirmation");
+    until(&mut cx.cx, Control::fans_at_full);
+
+    assert_eq!(marked(&page, cx), Some(SimpleChoice::MaximumFans));
+}

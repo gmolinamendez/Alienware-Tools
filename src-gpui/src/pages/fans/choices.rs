@@ -74,7 +74,13 @@ pub(super) fn request_for(
     let full = || {
         let curves = flat_out(data.snapshot.fans.len(), &data.snapshot.temperatures);
         let curves = curves.ok_or(NO_READING)?;
-        control.return_mode().ok_or(NO_WAY_BACK)?;
+        // With control off this is a forecast. It is asked again once control
+        // is on, before anything is sent.
+        service
+            .read(cx)
+            .way_back_known()
+            .then_some(())
+            .ok_or(NO_WAY_BACK)?;
         Ok(Request::ApplyCurves(curves))
     };
     match choice {

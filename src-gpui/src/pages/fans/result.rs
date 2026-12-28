@@ -43,7 +43,7 @@ impl Page {
         let service = service::state(cx);
         let control = service.read(cx).control();
         let line = match self.pressed {
-            Some(choice) => Some(self.card_result(choice, control)),
+            Some(choice) => Some(self.card_result(choice, control, cx)),
             None => control
                 .last_write()
                 .filter(|write| matches!(write.setting, Setting::PowerMode | Setting::Curves))
@@ -57,7 +57,7 @@ impl Page {
 
     /// The last result was forgotten when the card was confirmed, so whatever
     /// is there now belongs to this press.
-    fn card_result(&self, choice: SimpleChoice, control: &Control) -> (String, bool) {
+    fn card_result(&self, choice: SimpleChoice, control: &Control, cx: &App) -> (String, bool) {
         let name = choice.name();
         let write = control
             .last_write()
@@ -74,8 +74,14 @@ impl Page {
             // failure, and control may still be coming on.
             return (format!("Applying {name}…"), control.phase() != Phase::On);
         }
+        // Why control did not start, or why the choice was refused once on.
+        let refusal = || {
+            let data = self.data.as_ref()?;
+            super::choices::request_for(choice, data, cx)?.err()
+        };
         let why = control
             .start_problem()
+            .or_else(refusal)
             .map_or_else(String::new, |problem| format!(" {problem}"));
         (format!("{name} was not applied.{why}"), false)
     }

@@ -73,7 +73,7 @@ function Invoke-Tool([string[]]$commands) {
     if (-not $process.WaitForExit($SlowestAllowedMs)) {
         $process.Kill()
         # Until it has gone, the copy it runs from cannot be deleted.
-        $process.WaitForExit()
+        $null = $process.WaitForExit(5000)
         Stop-Check 'the tool did not answer within 5 seconds.'
     }
     $clock.Stop()
@@ -211,7 +211,7 @@ function Get-GpuTemperature([string]$query) {
     $output = $process.StandardOutput.ReadToEndAsync()
     if (-not $process.WaitForExit($SlowestAllowedMs)) {
         $process.Kill()
-        $process.WaitForExit()
+        $null = $process.WaitForExit(5000)
         return '--'
     }
     return $output.Result.Trim()
@@ -333,7 +333,14 @@ finally {
     Write-Host $outcome
     Write-Host $Reopen -ForegroundColor Yellow
     Write-Host $Restore
-    if ($script:WorkFolder) { Remove-Item -LiteralPath $script:WorkFolder -Recurse -Force -ErrorAction SilentlyContinue }
+    if ($script:WorkFolder) {
+        Remove-Item -LiteralPath $script:WorkFolder -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $script:WorkFolder) {
+            $left = "The copied tool could not be deleted. Delete this folder yourself: $script:WorkFolder"
+            Write-Host $left
+            Add-Line $left
+        }
+    }
 
     Add-Line ''
     Add-Line $outcome

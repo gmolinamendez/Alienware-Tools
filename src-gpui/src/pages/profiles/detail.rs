@@ -59,6 +59,7 @@ impl Page {
             .child(self.naming(window, cx))
             .child(self.power(&profile, window, cx))
             .children(self.fans(&profile, window, cx))
+            .child(self.use_section(&profile, window, cx))
             .children(lights)
             .into_any_element()
     }

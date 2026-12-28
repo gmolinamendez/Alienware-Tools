@@ -392,6 +392,29 @@ fn own_curves_are_deleted_only_after_asking(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_locked_profile_asks_and_sends_nothing(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        start(None, cx);
+        load_sample(cx);
+    });
+    let mut page = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|cx| Page::new(window, cx));
+        page = Some(view.clone());
+        gpui_kit::component::Root::new(view, window, cx)
+    });
+    cx.run_until_parked();
+    let Some(page) = page else {
+        panic!("no page");
+    };
+
+    page.update_in(cx, |page, window, cx| page.press_use(window, cx));
+    cx.run_until_parked();
+
+    assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+}
+
+#[gpui_kit::test]
 fn a_menu_is_chosen_from_and_closed_with_the_keyboard(cx: &mut TestAppContext) {
     let (page, cx) = page(cx);
     let stored = |page: &Entity<Page>, cx: &mut VisualTestContext| {

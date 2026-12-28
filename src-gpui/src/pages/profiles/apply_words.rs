@@ -1,17 +1,7 @@
 //! What "Use this profile" will do, and what it came to, in plain words.
 //!
-//! `PartForecast` and `PartResult` have the shape agreed for `crate::service`,
-//! where `ApplyProfile` is not in yet. Use the service's types once it is.
 
-#![cfg_attr(not(test), expect(dead_code, reason = "waits for ApplyProfile"))]
-
-/// What a press will do with one part of a profile.
-pub(super) enum PartForecast {
-    Write(String),
-    Skip(String),
-    /// The choice has no such part.
-    Nothing,
-}
+use crate::service::{PartForecast, PartResult};
 
 /// The line for a part in the question asked before writing.
 pub(super) fn confirm_line(part: &str, forecast: &PartForecast) -> Option<String> {
@@ -20,15 +10,6 @@ pub(super) fn confirm_line(part: &str, forecast: &PartForecast) -> Option<String
         PartForecast::Skip(why) => Some(format!("{part}: not changed. {why}")),
         PartForecast::Nothing => None,
     }
-}
-
-/// How one part of a profile went.
-pub(super) enum PartResult {
-    Done,
-    Skipped(String),
-    Failed(String),
-    /// The choice has no such part.
-    Nothing,
 }
 
 /// The line for a part, and whether nothing went wrong. No line for a part the

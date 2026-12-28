@@ -21,6 +21,8 @@ pub(super) fn parse_status(text: &str) -> Result<LightingInventory, BackendError
     let mut inventory = LightingInventory {
         devices: Vec::new(),
         zones: Vec::new(),
+        keyboard_not_found: false,
+        names_unchecked: false,
     };
     for line in lines {
         if line == "Done." {

@@ -34,6 +34,7 @@ impl Page {
         let reveal = &self.reveals.strip;
         let header = reveal.block("reveal-effect", window, cx);
         let refusal = refusal.map(|reason| note(reason, cx));
+        let locked = note(NO_WRITES, cx);
         let theme = cx.theme();
         div()
             .id("editor-strip")
@@ -55,7 +56,7 @@ impl Page {
                     .items_center()
                     .gap(SPACE_3)
                     .child(heading("Effect"))
-                    .child(div().flex_1().min_w_0().children(refusal))
+                    .child(div().flex_1().min_w_0().children(refusal).child(locked))
                     .child(apply),
             )
             .map(|strip| match body {

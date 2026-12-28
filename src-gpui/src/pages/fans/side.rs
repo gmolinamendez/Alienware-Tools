@@ -1,0 +1,131 @@
+//! The fan and sensor lists.
+
+use alien_core::TemperatureReading;
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::{ActiveTheme as _, Selectable as _};
+use gpui_kit::prelude::*;
+use gpui_kit::{Context, Window, div};
+
+use super::{Data, Page, series_color};
+use crate::components::button::secondary_button;
+use crate::components::card::{CardState, card};
+use crate::theme::size::*;
+
+impl Page {
+    pub(super) fn fan_list(
+        &self,
+        data: &Data,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let muted = cx.theme().muted_foreground;
+        let rows = data
+            .snapshot
+            .fans
+            .iter()
+            .enumerate()
+            .map(|(position, fan)| {
+                let select = secondary_button(("fan", position), fan.name(), cx)
+                    .when(position == self.draft.fan, |button| button.primary())
+                    .selected(position == self.draft.fan)
+                    .on_click(cx.listener(move |page, _, window, cx| {
+                        page.draft.select_fan(position);
+                        page.after_edit(Ok(()), window, cx);
+                    }));
+                self.reveal
+                    .block(("fan-row", position), window, cx)
+                    .flex()
+                    .flex_col()
+                    .gap(SPACE_1)
+                    .child(select)
+                    .child(div().text_color(muted).child(fan.speed_text()))
+            });
+        let body = div().flex().flex_col().gap(SPACE_3).children(rows);
+        card("Fans", CardState::Ready(body.into_any_element()), cx).into_any_element()
+    }
+
+    pub(super) fn sensor_list(
+        &self,
+        data: &Data,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let sensors = &data.snapshot.temperatures;
+        if sensors.is_empty() {
+            let message = "No temperature sensors".into();
+            return card("Sensors", CardState::Empty(message), cx).into_any_element();
+        }
+        let rows: Vec<_> = sensors
+            .iter()
+            .enumerate()
+            .map(|(index, sensor)| {
+                let row = self.sensor_row(index, sensor, cx);
+                self.reveal
+                    .block(("sensor-row", index), window, cx)
+                    .child(row)
+            })
+            .collect();
+        let body = div().flex().flex_col().gap(SPACE_2).children(rows);
+        card("Sensors", CardState::Ready(body.into_any_element()), cx).into_any_element()
+    }
+
+    fn sensor_row(
+        &self,
+        index: usize,
+        sensor: &TemperatureReading,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let maximum = self.maxima.get(index).copied().flatten();
+        let reading = format!("{} · max {}", degrees(sensor.degrees()), degrees(maximum));
+        let drives = Checkbox::new(("drives", index))
+            .checked(self.draft.is_active(index))
+            .label(sensor.name.clone())
+            .on_click(cx.listener(move |page, active: &bool, window, cx| {
+                page.draft.set_active(index, *active);
+                page.after_edit(Ok(()), window, cx);
+            }));
+        let editable = self.draft.is_active(index) && self.draft.sensor != Some(index);
+        let edit = secondary_button(("edit", index), "Edit curve", cx).on_click(cx.listener(
+            move |page, _, window, cx| {
+                page.draft.sensor = Some(index);
+                page.draft.point = 0;
+                page.after_edit(Ok(()), window, cx);
+            },
+        ));
+        let dot = div()
+            .size(SPACE_2)
+            .flex_shrink_0()
+            .rounded_full()
+            .bg(series_color(index, cx));
+        let theme = cx.theme();
+        let title = div().flex().items_center().gap(SPACE_2);
+        // Wraps, so the button moves down in the narrow side list.
+        let detail = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(SPACE_2)
+            .child(
+                div()
+                    .flex_1()
+                    .text_color(theme.muted_foreground)
+                    .child(reading),
+            )
+            .when(editable, |row| row.child(edit));
+        div()
+            .flex()
+            .flex_col()
+            .gap(SPACE_1)
+            .p(SPACE_1)
+            .when(self.draft.sensor == Some(index), |row| {
+                row.bg(theme.list_active)
+            })
+            .child(title.child(dot).child(drives))
+            .child(detail)
+    }
+}
+
+fn degrees(value: Option<f32>) -> String {
+    value.map_or_else(|| "--".to_string(), |value| format!("{value:.0} °C"))
+}

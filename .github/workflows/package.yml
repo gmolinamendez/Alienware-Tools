@@ -1,0 +1,53 @@
+name: Package
+
+# Builds the release package and keeps it as an artifact. It publishes no release and starts
+# none of the programs in the package.
+on:
+  workflow_dispatch:
+  # The release workflow builds the package in exactly the same way.
+  workflow_call:
+  pull_request:
+    branches: [dev]
+    paths:
+      - .github/workflows/package.yml
+      - about.toml
+      - Cargo.lock
+      - scripts/package/**
+      - scripts/tests/package.test.ps1
+      - scripts/tests/publish.test.ps1
+      - .github/workflows/release.yml
+      - src-gpui/Cargo.toml
+      - src-gpui/build.rs
+      - src-gpui/resources/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Release package
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Try install and uninstall on a made-up package
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/package.test.ps1
+      - name: Try the release script against a stand-in
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/publish.test.ps1
+      - name: Install cargo-about
+        run: cargo install cargo-about --version 0.9.3 --locked --features cli
+      # Checks the SHA-256 of the vendor tools and the contents and manifest of the package.
+      - name: Build the package
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package/package.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: alienware-tools-preview
+          path: target/package/alienware-tools-preview.zip
+          if-no-files-found: error
+          retention-days: 14

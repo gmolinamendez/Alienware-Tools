@@ -1,0 +1,248 @@
+//! What the pages share: the latest readings and the saved configuration.
+//!
+//! A page reads it from [`state`], redraws with `cx.observe`, and asks for
+//! things with [`send`]. No read or file access happens on the UI thread.
+//!
+//! ```ignore
+//! let service = crate::service::state(cx);
+//! cx.observe(&service, |_, _, cx| cx.notify()).detach();
+//! let readings = service.read(cx).telemetry();
+//! ```
+
+mod banner;
+mod closing;
+mod config;
+mod control;
+mod draft;
+pub mod instance;
+mod lighting;
+pub mod options;
+pub(crate) mod processes;
+mod telemetry;
+#[cfg(test)]
+mod tests;
+pub(crate) mod timing;
+
+use std::sync::Arc;
+
+use alien_backend::{ReadBackend, ThermalWriter};
+use alien_core::{AppSettings, CpuBoostMode, FanSettings, Profiles, SavedCurve, XmpProfile};
+use alien_store::Store;
+use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task, Window};
+
+pub use banner::{banner, has_banner};
+pub use config::ConfigState;
+pub use control::{Control, CurveRefusal, LastWrite, Phase, Setting, WriteOutcome};
+pub use draft::{NameDraft, renamed};
+pub use lighting::Lighting;
+pub use telemetry::Telemetry;
+
+use control::Operation;
+
+/// Something a page asks for. The result shows up in [`Service`]. Every check
+/// is made by the service, whoever sends the request.
+#[derive(Debug)]
+pub enum Request {
+    /// Read now, whether or not a read is due.
+    Refresh,
+    /// Read the lights once. They are never polled.
+    ReadLighting,
+    /// Replace the settings in memory. They are saved by themselves. Ignored
+    /// while loading, as is the next request.
+    ChangeSettings(Box<AppSettings>),
+    /// Replace the profiles and shared fan settings in memory, which wait for
+    /// [`SaveConfig`](Self::SaveConfig). Apart from the settings, so that a
+    /// page with an old copy of one cannot undo a change to the other.
+    ChangeProfiles {
+        profiles: Box<Profiles>,
+        shared_fans: Box<FanSettings>,
+    },
+    SaveConfig,
+    /// A profile name still being typed, or `None` once it is applied or
+    /// dropped. It counts as unsaved, and saving on close applies it.
+    NameDraft(Option<NameDraft>),
+    /// Write what the latest failed save was writing.
+    RetrySave,
+    /// For a file that cannot be used: keep it under another name and save
+    /// the configuration in memory in its place.
+    KeepOldAndStartNew,
+    /// Send only from the enable dialog, once the user has confirmed.
+    EnableControl,
+    /// Also the retry after a disable that failed, and how curves are stopped.
+    DisableControl,
+    /// Drop the result of the latest write, so that what shows next belongs to
+    /// what is asked next.
+    ForgetLastWrite,
+    /// Close the message about how control ended.
+    DismissControlMessage,
+    /// `index` counts the power states the machine reports.
+    ApplyPowerMode {
+        index: usize,
+    },
+    /// Hold the fans on these curves, or change to them while curves run.
+    ApplyCurves(Vec<SavedCurve>),
+    ApplyCpuBoost {
+        plugged_in: CpuBoostMode,
+        on_battery: CpuBoostMode,
+    },
+    /// Send only from its own confirmation dialog, which names the value.
+    ApplyTcc {
+        celsius: u8,
+    },
+    /// Send only from its own confirmation dialog, which names the profile.
+    ApplyXmp {
+        profile: XmpProfile,
+    },
+    /// Read the CPU boost mode. It is never polled.
+    ReadCpuBoost,
+}
+
+pub struct Service {
+    backend: Arc<dyn ReadBackend>,
+    store: Option<Store>,
+    telemetry: Telemetry,
+    lighting: Lighting,
+    control: Control,
+    driver: control::Driver,
+    closing: closing::Closing,
+    config: ConfigState,
+    window_visible: bool,
+    reading: bool,
+    polling: Task<()>,
+}
+
+struct Handle(Entity<Service>);
+
+impl Global for Handle {}
+
+/// Call once, after [`crate::backend::init`]. Without a store nothing is
+/// loaded or saved.
+pub fn init(store: Option<Store>, cx: &mut App) {
+    let backend = crate::backend::backend(cx);
+    let writer = crate::backend::writer(cx);
+    let processes = crate::backend::processes(cx);
+    let service = cx.new(|cx| Service::new(backend, writer, processes, store, cx));
+    cx.set_global(Handle(service.clone()));
+    let sleeping = service.clone();
+    cx.on_system_sleep(move |cx| {
+        sleeping.update(cx, |service, cx| service.sleep(cx));
+    })
+    .detach();
+    cx.on_app_quit(move |cx| {
+        // In the closure itself: the future is given only a moment.
+        service.update(cx, |service, cx| {
+            service.end_now(timing::QUIT_WAIT, cx);
+            service.flush();
+        });
+        std::future::ready(())
+    })
+    .detach();
+}
+
+/// Call when this is known to be the only running copy. Until then control
+/// cannot be enabled.
+pub fn single_copy_held(cx: &mut App) {
+    state(cx).update(cx, |service, _| service.set_single_copy());
+}
+
+pub fn state(cx: &App) -> Entity<Service> {
+    cx.global::<Handle>().0.clone()
+}
+
+pub fn send(request: Request, cx: &mut App) {
+    state(cx).update(cx, |service, cx| service.handle(request, cx));
+}
+
+/// Readings pause while the window cannot be seen, and it does not close
+/// while this app controls the fans or has unsaved edits.
+pub fn watch_window(window: &mut Window, cx: &mut App) {
+    let service = state(cx);
+    let closing = service.clone();
+    window.on_window_should_close(cx, move |window, cx| {
+        closing.update(cx, |service, cx| service.should_close(window, cx))
+    });
+    window
+        .observe_window_visibility(move |visibility, _, cx| {
+            let visible = visibility.is_visible();
+            service.update(cx, |service, cx| service.set_window_visible(visible, cx));
+        })
+        .detach();
+}
+
+impl Service {
+    fn new(
+        backend: Arc<dyn ReadBackend>,
+        writer: Option<Arc<dyn ThermalWriter>>,
+        processes: processes::Processes,
+        store: Option<Store>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut service = Self {
+            backend,
+            config: ConfigState::new(store.is_some()),
+            store,
+            telemetry: Telemetry::default(),
+            lighting: Lighting::default(),
+            control: Control::default(),
+            driver: control::Driver::new(writer, processes),
+            closing: closing::Closing::default(),
+            window_visible: true,
+            reading: false,
+            polling: Task::ready(()),
+        };
+        service.load_config(cx);
+        service
+    }
+
+    pub fn telemetry(&self) -> &Telemetry {
+        &self.telemetry
+    }
+
+    pub fn lighting(&self) -> &Lighting {
+        &self.lighting
+    }
+
+    pub fn control(&self) -> &Control {
+        &self.control
+    }
+
+    pub fn config(&self) -> &ConfigState {
+        &self.config
+    }
+
+    fn handle(&mut self, request: Request, cx: &mut Context<Self>) {
+        match request {
+            Request::Refresh => self.read(cx),
+            Request::ReadLighting => self.read_lighting(cx),
+            Request::ChangeSettings(settings) => self.change_settings(*settings, cx),
+            Request::ChangeProfiles {
+                profiles,
+                shared_fans,
+            } => self.change_profiles(*profiles, *shared_fans, cx),
+            Request::SaveConfig => self.save_config(cx),
+            Request::NameDraft(draft) => {
+                self.config.set_name_draft(draft);
+                cx.notify();
+            }
+            Request::RetrySave => self.retry_save(cx),
+            Request::KeepOldAndStartNew => self.keep_old_and_start_new(cx),
+            Request::EnableControl => self.enable_control(cx),
+            Request::DisableControl => self.push(Operation::Disable, cx),
+            Request::ForgetLastWrite => {
+                self.control.forget_last_write();
+                cx.notify();
+            }
+            Request::DismissControlMessage => {
+                self.control.dismiss();
+                cx.notify();
+            }
+            Request::ApplyPowerMode { index } => self.push(Operation::PowerMode(index), cx),
+            Request::ApplyCurves(curves) => self.apply_curves(&curves, cx),
+            // Not carried out yet.
+            Request::ApplyCpuBoost { .. }
+            | Request::ApplyTcc { .. }
+            | Request::ApplyXmp { .. }
+            | Request::ReadCpuBoost => {}
+        }
+    }
+}

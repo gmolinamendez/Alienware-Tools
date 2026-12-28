@@ -1,0 +1,26 @@
+Third-party notices
+===================
+
+Alienware Tools (preview) is an unofficial project. It is not made, approved or supported by Dell.
+
+Vendor tools
+------------
+
+alienfan-cli.exe and alienrgb-cli.exe are the unchanged files of the official release 10.2.1 of
+alien-tools by T-Troll (https://github.com/T-Troll/alien-tools), under the MIT licence in
+LICENSE. alienrgb-cli.exe is compiled with headers of Dell LightFX 2.0,
+Copyright (c) 2007 Dell, Inc. All rights reserved.
+
+Rust libraries in alienware-tools.exe
+-------------------------------------
+{{#each licenses}}
+
+===============================================================================
+{{name}}
+Used by:
+{{#each used_by}}
+  {{crate.name}} {{crate.version}}
+{{/each}}
+
+{{{text}}}
+{{/each}}

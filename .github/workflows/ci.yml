@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  upstream-guard:
+    name: Upstream C++ unchanged
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      # HEAD is the PR merge commit, so HEAD^1 is the base branch.
+      - name: Fail if upstream C++ folders changed
+        run: |
+          changed=$(git diff --name-only --no-renames HEAD^1 HEAD -- \
+            AlienRGB-SDK Common LightFX RegHelperLib alien-LFX alien-mon \
+            alienfan-tools alienrgb-cli alienrgb-gui)
+          if [ -n "$changed" ]; then
+            echo "::error::This pull request changes upstream C++ folders."
+            echo "$changed"
+            exit 1
+          fi
+          echo "No upstream C++ changes."
+
+  detect:
+    name: Detect Rust workspace
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.cargo.outputs.rust }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for Cargo.toml
+        id: cargo
+        run: |
+          if [ -f Cargo.toml ]; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "rust=false" >> "$GITHUB_OUTPUT"
+            message="No Cargo.toml at the repository root: fmt, clippy and test were skipped. No Rust code was checked."
+            echo "::notice::$message"
+            echo "$message" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  fmt:
+    name: cargo fmt
+    needs: detect
+    if: needs.detect.outputs.rust == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup component add rustfmt
+      - run: cargo fmt --all --check
+
+  clippy:
+    name: cargo clippy
+    needs: detect
+    if: needs.detect.outputs.rust == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup component add clippy
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+
+  test:
+    name: cargo test
+    needs: detect
+    if: needs.detect.outputs.rust == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo test --workspace

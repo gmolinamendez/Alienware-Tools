@@ -1,22 +1,22 @@
 //! The helper's end: waits, and leaves manual mode only if the app dies or its
-//! fan loop falls silent while holding it.
+//! fan loop falls silent while holding it. It stays until the app's pipe
+//! closes, so one that acted on a hang watches again.
 
 use std::io::{BufRead as _, IsTerminal as _, Read as _, Write as _};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use alien_backend::{
     CoolingControl, DisableError, GivenBack, ManualHold, MockBackend, ThermalWriter,
 };
-use alien_store::FolderError;
 
 use super::wire::{self, Message, READY};
 use crate::backend::hardware;
-use crate::service::instance::{self, ControlLock};
+use crate::service::instance::{self, once_free};
 use crate::service::options::Tools;
 use crate::service::timing::TOOL_TIMEOUT;
 
@@ -26,15 +26,27 @@ const SILENCE_LIMIT: Duration = Duration::from_secs(30);
 /// A tick this late means the computer slept, not that the app hangs.
 const SLEPT: Duration = Duration::from_secs(5);
 const TRIES: u32 = 3;
-/// Windows may let a dead process's locks go a moment after its pipe.
-const LOCK_TRIES: u32 = 50;
-const LOCK_PAUSE: Duration = Duration::from_millis(100);
 const LINE_LIMIT: u64 = 1024;
 
-#[derive(Debug, Default)]
+/// For tests of the real process: heeded only on the mock backend.
+const TEST_SILENCE: &str = "ALIEN_HELPER_SILENCE_MS";
+const TEST_PAUSE: &str = "ALIEN_HELPER_PAUSE_MS";
+
+#[derive(Debug)]
 struct Watching {
     held: Option<(ManualHold, bool, bool)>,
     silence: Duration,
+    silence_limit: Duration,
+}
+
+impl Default for Watching {
+    fn default() -> Self {
+        Self {
+            held: None,
+            silence: Duration::ZERO,
+            silence_limit: SILENCE_LIMIT,
+        }
+    }
 }
 
 impl Watching {
@@ -58,7 +70,15 @@ impl Watching {
             self.silence += waited;
         }
         let timed = self.held.as_ref().is_some_and(|&(_, _, timed)| timed);
-        timed && self.silence >= SILENCE_LIMIT
+        timed && self.silence >= self.silence_limit
+    }
+
+    /// Acted on a hang: not again until the app speaks. What was held is kept,
+    /// since a tool run it left behind may set manual mode after all.
+    fn stand_down(&mut self) {
+        if let Some((_, _, timed)) = &mut self.held {
+            *timed = false;
+        }
     }
 }
 
@@ -116,6 +136,17 @@ pub(crate) fn watch(tools: Option<Tools>, folder: Option<&Path>) -> ExitCode {
         eprintln!("The helper is started by the app, with a pipe.");
         return ExitCode::FAILURE;
     };
+    let mock = tools.is_none();
+    let test_time = |name| {
+        let set = mock.then(|| std::env::var(name).ok()).flatten();
+        set.and_then(|millis| millis.parse().ok())
+            .map(Duration::from_millis)
+    };
+    let pause = test_time(TEST_PAUSE).unwrap_or_default();
+    let mut watching = Watching {
+        silence_limit: test_time(TEST_SILENCE).unwrap_or(SILENCE_LIMIT),
+        ..Watching::default()
+    };
     let backend: Arc<dyn ThermalWriter> = match tools {
         Some(tools) => Arc::new(hardware(tools)),
         None => Arc::new(MockBackend::default()),
@@ -124,41 +155,71 @@ pub(crate) fn watch(tools: Option<Tools>, folder: Option<&Path>) -> ExitCode {
     eprintln!("Watching with {}", folder.display());
     // Fails only if the app is gone, which the pipe says too.
     let _ = writeln!(std::io::stdout(), "{READY}");
-    let mut watching = Watching::default();
-    let ended = follow(&lines, &mut watching);
-    let Some((hold, restore_previous, _)) = watching.held else {
-        eprintln!("Nothing held. Nothing written.");
-        return ExitCode::SUCCESS;
+    let helper = Helper {
+        backend,
+        folder,
+        lines,
+        pause,
     };
-    let app_gone = ended == Ended::AppGone;
-    // A hung app holds the lock itself and will not write. After a death,
-    // another holder is a new copy with control on: it is its turn.
-    let claim = || instance::claim_control(folder);
-    let lock = app_gone.then(|| once_free(claim, thread::sleep));
-    if matches!(lock, Some(Ok(None))) {
-        eprintln!("Another copy has control. Nothing written.");
-        return ExitCode::SUCCESS;
-    }
-    let control = CoolingControl::new(backend);
-    let attempt = || control.give_back(&hold, restore_previous);
-    let given = see_through(attempt, app_gone, thread::sleep);
-    eprintln!("Gave back: {given:?}");
-    drop(lock);
+    while helper.act_on(follow(&helper.lines, &mut watching), &mut watching) {}
     ExitCode::SUCCESS
 }
 
-/// Claims the control lock, waiting a moment for a holder to let go of it.
-fn once_free(
-    mut claim: impl FnMut() -> Result<Option<ControlLock>, FolderError>,
-    mut pause: impl FnMut(Duration),
-) -> Result<Option<ControlLock>, FolderError> {
-    for _ in 1..LOCK_TRIES {
-        match claim() {
-            Ok(None) => pause(LOCK_PAUSE),
-            claimed => return claimed,
+struct Helper<'a> {
+    backend: Arc<dyn ThermalWriter>,
+    folder: &'a Path,
+    lines: Receiver<String>,
+    pause: Duration,
+}
+
+impl Helper<'_> {
+    /// Whether there is still an app to watch.
+    fn act_on(&self, ended: Ended, watching: &mut Watching) -> bool {
+        if watching.held.is_none() {
+            eprintln!("Nothing held. Nothing written.");
+            return false;
         }
+        // Held until the fans are given back, so no copy turns control on.
+        let work = once_free(|| instance::claim_work(self.folder), thread::sleep);
+        if matches!(work, Ok(None)) {
+            eprintln!("Another helper is at work. Nothing written.");
+            watching.stand_down();
+            return ended == Ended::AppHung;
+        }
+        // The app may have spoken or died while that was awaited.
+        let app_gone = match self.lines.try_recv() {
+            Ok(line) => {
+                if let Some(message) = wire::read(&line) {
+                    watching.heard(message);
+                }
+                return true;
+            }
+            Err(TryRecvError::Disconnected) => true,
+            Err(TryRecvError::Empty) => ended == Ended::AppGone,
+        };
+        self.give_back(app_gone, watching);
+        watching.stand_down();
+        !app_gone
     }
-    claim()
+
+    fn give_back(&self, app_gone: bool, watching: &Watching) {
+        let Some((hold, restore_previous, _)) = &watching.held else {
+            return;
+        };
+        // A hung app holds the lock itself. After a death, another holder is a
+        // new copy with control on: it is its turn.
+        let claim = || instance::claim_control(self.folder);
+        let lock = app_gone.then(|| once_free(claim, thread::sleep));
+        if matches!(lock, Some(Ok(None))) {
+            eprintln!("Another copy has control. Nothing written.");
+            return;
+        }
+        thread::sleep(self.pause);
+        let control = CoolingControl::new(Arc::clone(&self.backend));
+        let attempt = || control.give_back(hold, *restore_previous);
+        let given = see_through(attempt, app_gone, thread::sleep);
+        eprintln!("Gave back: {given:?}");
+    }
 }
 
 /// A run of the tool that the app started can outlive it, so after its death a
@@ -248,19 +309,17 @@ mod tests {
     }
 
     #[test]
-    fn the_lock_is_waited_for_before_it_counts_as_taken() {
-        let mut asked = 0;
-        let mut waited = Duration::ZERO;
-        let claimed = once_free(
-            || {
-                asked += 1;
-                Ok(None)
-            },
-            |pause| waited += pause,
-        );
+    fn a_hang_is_acted_on_once_and_the_app_s_next_word_is_watched_again() {
+        let mut watching = Watching::default();
+        watching.heard(held(true));
+        assert!(hangs(&mut watching, 30));
 
-        assert!(matches!(claimed, Ok(None)));
-        assert_eq!((asked, waited), (LOCK_TRIES, Duration::from_millis(4900)));
+        watching.stand_down();
+        assert!(!hangs(&mut watching, 100));
+        assert!(watching.held.is_some());
+
+        watching.heard(held(true));
+        assert!(hangs(&mut watching, 30));
     }
 
     #[test]

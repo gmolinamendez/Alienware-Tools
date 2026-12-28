@@ -827,10 +827,15 @@ the machine is in manual mode at that moment, and after the
 app's death leaves the machine to a new copy that has control on. When control ends normally it
 writes nothing and ends.
 
-A lock that a copy holds while control is on keeps a new copy from turning control on while the
-helper is still at work. Without a helper that has said it watches, control stays
-off. One that died is replaced when curves next start or change, or control is next turned on, and
-is told what is held.
+While it gives the fans back, after a death or a hang, the helper holds a lock of its own. Turning
+control on, and starting or changing curves, waits a few seconds for that lock and is otherwise
+refused with a reason. A second lock, held by a copy while control is on, keeps the helper of a dead
+app away from a new copy's fans.
+
+After a hang the helper stays. It watches again as soon as the app speaks, and leaves only when the
+app's pipe closes. Without a helper that has said it watches, control stays off. One that died is
+replaced when curves next start or change, or control is next turned on, and is told what is held.
+A helper that dies while curves run steadily is not noticed until then.
 
 ## 7. Accessibility
 

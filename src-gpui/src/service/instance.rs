@@ -12,6 +12,10 @@ use gpui_kit::App;
 
 const LOCK_NAME: &str = "instance.lock";
 const CONTROL_NAME: &str = "control.lock";
+const WORK_NAME: &str = "helper.lock";
+/// Windows may let a dead process's locks go a moment after its pipe.
+const LOCK_TRIES: u32 = 50;
+const LOCK_PAUSE: Duration = Duration::from_millis(100);
 const SHOW_NAME: &str = "instance.show";
 const CHECK_EVERY: Duration = Duration::from_millis(500);
 
@@ -67,20 +71,31 @@ pub fn claim(folder: &Path) -> Result<Instance, FolderError> {
     }
 }
 
-/// Held while a copy of the app has control on, or while the helper leaves
-/// manual mode for one that died, so that the two never write at once.
+/// A lock in the app's folder that only one process holds at a time.
 #[derive(Debug)]
 pub struct ControlLock {
     _lock: File,
     _folder: FolderPin,
 }
 
+/// Held while a copy of the app has control on, or while the helper leaves
+/// manual mode for one that died, so that the two never write at once.
 /// `None` if another process holds it.
 pub fn claim_control(folder: &Path) -> Result<Option<ControlLock>, FolderError> {
+    claim_lock(folder, CONTROL_NAME)
+}
+
+/// Held by a helper for as long as it gives the fans back, for an app that
+/// died or one that hangs: no copy turns control on meanwhile.
+pub fn claim_work(folder: &Path) -> Result<Option<ControlLock>, FolderError> {
+    claim_lock(folder, WORK_NAME)
+}
+
+fn claim_lock(folder: &Path, name: &str) -> Result<Option<ControlLock>, FolderError> {
     let pin = pin_folder(folder)?;
     let mut options = File::options();
     options.write(true).create(true).truncate(false);
-    let lock = open_in_place(held(&mut options), &folder.join(CONTROL_NAME))?;
+    let lock = open_in_place(held(&mut options), &folder.join(name))?;
     match lock.try_lock() {
         Ok(()) => Ok(Some(ControlLock {
             _lock: lock,
@@ -89,6 +104,20 @@ pub fn claim_control(folder: &Path) -> Result<Option<ControlLock>, FolderError> 
         Err(TryLockError::WouldBlock) => Ok(None),
         Err(TryLockError::Error(error)) => Err(error.into()),
     }
+}
+
+/// Claims a lock, waiting a moment for a holder to let go of it.
+pub(crate) fn once_free(
+    mut claim: impl FnMut() -> Result<Option<ControlLock>, FolderError>,
+    mut pause: impl FnMut(Duration),
+) -> Result<Option<ControlLock>, FolderError> {
+    for _ in 1..LOCK_TRIES {
+        match claim() {
+            Ok(None) => pause(LOCK_PAUSE),
+            claimed => return claimed,
+        }
+    }
+    claim()
 }
 
 /// Others may open the file, to find it locked, but not delete or rename it:
@@ -146,6 +175,22 @@ mod tests {
         drop(first);
         fs::remove_dir_all(&folder)?;
         Ok(())
+    }
+
+    #[test]
+    fn a_lock_is_waited_for_before_it_counts_as_taken() {
+        let mut asked = 0;
+        let mut waited = Duration::ZERO;
+        let claimed = once_free(
+            || {
+                asked += 1;
+                Ok(None)
+            },
+            |pause| waited += pause,
+        );
+
+        assert!(matches!(claimed, Ok(None)));
+        assert_eq!((asked, waited), (LOCK_TRIES, Duration::from_millis(4900)));
     }
 
     #[test]

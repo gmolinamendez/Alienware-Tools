@@ -14,12 +14,11 @@ use std::time::Duration;
 use alien_backend::{ManualHold, ManualWatch, clean_command};
 
 use super::wire::{self, Message, READY};
-use crate::service::instance::{self, ControlLock};
+use crate::service::instance::{self, ControlLock, once_free};
 use crate::service::options::{Tools, WATCH};
 
 const NOT_STARTED: &str = "The safety helper could not be started, so control stays off.";
-const GIVING_BACK: &str =
-    "The fans are still being given back after the app ended. Try again in a moment.";
+const GIVING_BACK: &str = "A safety helper is still giving the fans back. Try again in a moment.";
 /// Far more than the loop says before a helper that reads takes it.
 const UNREAD_LINES: usize = 64;
 /// How long a helper may take to say that it watches.
@@ -159,12 +158,16 @@ impl Guardian {
         self.link.restore_previous.store(restore, Ordering::SeqCst);
     }
 
-    /// Takes the control lock and sees that one helper runs. Blocks.
+    /// Takes the control lock, waits for a helper that is giving the fans back
+    /// and sees that one helper runs. Blocks.
     pub(crate) fn control_begins(&mut self) -> Result<(), &'static str> {
         if self.lock.is_none() {
             let claimed = instance::claim_control(&self.folder).map_err(|_| NOT_STARTED)?;
             self.lock = Some(claimed.ok_or(GIVING_BACK)?);
         }
+        let work = once_free(|| instance::claim_work(&self.folder), thread::sleep);
+        // Only looked at: the helper needs it, the app never does.
+        drop(work.map_err(|_| NOT_STARTED)?.ok_or(GIVING_BACK)?);
         let running = self.helper.as_mut();
         if running.is_some_and(|helper| matches!(helper.try_wait(), Ok(None))) {
             return Ok(());
@@ -238,6 +241,13 @@ mod tests {
         let other = instance::claim_control(&alone.folder)?.ok_or("taken")?;
         assert_eq!(alone.control_begins(), Err(GIVING_BACK));
         drop(other);
+        alone.control_ended();
+        // A helper at work, with the control lock free or this copy's own.
+        let work = instance::claim_work(&alone.folder)?.ok_or("taken")?;
+        assert_eq!(alone.control_begins(), Err(GIVING_BACK));
+        drop(work);
+        assert_eq!(alone.control_begins(), Err(NOT_STARTED));
+        alone.control_ended();
         std::fs::remove_dir_all(&alone.folder)?;
         Ok(())
     }

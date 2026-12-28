@@ -12,7 +12,7 @@ mod session;
 use std::collections::BTreeMap;
 
 use alien_backend::{BackendError, DisableError, DisableReport, LoopExit, codes_on_start};
-use alien_core::{CpuBoost, PowerMode};
+use alien_core::{CpuBoost, PowerMode, SavedCurve, ThermalSnapshot};
 
 use super::Service;
 pub(super) use driver::Driver;
@@ -76,6 +76,14 @@ impl Service {
         let saved = self.config.config().remembered_modes.as_ref();
         self.control.mode_codes = codes_on_start(machine, capabilities.power_state_count, saved);
     }
+}
+
+/// Why `curves` could not be started on what `snapshot` shows.
+pub(super) fn curve_refusal(
+    curves: &[SavedCurve],
+    snapshot: &ThermalSnapshot,
+) -> Option<CurveRefusal> {
+    plan::plan(curves, Some(snapshot)).err()
 }
 
 #[derive(Debug, Default)]

@@ -1,5 +1,6 @@
 //! The service against a counting backend and a store in a temporary folder.
 
+mod apply_profile;
 mod config;
 mod control;
 mod curves;

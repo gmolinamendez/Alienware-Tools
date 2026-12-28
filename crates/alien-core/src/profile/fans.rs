@@ -2,7 +2,7 @@
 //! have no place here: each needs its own confirmation.
 
 use super::ProfileError;
-use crate::{CurveError, CurvePoint, FanCurve};
+use crate::{CurveError, CurvePoint, FanCurve, TemperatureReading};
 
 /// A curve as it was saved. A refused one is kept as it was, to be shown
 /// read-only until the user replaces it. It is never repaired or applied.
@@ -61,6 +61,23 @@ pub struct SavedCurve {
     /// be noticed.
     pub sensor_name: String,
     pub curve: CurveData,
+}
+
+impl SavedCurve {
+    /// Where the sensor of this name is now: at its old position, or else the
+    /// only one of that name.
+    pub fn position_in(&self, sensors: &[TemperatureReading]) -> Option<usize> {
+        let named = |sensor: &TemperatureReading| sensor.name == self.sensor_name;
+        if sensors.get(self.sensor).is_some_and(named) {
+            return Some(self.sensor);
+        }
+        let mut found = sensors
+            .iter()
+            .enumerate()
+            .filter(|(_, sensor)| named(sensor));
+        let (position, _) = found.next()?;
+        found.next().is_none().then_some(position)
+    }
 }
 
 /// Raw mode codes, as the machine reports them. What manual mode and G-mode

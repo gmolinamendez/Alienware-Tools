@@ -1,9 +1,9 @@
 //! Made-up profiles for the tests.
 
 use alien_core::{
-    AppConfig, Applications, CurveData, DetectedDevice, Effect, EffectAction, EffectChain,
-    EffectLength, EffectSpeed, FanSettings, LightAddress, LightSetting, PowerModes, Profile,
-    ProfileError, ProfileLights, Profiles, Rgb, SavedCurve,
+    AppConfig, Applications, CoolingChoice, CurveData, DetectedDevice, Effect, EffectAction,
+    EffectChain, EffectLength, EffectSpeed, FanSettings, LightAddress, LightSetting, PowerModes,
+    Profile, ProfileError, ProfileLights, Profiles, Rgb, SavedCurve,
 };
 
 const BALANCED: u8 = 160;
@@ -57,6 +57,7 @@ fn fans() -> Result<FanSettings, ProfileError> {
             curve(1, 1, "GPU Internal Thermistor", vec![(0, 0), (90, 120)]),
         ],
     )
+    .map(|fans| fans.with_cooling(Some(CoolingChoice::Custom)))
 }
 
 fn lights() -> Result<ProfileLights, ProfileError> {

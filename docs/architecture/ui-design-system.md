@@ -27,7 +27,7 @@ home in the five tabs; the placement given is a proposal.
 | Per fan, choose which sensors drive it | Fans, sensor list | Checkbox per sensor |
 | Edit the fan curve per fan and sensor | Fans, curve editor | Section 5 |
 | Remove all curves for the selected fan | Fans, curve toolbar | Confirmed |
-| Power mode: Manual, BIOS modes, G-Mode | Fans, mode bar; Overview (display only) | G-Mode only if supported |
+| Power mode: BIOS modes, G-Mode (Manual only through curves) | Fans, mode bar; Overview (display only) | G-Mode only if supported |
 | Rename a power mode (not Manual, not G-Mode) | Fans, mode bar menu | |
 | Separate power mode on AC and on battery | Fans, mode bar | Backend field `powerStageDC` |
 | CPU boost mode, AC and battery | Fans, Processor card. **Flag** (Windows setting, not fan) | Off, Enabled, Aggressive, Efficient, Efficient aggressive |
@@ -570,8 +570,8 @@ for this fan, calibrate maximum boost, restore default boost. Deactivating a sen
 curve in the draft for the session; legacy does not save inactive curves, so the label says
 "Unused curves are not saved".
 
-A note appears when the mode is not Manual and Forced control is off: "Curves apply only in
-Manual mode."
+Applying curves puts the computer in Manual mode. A note under the editor says so while the mode is
+not Manual: "Apply switches to Manual mode, which the app watches."
 
 ## 6. Safety: read-only first
 

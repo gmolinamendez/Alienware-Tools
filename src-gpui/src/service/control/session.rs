@@ -182,7 +182,10 @@ impl Session {
         // Manual mode is ours only while curves run, and a normal mode is the
         // way back from it: never held back.
         let curves = self.fans.as_ref().is_some_and(FanLoop::is_running);
-        if !curves && let Some(refused) = self.held_back() {
+        if self.permit.is_some()
+            && !curves
+            && let Some(refused) = self.held_back()
+        {
             report.write = Some(power_write(refused));
             return;
         }

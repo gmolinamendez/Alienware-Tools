@@ -18,13 +18,19 @@ pub(super) enum Action {
     /// Turn control off again: the retry after a failed disable.
     TurnOff,
     Dismiss,
+    DismissKept,
 }
 
 /// What the banner says and offers. `None` when there is nothing to say.
 pub(super) fn contents(config: &ConfigState) -> Option<(String, Option<Action>)> {
     let Some(problem) = config.load_problem() else {
-        let problem = config.save_problem()?.to_owned();
-        return Some((problem, config.has_store().then_some(Action::Retry)));
+        if let Some(problem) = config.save_problem() {
+            let retry = config.has_store().then_some(Action::Retry);
+            return Some((problem.to_owned(), retry));
+        }
+        let kept = config.kept_file()?;
+        let told = format!("Your old settings file is kept as {kept}.");
+        return Some((told, Some(Action::DismissKept)));
     };
     // Set if keeping the old file was asked for and did not work.
     let failed = config.save_problem().filter(|_| config.has_store());
@@ -56,6 +62,13 @@ pub fn banner(cx: &App) -> Option<AnyElement> {
     let service = service.read(cx);
     // What may leave the fans low outranks what concerns the settings.
     let problem = |(message, action)| (BannerKind::Error, message, action);
+    let settings = |(message, action)| {
+        let kind = match action {
+            Some(Action::DismissKept) => BannerKind::Info,
+            _ => BannerKind::Error,
+        };
+        (kind, message, action)
+    };
     let closing = || {
         let notice = service.closing_notice()?.to_owned();
         Some((BannerKind::Info, notice, None))
@@ -63,13 +76,14 @@ pub fn banner(cx: &App) -> Option<AnyElement> {
     let (kind, message, action) = messages::contents(service.control())
         .map(problem)
         .or_else(closing)
-        .or_else(|| contents(service.config()).map(problem))?;
+        .or_else(|| contents(service.config()).map(settings))?;
     let button = action.map(|action| {
         let (id, label) = match action {
-            Action::KeepOld => ("keep-old-settings", "Keep it and start new"),
+            Action::KeepOld => ("keep-old-settings", "Start new settings (old file is kept)"),
             Action::Retry => ("retry-save", "Try again"),
             Action::TurnOff => ("retry-disable", "Try again"),
             Action::Dismiss => ("dismiss-message", "Dismiss"),
+            Action::DismissKept => ("dismiss-kept-file", "Dismiss"),
         };
         secondary_button(id, label, cx)
             .on_click(move |_, _, cx| {
@@ -78,6 +92,7 @@ pub fn banner(cx: &App) -> Option<AnyElement> {
                     Action::Retry => Request::RetrySave,
                     Action::TurnOff => Request::DisableControl,
                     Action::Dismiss => Request::DismissControlMessage,
+                    Action::DismissKept => Request::DismissKeptFile,
                 };
                 send(request, cx);
             })

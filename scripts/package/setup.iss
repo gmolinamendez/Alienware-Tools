@@ -77,3 +77,11 @@ Name: "{commondesktop}\{#AppName}"; Filename: "{app}\alienware-tools.exe"; Worki
 Filename: "{app}\alienware-tools.exe"; Description: "Open Alienware Tools"; Flags: nowait postinstall skipifsilent runascurrentuser
 
 #include "setup-safety.iss"
+
+[Code]
+// This page is followed by the install itself, so its button says so.
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = wpSelectTasks then
+    WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);
+end;

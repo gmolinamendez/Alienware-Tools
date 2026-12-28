@@ -8,7 +8,7 @@ $folder = Join-Path ([IO.Path]::GetTempPath()) ('hardware-check-test-' + [guid]:
 New-Item -ItemType Directory -Path $folder | Out-Null
 
 # The stand-in notes what it was asked, and answers as the variables say.
-$standIn = Join-Path $folder 'stand-in.cmd'
+$standIn = Join-Path $folder 'alienfan-cli.cmd'
 Set-Content -LiteralPath $standIn -Encoding ASCII -Value @'
 @echo off
 echo %*>> "%~dp0calls.txt"
@@ -26,7 +26,10 @@ $stream.Dispose()
 
 $failures = 0
 function Test-Case([string]$name, [string]$mode, [string]$degrees, [int]$fans, [string]$expected, [int]$expectedExit,
-    [string]$givenHash = $hash, [string]$other = 'ESIF sensor 0: 40', [string]$cpu = 'CPU Internal Thermistor') {
+    [string]$givenHash = $hash, [string]$other = 'ESIF sensor 0: 40', [string]$cpu = 'CPU Internal Thermistor',
+    [string]$tool = $standIn, [string]$table = '', [string]$oldApp = '') {
+    $env:STANDIN_TABLE = $table
+    $env:STANDIN_OLD_APP = $oldApp
     $env:STANDIN_CPU = $cpu
     $env:STANDIN_OTHER = $other
     $env:STANDIN_MODE = $mode
@@ -35,15 +38,20 @@ function Test-Case([string]$name, [string]$mode, [string]$degrees, [int]$fans, [
     $calls = Join-Path $folder 'calls.txt'
     Remove-Item -LiteralPath $calls -ErrorAction SilentlyContinue
     Get-ChildItem -LiteralPath $folder -Filter 'alien-hardware-check-*.txt' | Remove-Item
-    & $shell -NoProfile -ExecutionPolicy Bypass -File $script -Rehearsal -ToolPath $standIn -StandInSha256 $givenHash -OutputFolder $folder *> $null
+    $said = @(& $shell -NoProfile -ExecutionPolicy Bypass -File $script -Rehearsal -ToolPath $tool -StandInSha256 $givenHash -OutputFolder $folder)
     $exit = $LASTEXITCODE
     $report = Get-Content -Raw -LiteralPath (Get-ChildItem -LiteralPath $folder -Filter 'alien-hardware-check-*.txt').FullName
     $sent = @()
     if (Test-Path -LiteralPath $calls) { $sent = @(Get-Content -LiteralPath $calls) }
     $written = @($sent -split ' ' | Where-Object { $_ -match '^(set|unlock|toggle|dump)' })
     $private = $report -match [regex]::Escape($env:USERNAME)
-    $passed = $exit -eq $expectedExit -and $report -match [regex]::Escape($expected) -and
-        $report -match 'Open the old AlienFan app again now\.' -and $report -match 'tick "Restore power mode"' -and $written.Count -eq 0 -and -not $private
+    # Only a check that started tells to reopen the old app, and only a finished one says DONE.
+    $reopen = 'You are done with this check\. Open the old AlienFan app again now\.'
+    $told = if ($sent.Count) { $report -match $reopen -and $report -match 'tick "Restore power mode"' }
+        else { $report -notmatch 'Open the old AlienFan app' -and $report -notmatch 'tick "Restore power mode"' }
+    $done = $said[-1] -like 'DONE.*'
+    $passed = $exit -eq $expectedExit -and $report -match [regex]::Escape($expected) -and $told -and
+        $done -eq ($expectedExit -eq 0) -and $written.Count -eq 0 -and -not $private
     if ($passed) { Write-Host "ok   $name" }
     else {
         Write-Host "FAIL $name (exit $exit, $($sent.Count) calls)"
@@ -77,12 +85,22 @@ $null = Test-Case 'an unread processor stops' $usual '-1' 4 'no processor sensor
 $null = Test-Case 'no processor sensor stops' $usual 54 4 'no processor sensor gave a believable temperature' 1 -cpu 'Board'
 $null = Test-Case 'a processor known by its model is enough' $usual 54 4 $finished 0 -cpu 'I9 13900HX'
 
+$sent = Test-Case 'the old app running stops before the check' $usual 54 4 'STOP: Close the old app (tray icon, Exit), then run this again.' 1 -oldApp 'yes'
+if ($sent.Count -ne 0) { Write-Host 'FAIL the tool ran beside the old app'; $failures++ } else { Write-Host 'ok   it was never started beside the old app' }
+$null = Test-Case 'a full stop as the tool path is named' $usual 54 4 "'.' was given as the tool" 1 -tool '.'
+$null = Test-Case 'another file name is refused' $usual 54 4 'is not the full path of alienfan-cli.exe' 1 -tool (Join-Path $folder 'other.exe')
+$null = Test-Case 'a missing tool names where it looked' $usual 54 4 "missing\alienfan-cli.cmd'" 1 -tool (Join-Path $folder 'missing\alienfan-cli.cmd')
+$null = Test-Case 'an error after an entry ends the table' $usual 54 4 '2 -> 0xA1' 0 -table '160,161'
+$null = Test-Case 'an error before any entry stops' $usual 54 4 'STOP: unexpected error: Generic failure' 1 -table '50,51'
+
 # A result file that cannot be written must not hide the outcome or the reminder.
 $env:STANDIN_MODE = 'Level 160 (a0)'
 $env:STANDIN_DEGREES = 54
 $env:STANDIN_FANS = 4
 $env:STANDIN_CPU = 'CPU Internal Thermistor'
 $env:STANDIN_OTHER = 'ESIF sensor 0: 40'
+$env:STANDIN_TABLE = ''
+$env:STANDIN_OLD_APP = ''
 $said = & $shell -NoProfile -ExecutionPolicy Bypass -File $script -Rehearsal -ToolPath $standIn -StandInSha256 $hash -OutputFolder (Join-Path $folder 'missing') 6>&1 | Out-String
 if ($said -match 'All read-only checks finished' -and $said -match 'Open the old AlienFan app again now' -and
     $said -match 'could not be written') { Write-Host 'ok   a blocked result folder hides nothing' }

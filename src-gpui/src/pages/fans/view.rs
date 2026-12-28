@@ -9,6 +9,7 @@ use gpui_kit::{AnyElement, Context, Pixels, Window, div, px};
 use super::all_fans::missing_curves;
 use super::apply::{cooling, write_line};
 use super::draft::Command;
+use super::summary::summary;
 use super::{Data, Page};
 use crate::components::banner::{BannerKind, banner};
 use crate::components::button::secondary_button;
@@ -64,7 +65,7 @@ impl Render for Page {
             .child(lists)
             .child(self.curve_column(&data, window, cx))
             .child(self.tuning_column(&data, window, cx));
-        let open = self.custom_open;
+        let open = self.choices.read(cx).custom_open();
         // Grows to fill a tall window and keeps its height in a short one.
         let content = div()
             .flex_grow(1.)
@@ -74,7 +75,12 @@ impl Render for Page {
             .gap(SPACE_3)
             .p(padding)
             .child({
-                let top = self.simple_top(&data, cx);
+                let top = div()
+                    .flex()
+                    .flex_col()
+                    .gap(SPACE_3)
+                    .child(summary(&data))
+                    .child(self.choices.clone());
                 self.reveal.block("choices", window, cx).child(top)
             })
             .children(self.restore_problems(cx))
@@ -82,7 +88,7 @@ impl Render for Page {
                 let bar = self.mode_bar(&data, window, cx);
                 content
                     .child(self.reveal.block("mode-bar", window, cx).child(bar))
-                    .child(columns)
+                    .child(columns.debug_selector(|| "custom-part".into()))
             });
         let scrolled = div()
             .id("fans-page")

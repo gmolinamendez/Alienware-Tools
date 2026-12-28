@@ -3,6 +3,7 @@
 
 pub mod app;
 pub mod backend;
+mod choice_panel;
 pub mod components;
 pub mod control_ui;
 pub mod pages;

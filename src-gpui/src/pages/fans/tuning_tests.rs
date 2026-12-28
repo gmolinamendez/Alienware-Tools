@@ -92,7 +92,7 @@ fn page(machine: Machine, cx: &mut TestAppContext) -> (Entity<Page>, &mut Visual
     });
     let (page, cx) = cx.add_window_view(Page::new);
     page.update(cx, |page, cx| {
-        page.custom_open = true;
+        page.open_custom(cx);
         page.shows_overclocking = true;
         cx.notify();
     });

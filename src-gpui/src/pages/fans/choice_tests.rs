@@ -7,15 +7,46 @@ use alien_backend::{BackendError, MockBackend, ReadBackend};
 use alien_core::{Capabilities, LightingInventory, PowerMode, TemperatureReading, ThermalSnapshot};
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Entity, KeyUpEvent, Keystroke, TestAppContext, VisualTestContext};
+use gpui_kit::{
+    App, Context, Entity, KeyUpEvent, Keystroke, TestAppContext, VisualTestContext, Window,
+};
 
 use super::Page;
-use super::choices::request_for;
 use super::control_tests::until;
+use crate::choice_panel::request_for;
 use crate::components::simple_choices::SimpleChoice;
 use crate::service::processes::Processes;
 use crate::service::{self, Control, Phase, Request};
 use alien_core::{CurveData, FanCurve, SavedCurve};
+
+/// What these tests ask of the panel on the page.
+impl Page {
+    pub(super) fn pick(
+        &mut self,
+        choice: SimpleChoice,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.choices
+            .update(cx, |panel, cx| panel.pick(choice, window, cx));
+    }
+
+    pub(super) fn result_below_cards(&self, cx: &App) -> Option<(String, bool)> {
+        self.choices.read(cx).result_below_cards(cx)
+    }
+
+    fn selected_choice(&self, cx: &App) -> Option<SimpleChoice> {
+        self.choices.read(cx).selected_choice(cx)
+    }
+
+    fn custom_open(&self, cx: &App) -> bool {
+        self.choices.read(cx).custom_open()
+    }
+
+    pub(super) fn open_custom(&mut self, cx: &mut Context<Self>) {
+        self.choices.update(cx, |panel, cx| panel.show_custom(cx));
+    }
+}
 
 /// The mock with a mode another program can change, and optionally no sensor
 /// that reads.
@@ -155,9 +186,8 @@ fn maximum_fans_is_refused_when_no_sensor_reads(cx: &mut TestAppContext) {
     start(cx, |cx| crate::backend::init_with(Arc::new(backend), cx));
     let (page, cx) = open(cx);
 
-    let refused = page.update(cx, |page, cx| {
-        let data = page.data.clone()?;
-        request_for(SimpleChoice::MaximumFans, &data, cx)?.err()
+    let refused = page.update(cx, |_, cx| {
+        request_for(SimpleChoice::MaximumFans, cx)?.err()
     });
 
     assert_eq!(refused, Some("No temperature sensor has a reading."));
@@ -243,7 +273,21 @@ fn every_card_is_reached_and_pressed_with_the_keyboard(cx: &mut TestAppContext) 
     assert!(asking(cx), "Maximum fans");
     close(cx);
     enter_on(4, cx);
-    assert!(page.update(cx, |page, _| page.custom_open), "Custom");
+    assert!(page.update(cx, |page, cx| page.custom_open(cx)), "Custom");
+}
+
+/// The panel holds the flag, and the page draws the part it opens.
+#[gpui_kit::test]
+fn pressing_custom_draws_the_rest_of_the_page(cx: &mut TestAppContext) {
+    start(cx, crate::backend::init);
+    let (page, cx) = open(cx);
+    assert!(cx.debug_bounds("custom-part").is_none());
+
+    pick(&page, SimpleChoice::Custom, cx);
+    assert!(cx.debug_bounds("custom-part").is_some());
+
+    pick(&page, SimpleChoice::Custom, cx);
+    assert!(cx.debug_bounds("custom-part").is_none());
 }
 
 fn confirm_and_wait(cx: &mut VisualTestContext, done: impl Fn(&Control) -> bool) {
@@ -317,12 +361,12 @@ fn a_page_opened_on_running_curves_shows_custom_until_closed(cx: &mut TestAppCon
     until(&mut cx.cx, Control::curves_confirmed);
 
     let (second, cx) = open(&mut cx.cx);
-    assert!(second.update(cx, |page, _| page.custom_open));
+    assert!(second.update(cx, |page, cx| page.custom_open(cx)));
     pick(&second, SimpleChoice::Custom, cx);
     cx.update(|_, cx| service::send(Request::Refresh, cx));
     cx.run_until_parked();
 
-    assert!(!second.update(cx, |page, _| page.custom_open));
+    assert!(!second.update(cx, |page, cx| page.custom_open(cx)));
 }
 
 #[gpui_kit::test]
@@ -482,13 +526,10 @@ fn all_four_cards_work_at_the_first_start_of_a_measured_model(cx: &mut TestAppCo
     cx.update(service::single_copy_held);
     let (page, cx) = open(cx);
 
-    let refused = page.update(cx, |page, cx| {
-        let data = page.data.clone();
-        SimpleChoice::ALL.map(|choice| {
-            data.as_ref()
-                .and_then(|data| request_for(choice, data, cx)?.err())
-        })
+    let refused = page.update(cx, |_, cx| {
+        SimpleChoice::ALL.map(|choice| request_for(choice, cx)?.err())
     });
+    assert!(page.update(cx, |page, _| page.data.is_some()));
     assert_eq!(refused, [None; 4]);
     pick(&page, SimpleChoice::MaximumFans, cx);
     press("tab enter", cx);

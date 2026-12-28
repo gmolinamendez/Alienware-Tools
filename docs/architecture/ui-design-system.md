@@ -486,6 +486,14 @@ says what to change, in the user's words, not the write guard's.
 
 Device effects is a section under the general column.
 
+**Power and fans.** A profile keeps one cooling choice, shown as the four cards of the Fans tab,
+two by two: Quiet, Balanced, Maximum fans, Custom. The marked card is what the profile keeps,
+never what the computer is doing, and picking one changes nothing on the computer. Until a choice
+is made no card is marked and the page asks for one. Quiet and Balanced set the plugged-in mode
+and leave the profile's curves where they are. Custom opens the plugged-in mode menu and lists the
+profile's curves, or says that the shared ones are used. No battery mode is offered until it can
+be applied.
+
 ### 4.5 Settings
 
 A 200 wide section list (Application, Monitoring, Cooling, Lighting, Battery, Shortcuts, System,

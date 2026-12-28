@@ -153,3 +153,22 @@ fn names_from_the_table_are_marked_unchecked() {
     assert!(!completed(MODEL, vec![named(0), named(1), named(2)]).names_unchecked);
     assert!(!completed(None, vec![light(0, "")]).names_unchecked);
 }
+
+#[test]
+fn an_absent_controller_gets_no_lights_no_group_and_no_keyboard_note() {
+    let mut inventory = LightingInventory {
+        devices: vec![DetectedDevice {
+            api_version: None,
+            ..controller(Vec::new())
+        }],
+        zones: Vec::new(),
+        keyboard_not_found: false,
+        names_unchecked: false,
+    };
+
+    complete(MODEL, &mut inventory);
+
+    assert!(inventory.devices[0].lights.is_empty());
+    assert!(inventory.zones.is_empty());
+    assert!(!inventory.keyboard_not_found && !inventory.names_unchecked);
+}

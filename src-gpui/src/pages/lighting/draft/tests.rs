@@ -94,3 +94,19 @@ fn only_connected_power_button_lights_are_offered() {
     assert_eq!(offered.iter().map(|a| a.light).collect::<Vec<_>>(), [1]);
     assert!(power_buttons(&inventory(None)).is_empty());
 }
+
+#[test]
+fn anything_beyond_one_colour_is_announced_while_effects_are_closed() {
+    let mut chain = ChainDraft::default();
+    assert_eq!(chain.hidden_effects(), None);
+
+    chain.edit(|action| action.effect = Effect::Pulse);
+    assert!(chain.hidden_effects().is_some());
+
+    chain.add();
+    let text = chain.hidden_effects().unwrap_or_default();
+    assert!(
+        text.contains("2 effect steps") && text.contains("step 2"),
+        "{text}"
+    );
+}

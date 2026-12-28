@@ -1,7 +1,7 @@
 use alien_core::{DetectedZone, Effect, EffectSpeed};
 use gpui_kit::component::IndexPath;
 use gpui_kit::component::select::{SelectEvent, SelectState};
-use gpui_kit::{App, Entity, SharedString, TestAppContext, VisualTestContext};
+use gpui_kit::{App, Entity, Modifiers, SharedString, TestAppContext, VisualTestContext};
 
 use super::*;
 
@@ -25,6 +25,24 @@ fn the_first_zone_is_selected_and_drawn(cx: &mut TestAppContext) {
         assert_eq!(page.lights.status, Status::Ready);
         assert_eq!(page.zone, Some(1));
     });
+}
+
+#[gpui_kit::test]
+fn the_effect_steps_stay_closed_until_asked_for(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    assert!(cx.debug_bounds("effects").is_none());
+
+    let toggle = cx
+        .debug_bounds("effects-toggle")
+        .map(|bounds| bounds.center());
+    assert!(toggle.is_some(), "no Effects button");
+    if let Some(toggle) = toggle {
+        cx.simulate_click(toggle, Modifiers::none());
+        cx.run_until_parked();
+    }
+
+    assert!(cx.debug_bounds("effects").is_some());
+    page.update(cx, |page, _| assert!(page.effects_open));
 }
 
 #[gpui_kit::test]

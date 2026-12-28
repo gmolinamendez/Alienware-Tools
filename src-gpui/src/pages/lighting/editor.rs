@@ -1,5 +1,7 @@
-//! The strip under the grid: the actions of the selected zone's chain.
+//! The strip under the grid: the colour of the selected zone and, under
+//! "Effects", the steps of its chain.
 
+use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::color_picker::ColorPicker;
 use gpui_kit::component::select::Select;
@@ -30,16 +32,17 @@ impl Page {
             let inventory = self.lights.inventory.as_ref()?;
             zone_refusal(inventory, draft)
         });
-        let body = draft.map(|chain| self.chain_editor(&chain, window, cx).into_any_element());
+        let body = draft.map(|chain| self.zone_editor(&chain, window, cx).into_any_element());
         let reveal = &self.reveals.strip;
-        let header = reveal.block("reveal-effect", window, cx);
+        let header = reveal.block("reveal-apply", window, cx);
         let refusal = refusal.map(|reason| note(reason, cx));
         let locked = note(NO_WRITES, cx);
         let theme = cx.theme();
         div()
             .id("editor-strip")
             .track_scroll(&reveal.scroll)
-            .h(layout.strip)
+            // Closed, the strip is as tall as its two rows.
+            .when(self.effects_open, |strip| strip.h(layout.strip))
             .flex_none()
             .overflow_y_scroll()
             .p(SPACE_3)
@@ -54,15 +57,61 @@ impl Page {
                 header
                     .flex()
                     .items_center()
+                    .justify_between()
                     .gap(SPACE_3)
-                    .child(heading("Effect"))
-                    .child(div().flex_1().min_w_0().children(refusal).child(locked))
+                    .child(heading("Colour"))
                     .child(apply),
             )
+            // Below the button, which shows its own reason beside it when
+            // focused: beside it, these lines would be squeezed to nothing.
+            .children(refusal)
+            .child(locked)
             .map(|strip| match body {
                 Some(body) => strip.child(body),
-                None => strip.child(note("Select a zone to edit its effect.", cx)),
+                None => strip.child(note("Select a zone to choose its colour.", cx)),
             })
+    }
+
+    fn zone_editor(
+        &self,
+        chain: &ChainDraft,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let open = self.effects_open;
+        let chevron = if open {
+            IconName::ChevronDown
+        } else {
+            IconName::ChevronRight
+        };
+        let toggle = secondary_button("effects-toggle", "Effects", cx)
+            .icon(chevron)
+            .on_click(cx.listener(|page, _, _, cx| {
+                page.effects_open = !page.effects_open;
+                cx.notify();
+            }));
+        let row = self.reveals.strip.block("reveal-colour", window, cx);
+        // Closed, the steps are out of sight, so say that Apply would send them.
+        let hidden = (!open).then(|| chain.hidden_effects()).flatten();
+        let editor = open.then(|| self.chain_editor(chain, window, cx).into_any_element());
+        div()
+            .flex()
+            .flex_col()
+            .gap(SPACE_2)
+            .child(
+                row.flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(SPACE_3)
+                    .child(ColorPicker::new(&self.controls.colour).label("Colour"))
+                    .child(
+                        div()
+                            .debug_selector(|| "effects-toggle".into())
+                            .child(toggle),
+                    ),
+            )
+            .children(hidden.map(|text| note(text, cx)))
+            .children(editor)
     }
 
     fn chain_editor(
@@ -84,9 +133,10 @@ impl Page {
         let controls = &self.controls;
         let reveal = &self.reveals.strip;
         let actions = reveal.block("reveal-actions", window, cx);
-        let effect = reveal.block("reveal-colour", window, cx);
+        let effect = reveal.block("reveal-effect", window, cx);
         let timing = reveal.block("reveal-timing", window, cx);
         div()
+            .debug_selector(|| "effects".into())
             .flex()
             .flex_col()
             .gap(SPACE_2)
@@ -106,18 +156,11 @@ impl Page {
                     .child(remove),
             )
             .child(
-                effect
-                    .flex()
-                    .items_center()
-                    .gap(SPACE_3)
-                    .child(
-                        div().w(sizes::SELECT_WIDTH).child(
-                            Select::new(&controls.effect)
-                                .large()
-                                .accessibility_label("Effect"),
-                        ),
-                    )
-                    .child(ColorPicker::new(&controls.colour).label("Colour")),
+                effect.w(sizes::SELECT_WIDTH).child(
+                    Select::new(&controls.effect)
+                        .large()
+                        .accessibility_label("Effect"),
+                ),
             )
             .when(chain.is_timed(), |editor| {
                 editor.child(

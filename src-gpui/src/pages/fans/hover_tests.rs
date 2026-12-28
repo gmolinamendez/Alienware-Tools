@@ -31,7 +31,7 @@ fn every_control_reached_by_keyboard_explains_itself(cx: &mut TestAppContext) {
     cx.simulate_resize(size(px(1280.), px(900.)));
     page.update_in(cx, |page, window, cx| {
         window.activate_window();
-        page.custom_open = true;
+        page.open_custom(cx);
         page.draft.set_active(0, true);
         page.after_edit(Ok(()), window, cx);
     });

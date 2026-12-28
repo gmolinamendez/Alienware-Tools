@@ -349,7 +349,7 @@ still reports control.
 
 ```
 | tile CPU | tile GPU | tile Board | tile Fans |        row A
-| power modes                                  |        row B
+| power mode                                   |        row B
 | temperature history (8 cols)   | cooling summary |    row C
 | lighting summary               | (4 cols)        |    row D
 ```
@@ -360,7 +360,11 @@ still reports control.
 | Row C and D left | width 828 | width 1240 |
 | Right column | 408 wide | 616 wide |
 
-The power modes come second because they matter most; the page scrolls.
+The power mode comes second because it matters most; the page scrolls.
+
+The power mode card shows only the mode the computer is in: its name, one sentence and the three
+estimated ratings (section 4.2), then "Change it on Fans." Nothing in it can be pressed. A mode
+the computer did not report is said in words, never guessed.
 
 A temperature tile says in words how the value stands, with the meter thresholds (section 3):
 "Normal", "Warm" from 80 °C, "Hot" from 95 °C, the last two also with colour and an icon. An

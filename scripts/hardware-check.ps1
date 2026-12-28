@@ -34,7 +34,7 @@ $HighestPossible = 150
 $ProcessorName = '\bCPU\b|\bI[3579]\b|Ryzen|\bCore(\(TM\))? Ultra\b'
 $impossibleSensors = @{}
 $SlowestAllowedMs = 5000
-$Reopen = 'Open the old AlienFan app again now.'
+$Reopen = 'You are done with this check. Open the old AlienFan app again now.'
 $Restore = 'In it you can then tick "Restore power mode" and pick your own mode again, if you want to.'
 
 # Not Get-FileHash: it is missing when this shell was started from PowerShell 7.
@@ -55,6 +55,14 @@ function Show-Step([string]$text) {
 }
 
 function Stop-Check([string]$reason) { throw "STOP: $reason" }
+
+# Error texts can carry paths, and paths carry the user name.
+function Hide-Private([string]$text) {
+    foreach ($private in @($env:USERPROFILE, $env:USERNAME, $env:COMPUTERNAME)) {
+        if ($private) { $text = $text -ireplace [regex]::Escape($private), '(removed)' }
+    }
+    return $text
+}
 
 # Runs the tool once and returns its output and how long it took.
 function Invoke-Tool([string[]]$commands) {
@@ -147,15 +155,33 @@ function Add-Timings([string]$what, [int[]]$times) {
     Add-Line ("{0}: {1} runs, min {2} ms, median {3} ms, p95 {4} ms, max {5} ms" -f $what, $sorted.Count, $sorted[0], (& $at 0.5), (& $at 0.95), $sorted[-1])
 }
 
+# One entry of the firmware's table. A rehearsal takes it from a list instead.
+function Get-TableValue($awcc, [int]$position) {
+    if ($Rehearsal) {
+        $values = @($env:STANDIN_TABLE -split ',')
+        if ($position -ge $values.Count) { throw 'Generic failure' }
+        return [int]$values[$position]
+    }
+    return (Invoke-CimMethod -InputObject $awcc -MethodName Thermal_Information -Arguments @{ arg2 = [uint32](3 + 256 * $position) } -OperationTimeoutSec 5).argr
+}
+
 # The index of each power mode, asked the way the tool asks it. Reads only.
 function Add-PowerModeTable {
-    $awcc = Get-CimInstance -Namespace root\WMI -ClassName AWCCWmiMethodFunction -OperationTimeoutSec 5 | Select-Object -First 1
-    if ($null -eq $awcc) { Stop-Check 'the power mode table could not be read.' }
+    $awcc = $null
+    if (-not $Rehearsal) {
+        $awcc = Get-CimInstance -Namespace root\WMI -ClassName AWCCWmiMethodFunction -OperationTimeoutSec 5 | Select-Object -First 1
+        if ($null -eq $awcc) { Stop-Check 'the power mode table could not be read.' }
+    }
     Add-Line 'Power mode index -> ID'
     Add-Line '0 -> 0x00 (Manual)'
     $index = 1
     for ($i = 0; $i -lt 64; $i++) {
-        $value = (Invoke-CimMethod -InputObject $awcc -MethodName Thermal_Information -Arguments @{ arg2 = [uint32](3 + 256 * $i) } -OperationTimeoutSec 5).argr
+        # Some firmware fails past its last entry instead of answering.
+        try { $value = Get-TableValue $awcc $i }
+        catch {
+            if ($index -eq 1) { throw }
+            break
+        }
         if ($null -eq $value -or $value -eq 0 -or $value -eq -1 -or $value -eq [uint32]::MaxValue) { break }
         if ($value -ge 0xA0 -and $value -lt 0x100) {
             Add-Line ('{0} -> 0x{1:X2}' -f $index, $value)
@@ -192,10 +218,8 @@ function Test-Start {
     Add-Line 'One full reading:'
     $reads[0].Lines | Where-Object { $_ -match '^(Fan|Power mode|G-mode|Current )|^[^:]+: -?\d+$' } | ForEach-Object { Add-Line "  $_" }
 
-    if (-not $Rehearsal) {
-        Add-PowerModeTable
-        Add-LastPowerStage
-    }
+    if (-not $Rehearsal -or $env:STANDIN_TABLE) { Add-PowerModeTable }
+    if (-not $Rehearsal) { Add-LastPowerStage }
     Add-Line 'Lighting tool: not run by this script.'
 }
 
@@ -269,7 +293,12 @@ function Test-Cost {
 
 # Refuses to go on unless the tool is exactly the released one, and returns the copy to run.
 function Open-Tool {
-    if (-not (Test-Path -LiteralPath $ToolPath -PathType Leaf)) { Stop-Check 'alienfan-cli.exe was not found.' }
+    # Anything typed after the script name arrives here, even a full stop.
+    $name = if ($Rehearsal) { 'alienfan-cli.cmd' } else { 'alienfan-cli.exe' }
+    if ($ToolPath -notmatch '^[A-Za-z]:[\\/]' -or (Split-Path -Leaf $ToolPath) -ne $name) {
+        Stop-Check "'$ToolPath' was given as the tool, and it is not the full path of alienfan-cli.exe. Type nothing after the script name."
+    }
+    if (-not (Test-Path -LiteralPath $ToolPath -PathType Leaf)) { Stop-Check "alienfan-cli.exe was not found at '$ToolPath'." }
     if ($Rehearsal) {
         $hash = Get-Sha256 (Resolve-Path -LiteralPath $ToolPath).ProviderPath
         if ($hash -eq $ReleaseSha256 -or $hash -ne $StandInSha256) { Stop-Check 'a rehearsal runs only the stand-in it was given.' }
@@ -288,13 +317,17 @@ function Open-Tool {
 }
 
 function Assert-Ready {
-    if ($Rehearsal) { return }
+    $close = 'Close the old app (tray icon, Exit), then run this again.'
+    if ($Rehearsal) {
+        if ($env:STANDIN_OLD_APP) { Stop-Check $close }
+        return
+    }
     $me = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
     if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
         Stop-Check 'this window is not an administrator window. See the two lines at the top of the script.'
     }
     if (Get-Process -Name 'alienfan-gui' -ErrorAction SilentlyContinue) {
-        Stop-Check 'the old AlienFan app is still running. In it: untick "Restore power mode" in Settings, choose Level 160, then Exit.'
+        Stop-Check $close
     }
 }
 
@@ -312,11 +345,13 @@ $script:FastPolls = if ($Rehearsal) { 2 } else { 10 }
 # What stays if the script is stopped with Ctrl+C.
 $outcome = 'STOP: the check was interrupted.'
 $failed = $true
+$started = $false
 try {
     Add-Line 'Alienware read-only hardware check'
     Add-Line "Date: $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
     Assert-Ready
     $script:Tool = Open-Tool
+    $started = $true
     Test-Start
     Test-SleepingGpu
     Test-Cost
@@ -329,10 +364,14 @@ catch {
 }
 finally {
     # Said first, so that a result file that cannot be written hides none of it.
+    $outcome = Hide-Private $outcome
     Write-Host ''
     Write-Host $outcome
-    Write-Host $Reopen -ForegroundColor Yellow
-    Write-Host $Restore
+    # A check that never started leaves the old app as it was.
+    if ($started) {
+        Write-Host $Reopen -ForegroundColor Yellow
+        Write-Host $Restore
+    }
     if ($script:WorkFolder) {
         Remove-Item -LiteralPath $script:WorkFolder -Recurse -Force -ErrorAction SilentlyContinue
         if (Test-Path -LiteralPath $script:WorkFolder) {
@@ -344,13 +383,11 @@ finally {
 
     Add-Line ''
     Add-Line $outcome
-    Add-Line $Reopen
-    Add-Line $Restore
-    # Error texts can carry paths, and paths carry the user name.
-    $text = $report -join "`r`n"
-    foreach ($private in @($env:USERPROFILE, $env:USERNAME, $env:COMPUTERNAME)) {
-        if ($private) { $text = $text -ireplace [regex]::Escape($private), '(removed)' }
+    if ($started) {
+        Add-Line $Reopen
+        Add-Line $Restore
     }
+    $text = Hide-Private ($report -join "`r`n")
     $file = Join-Path $OutputFolder ("alien-hardware-check-{0}.txt" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
     try {
         Set-Content -LiteralPath $file -Value $text -Encoding UTF8

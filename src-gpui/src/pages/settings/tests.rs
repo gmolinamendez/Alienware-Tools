@@ -313,6 +313,20 @@ fn monitoring_that_is_off_can_be_turned_on_again(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_page_says_it_saves_by_itself_only_when_it_can(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::Normal, cx);
+    page.update(cx, |page, cx| assert_eq!(page.about_saving(cx), None));
+
+    let folder = std::env::temp_dir().join(format!("alien-saves-{}", std::process::id()));
+    cx.executor().allow_parking();
+    cx.update(|_, cx| service::init(Some(Store::new(folder.clone())), cx));
+    cx.run_until_parked();
+
+    page.update(cx, |page, cx| assert!(page.about_saving(cx).is_some()));
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[gpui_kit::test]
 fn a_file_that_cannot_be_used_blocks_changes(cx: &mut TestAppContext) {
     let folder = std::env::temp_dir().join(format!("alien-settings-{}", std::process::id()));
     assert!(std::fs::create_dir_all(&folder).is_ok());

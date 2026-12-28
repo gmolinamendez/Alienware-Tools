@@ -2,8 +2,11 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::Duration;
 
-use alien_backend::{BackendError, MockBackend, ReadBackend};
+use alien_backend::{
+    BackendError, Command, MockBackend, PlanBoost, PlanWrite, ReadBackend, ThermalWriter, Written,
+};
 use alien_core::{
     Capabilities, CpuBoost, LightingInventory, TccReading, TemperatureReading, ThermalSnapshot,
     XmpProfile,
@@ -20,6 +23,7 @@ use super::overclocking::{
     Entry, limit_change, limit_lines, profile_change, profile_lines, typed_limit,
 };
 use super::processor::{boost_change, boost_request, mode_name, warns_off};
+use crate::control_ui::written;
 use crate::service::{self, Request, Setting, WriteOutcome};
 
 /// The mock with a different boost reading, and optionally a crowded machine.
@@ -339,6 +343,10 @@ fn a_refused_profile_says_why_beside_it(cx: &mut TestAppContext) {
     cx.update(|cx| {
         assert!(write_line(Setting::Xmp, cx).is_some());
         assert!(write_line(Setting::Tcc, cx).is_none());
+        let service = service::state(cx);
+        let write = service.read(cx).control().last_write_of(Setting::Xmp);
+        let said = write.map(written).unwrap_or_default();
+        assert!(said.contains("Turn control off and on again"), "{said}");
     });
 }
 
@@ -406,4 +414,103 @@ fn a_confirmed_value_is_written_and_the_old_one_is_offered(cx: &mut TestAppConte
         assert_eq!(page.overclocking.limit_before.get(), Some(100));
     });
     assert!(cx.debug_bounds("limit-back").is_some());
+}
+
+/// The mock, which refuses every temperature limit and names its range.
+#[derive(Default)]
+struct Strict(MockBackend);
+
+impl ReadBackend for Strict {
+    fn capabilities(&self) -> Result<Capabilities, BackendError> {
+        self.0.capabilities()
+    }
+
+    fn thermal_snapshot(&self) -> Result<ThermalSnapshot, BackendError> {
+        self.0.thermal_snapshot()
+    }
+
+    fn lighting_inventory(&self) -> Result<LightingInventory, BackendError> {
+        self.0.lighting_inventory()
+    }
+
+    fn cpu_boost(&self) -> Result<CpuBoost, BackendError> {
+        self.0.cpu_boost()
+    }
+}
+
+impl ThermalWriter for Strict {
+    fn write(&self, _: &Command) -> Result<Written, BackendError> {
+        Err(BackendError::TccOutOfRange { min: 80, max: 100 })
+    }
+
+    fn plan_boost(&self, plan: Option<&str>) -> Result<PlanBoost, BackendError> {
+        self.0.plan_boost(plan)
+    }
+
+    fn write_plan(&self, write: &PlanWrite) -> Result<(), BackendError> {
+        self.0.write_plan(write)
+    }
+
+    fn settled_snapshot(&self) -> Result<ThermalSnapshot, BackendError> {
+        self.0.settled_snapshot()
+    }
+
+    fn loop_snapshot(&self) -> Result<ThermalSnapshot, BackendError> {
+        self.0.loop_snapshot()
+    }
+
+    fn max_read_time(&self) -> Duration {
+        self.0.max_read_time()
+    }
+
+    fn g_mode_return_index(&self) -> u8 {
+        self.0.g_mode_return_index()
+    }
+}
+
+#[gpui_kit::test]
+fn a_refused_limit_turns_the_field_into_a_slider(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(cx);
+        crate::backend::init_with_writer(Arc::new(Strict::default()), cx);
+        service::init(None, cx);
+        allow_overclocking(cx);
+    });
+    let (page, cx) = cx.add_window_view(Page::new);
+    cx.update(|_, cx| {
+        service::single_copy_held(cx);
+        service::send(Request::EnableControl, cx);
+    });
+    page.update(cx, |page, cx| {
+        page.custom_open = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    cx.update(|_, cx| service::send(Request::ApplyTcc { celsius: 20 }, cx));
+    cx.run_until_parked();
+
+    page.update(cx, |page, cx| {
+        // The limit that was there is still the one in the field.
+        assert_eq!(entered(page, cx), Some((true, Some(100))));
+    });
+}
+
+#[gpui_kit::test]
+fn the_arrow_keys_change_what_apply_would_send(cx: &mut TestAppContext) {
+    let (page, cx) = page(Machine::new(boost(2, 2)), cx);
+    page.update_in(cx, |page, window, cx| {
+        if let Some(limit) = &page.overclocking.limit
+            && let Entry::Typed(input) = &limit.entry
+        {
+            input.focus_handle(cx).focus(window, cx);
+        }
+    });
+
+    press("down down up", cx);
+
+    page.update(cx, |page, cx| {
+        assert_eq!(entered(page, cx), Some((false, Some(99))));
+    });
 }

@@ -237,13 +237,13 @@ impl Page {
             .flex()
             .flex_col()
             .gap(SPACE_1)
+            .child(label)
             .child(explain(
                 "explain-profile",
                 label,
                 texts::MEMORY_PROFILE,
-                div().child(label),
-            ))
-            .child(Select::new(&menu.state).accessibility_label(label));
+                Select::new(&menu.state).accessibility_label(label),
+            ));
         let apply = apply_button("apply-profile", "Apply profile", request, window, cx);
         let apply = self
             .reveal

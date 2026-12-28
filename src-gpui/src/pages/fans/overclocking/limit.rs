@@ -1,7 +1,9 @@
 //! The temperature limit field: a number until the lowest value is known,
 //! then a slider over the known range. No lowest value is ever guessed.
 
-use gpui_kit::component::input::{InputEvent, InputState, NumberInput};
+use gpui_kit::component::input::{
+    InputEvent, InputState, NumberInput, NumberInputEvent, StepAction,
+};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, Context, Entity, Subscription, Window, div};
@@ -22,7 +24,7 @@ pub(in crate::pages::fans) struct LimitField {
     max: u8,
     /// The limit the machine reported when last looked at.
     read: u8,
-    _changed: Subscription,
+    _changed: Vec<Subscription>,
 }
 
 /// A typed number that can be sent: nothing above the known highest value.
@@ -47,13 +49,28 @@ impl LimitField {
                     SliderField::new(label, "°C", bounds, current.into(), window, cx)
                 });
                 let changed = cx.subscribe(&field, |_, _, _: &DraftChanged, cx| cx.notify());
-                (Entry::Slider(field), changed)
+                (Entry::Slider(field), vec![changed])
             }
             None => {
                 let input =
                     cx.new(|cx| InputState::new(window, cx).default_value(current.to_string()));
-                let changed = cx.subscribe(&input, |_, _, _: &InputEvent, cx| cx.notify());
-                (Entry::Typed(input), changed)
+                // With its default step the input rewrites its text without
+                // telling anyone. Without one it reports the key press.
+                input.update(cx, |input, cx| input.set_step(None, window, cx));
+                let typed = cx.subscribe(&input, |_, _, _: &InputEvent, cx| cx.notify());
+                let stepped =
+                    cx.subscribe_in(&input, window, move |_, input, event, window, cx| {
+                        let NumberInputEvent::Step(action) = event;
+                        let shown = typed_limit(&input.read(cx).value(), max).unwrap_or(current);
+                        let next = match action {
+                            StepAction::Increment => shown.saturating_add(1),
+                            StepAction::Decrement => shown.saturating_sub(1),
+                        };
+                        let next = next.clamp(1, max).to_string();
+                        input.update(cx, |input, cx| input.set_value(next, window, cx));
+                        cx.notify();
+                    });
+                (Entry::Typed(input), vec![typed, stepped])
             }
         };
         Self {

@@ -228,18 +228,16 @@ impl Page {
                     .flex()
                     .flex_col()
                     .gap(SPACE_1)
+                    .child(SUPPLIES[row])
                     .child(explain(
                         ("explain-boost", row),
                         SUPPLIES[row],
                         texts::CPU_BOOST,
-                        div().child(SUPPLIES[row]),
-                    ))
-                    .child(
                         Select::new(&menus[row].state)
                             .accessibility_label(SUPPLIES[row])
                             .menu_width(MENU_WIDTH)
                             .menu_max_h(MENU_HEIGHT),
-                    )
+                    ))
                     .children(sentence.map(|mode| note(mode.1.to_owned())))
                     .children(off)
                     .child(note(format!("Now: {}", mode_name(current[row]))))

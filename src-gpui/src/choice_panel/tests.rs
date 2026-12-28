@@ -11,7 +11,7 @@ use gpui_kit::{Entity, KeyUpEvent, Keystroke, TestAppContext, VisualTestContext}
 
 use super::{ChoicePanel, Custom};
 use crate::components::simple_choices::SimpleChoice;
-use crate::service::{self, Control, Phase};
+use crate::service::{self, Control, Phase, Request};
 
 /// A measured model, so that all four cards work from the first start.
 fn start(cx: &mut TestAppContext) {
@@ -145,4 +145,36 @@ fn custom_elsewhere_writes_nothing_and_opens_it_on_the_fans_page(cx: &mut TestAp
     // The Fans page is built the first time it is shown, so after the press.
     let fans = cx.update(|_, cx| cx.new(|cx| ChoicePanel::new(Custom::Here, cx)));
     assert!(fans.update(cx, |panel, _| panel.custom_open()));
+}
+
+#[gpui_kit::test]
+fn ratings_show_for_a_rated_mode_and_not_while_curves_run(cx: &mut TestAppContext) {
+    start(cx);
+    let (panel, cx) = open(Custom::OnFans, cx);
+    assert!(cx.debug_bounds("ratings").is_some());
+
+    pick(&panel, SimpleChoice::MaximumFans, cx);
+    press("tab enter", cx);
+    until(&mut cx.cx, Control::fans_at_full);
+
+    assert!(cx.debug_bounds("ratings").is_none());
+}
+
+#[gpui_kit::test]
+fn an_old_reading_has_no_ratings(cx: &mut TestAppContext) {
+    start(cx);
+    let (_panel, cx) = open(Custom::OnFans, cx);
+
+    cx.update(|_, cx| {
+        let service = service::state(cx);
+        let mut settings = service.read(cx).config().config().settings.clone();
+        settings.monitoring.enabled = false;
+        service::send(Request::ChangeSettings(Box::new(settings)), cx);
+    });
+    cx.run_until_parked();
+    // The page redraws it; here the test does.
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("ratings").is_none());
 }

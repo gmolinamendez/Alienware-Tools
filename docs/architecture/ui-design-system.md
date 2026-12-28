@@ -364,7 +364,9 @@ The four choices come second because they matter most; the page scrolls.
 
 The "Power mode" card holds the four choices of the Fans tab (section 4.2), with the same one
 confirmation and result line. Under the cards, "Now:" names the mode the computer is in, also when
-it is none of the four. "Custom" goes to the Fans tab with its Custom part open. Before the first
+it is none of the four. Below it, three short bars rate that mode for noise, performance and heat
+out of 5, marked "Estimated" (section 4.2); there are none for Maximum fans, your own curves, a mode
+without an estimate or an old reading. "Custom" goes to the Fans tab with its Custom part open. Before the first
 reading the card shows why it has nothing yet, and no choice.
 
 A temperature tile says in words how the value stands, with the meter thresholds (section 3):

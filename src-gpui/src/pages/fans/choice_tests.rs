@@ -43,7 +43,7 @@ impl Page {
         self.choices.read(cx).custom_open()
     }
 
-    pub(super) fn open_custom(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::pages) fn open_custom(&mut self, cx: &mut Context<Self>) {
         self.choices.update(cx, |panel, cx| panel.show_custom(cx));
     }
 }

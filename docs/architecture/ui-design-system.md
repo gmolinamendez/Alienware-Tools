@@ -31,7 +31,7 @@ home in the five tabs; the placement given is a proposal.
 | Rename a power mode (not Manual, not G-Mode) | Fans, mode bar menu | |
 | Separate power mode on AC and on battery | Fans, mode bar | Backend field `powerStageDC` |
 | CPU boost mode, AC and battery | Fans, Processor card. **Flag** (Windows setting, not fan) | Off, Enabled, Aggressive, Efficient, Efficient aggressive |
-| CPU temperature limit (TCC), in °C | Fans, Overclocking card. **Flag** | Range `maxTCC - maxOffset` to `maxTCC`. The device reports only the maximum, so the minimum is an estimate (maximum - 15, or the current value if lower) until a refused write names it |
+| CPU temperature limit (TCC), in °C | Fans, Overclocking card. **Flag** | Range `maxTCC - maxOffset` to `maxTCC`. The device reports only the maximum: until a refused write names the range, the value is typed and no lowest value is guessed. A slider covers the range afterwards |
 | XMP memory profile | Fans, Overclocking card. **Flag** | 0, 1 or 2 |
 | Maximum boost calibration, stoppable | Fans, curve toolbar | Takes minutes; drives the fan |
 | Restore default boost | Fans, curve toolbar | Sets the fan's maximum boost to 100 |
@@ -624,9 +624,12 @@ opens under Custom and can be closed again; running user curves open it.
 fan settings. Opening the app puts it back and applies nothing. A damaged one, or one whose sensor
 has moved, is named on the page, left out, and kept in the file until a new curve takes its place.
 
-**First version.** The
-Overclocking card is hidden and the CPU boost Apply is locked with "Changing this is not available
-yet.", until the app can write them. Curve Apply is locked while a fan has no curve.
+**First version.** Curve Apply is locked while a fan has no curve.
+
+**CPU settings.** The Overclocking card shows only with the setting on, on a computer that has a
+temperature limit or XMP. Each of its confirmations says that the value stays after control is
+turned off, that whether it stays after a restart is not known, and how to put the old value back.
+The old value is remembered while the app runs.
 
 **Power mode menu.** The modes the machine reports, without Manual: manual fan mode is reached only
 through Maximum fans and curves. While curves run nothing is preselected.
@@ -840,9 +843,8 @@ override every other rule in this document, including the pause-when-hidden rule
   notification says why: "Cooling control was turned off before sleep." or "Cooling control was
   turned off on battery power."
 
-**Applying a curve** asks first and needs a normal power mode to go back to (6.1). Until the
-service writes them, the Apply buttons for CPU boost mode, TCC and XMP stay locked while control is
-on, with the tooltip "Not ready yet".
+**Applying a curve** asks first and needs a normal power mode to go back to (6.1). The CPU boost
+Apply needs a mode for both supplies, and is locked while a boost write runs.
 
 **Turning off "Read temperatures and fan speeds"** (Settings) while cooling control is enabled
 first turns control off through disable. Monitoring stops only after the computer has left manual

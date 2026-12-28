@@ -1,25 +1,27 @@
-//! The file, at version 2. Every value goes through the `alien-core` types, so
+//! The file, at version 3. Every value goes through the `alien-core` types, so
 //! a loaded file is held to the same rules as the app.
 //!
 //! To add to the file later, raise `VERSION` and give each new field
 //! `#[serde(default)]`, so that older files still load. An older app then
 //! refuses the newer file and leaves it alone.
 
+mod cooling;
 mod lights;
 mod modes;
 
 use alien_core::{
-    AppConfig, AppSettings, CurveData, FanSettings, PowerModes, Profile, ProfileError, Profiles,
-    RefreshRate, SavedCurve, Triggers,
+    AppConfig, AppSettings, CoolingChoice, CurveData, FanSettings, PowerModes, Profile,
+    ProfileError, Profiles, RefreshRate, SavedCurve, Triggers,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::LoadError;
+use cooling::CoolingFile;
 use lights::LightFile;
 use modes::ModesFile;
 
 const FIRST_VERSION: u64 = 1;
-const VERSION: u64 = 2;
+const VERSION: u64 = 3;
 
 /// Read first, so that a newer file is not reported as damaged.
 #[derive(Deserialize)]
@@ -56,6 +58,13 @@ struct ProfileFile {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FansFile {
+    /// Since version 3.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "cooling::readable"
+    )]
+    cooling: Option<CoolingFile>,
     power_modes: Option<PowerModesFile>,
     curves: Vec<CurveEntry>,
 }
@@ -180,7 +189,8 @@ fn fans(file: FansFile, lost_curves: &mut usize) -> Result<FanSettings, ProfileE
         ac: modes.ac,
         battery: modes.battery,
     });
-    FanSettings::new(power_modes, curves)
+    let cooling = file.cooling.map(CoolingChoice::from);
+    Ok(FanSettings::new(power_modes, curves)?.with_cooling(cooling))
 }
 
 impl From<&Profile> for ProfileFile {
@@ -209,6 +219,7 @@ impl From<&FanSettings> for FansFile {
             })
         });
         Self {
+            cooling: fans.cooling().map(CoolingFile::from),
             power_modes: fans.power_modes().map(|modes| PowerModesFile {
                 ac: modes.ac,
                 battery: modes.battery,

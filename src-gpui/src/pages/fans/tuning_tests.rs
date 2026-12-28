@@ -533,6 +533,7 @@ fn a_mode_left_by_a_crash_is_said_and_put_back(cx: &mut TestAppContext) {
         crate::theme::init(cx);
         crate::backend::init(cx);
         service::init(Some(store.clone()), cx);
+        service::single_copy_held(cx);
     });
     cx.run_until_parked();
     let (page, cx) = cx.add_window_view(Page::new);
@@ -543,10 +544,7 @@ fn a_mode_left_by_a_crash_is_said_and_put_back(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.debug_bounds("boost-unrestored").is_some());
 
-    cx.update(|_, cx| {
-        service::single_copy_held(cx);
-        service::send(Request::EnableControl, cx);
-    });
+    cx.update(|_, cx| service::send(Request::EnableControl, cx));
     cx.run_until_parked();
     cx.update(|_, cx| service::send(Request::RestoreCpuBoost, cx));
     cx.run_until_parked();

@@ -19,6 +19,8 @@ pub(super) struct Plans {
     /// Commands starting with this fail.
     pub(super) fails: Option<&'static str>,
     hangs: bool,
+    /// Reads fail once something was written.
+    pub(super) blind_after_write: bool,
     /// How long every run takes.
     delay: Duration,
     /// Every run, including reads.
@@ -37,6 +39,7 @@ impl Default for Plans {
                 .into(),
             fails: None,
             hangs: false,
+            blind_after_write: false,
             delay: Duration::ZERO,
             runs: 0,
             gate: None,
@@ -58,6 +61,9 @@ impl Plans {
     fn run(&mut self, args: &[&str]) -> Option<String> {
         let command = args.join(" ");
         if self.fails.is_some_and(|verb| command.starts_with(verb)) {
+            return None;
+        }
+        if self.blind_after_write && args.first() == Some(&"/qh") && !self.writes.is_empty() {
             return None;
         }
         if args.first() != Some(&"/qh") {

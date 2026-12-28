@@ -11,6 +11,9 @@ use super::locked;
 use crate::service::Service;
 use crate::service::control::{LastWrite, Phase, Setting, WriteOutcome};
 
+const NOTHING_TO_PUT_BACK: &str = "The CPU boost mode or the power plan was changed since, \
+                                   so nothing was put back.";
+
 impl Service {
     pub(in crate::service) fn apply_cpu_boost(
         &mut self,
@@ -32,8 +35,11 @@ impl Service {
     /// Puts back what an earlier run changed, like any other write.
     pub(in crate::service) fn restore_cpu_boost(&mut self, cx: &mut Context<Self>) {
         let write = |control: &CoolingControl, permit: &CoolingPermit| {
-            control.restore_unrestored_boost(permit)?;
-            Ok(WriteOutcome::Confirmed)
+            Ok(match control.restore_unrestored_boost(permit)? {
+                Some(Readback::Confirmed(_)) => WriteOutcome::Confirmed,
+                Some(Readback::Differs(_) | Readback::Unknown) => WriteOutcome::Unconfirmed,
+                None => WriteOutcome::NotStarted(NOTHING_TO_PUT_BACK.to_owned()),
+            })
         };
         self.write_boost(write, cx);
     }
@@ -112,7 +118,9 @@ impl Service {
         }
         control.boost_reading = true;
         let backend = self.backend.clone();
-        let cooling = self.driver.cooling().cloned();
+        // Only the single copy: another one's record is not from a crash.
+        let cooling = self.driver.cooling().filter(|_| self.driver.single_copy);
+        let cooling = cooling.cloned();
         let read = cx.background_spawn(async move {
             let unrestored = cooling.is_some_and(|control| control.has_unrestored_boost());
             (backend.cpu_boost(), unrestored)

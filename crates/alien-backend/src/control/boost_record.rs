@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use alien_core::{BoostChange, BoostRecord, CpuBoost};
+use alien_core::{BoostChange, BoostRecord, CpuBoost, Readback};
 
 use super::cpu_boost::{BoostMemory, PlanAction, PlanBoost, Supply};
 use super::{CoolingControl, CoolingPermit};
@@ -77,7 +77,8 @@ impl CoolingControl {
 
     /// Whether the active plan still holds a boost mode that an earlier run
     /// set and never put back. Writes nothing to the computer. Drops from the
-    /// record what was changed since.
+    /// record what was changed since. Other plans are looked at only once
+    /// they are active, so this runs the tool once at most.
     pub fn has_unrestored_boost(&self) -> bool {
         let memory = self.boost_memory();
         // What this run changed is put back when control is turned off.
@@ -88,33 +89,43 @@ impl CoolingControl {
         if record.is_empty() {
             return false;
         }
-        let before = record.clone();
-        for (plan, slots) in &mut record {
-            // A plan that cannot be read says nothing about its values.
-            if let Ok(read) = self.backend.plan_boost(Some(plan)) {
-                keep_ours(slots, read.boost);
+        let Ok(active) = self.backend.plan_boost(None) else {
+            return false;
+        };
+        let Some(slots) = record.get_mut(&active.plan) else {
+            return false;
+        };
+        let before = slots.clone();
+        keep_ours(slots, active.boost);
+        let left = slots.iter().any(Option::is_some);
+        if *slots != before {
+            if !left {
+                record.remove(&active.plan);
             }
-        }
-        record.retain(|_, slots| slots.iter().any(Option::is_some));
-        if record != before {
             self.store_record(&record);
         }
-        let active = self.backend.plan_boost(None);
-        active.is_ok_and(|active| record.contains_key(&active.plan))
+        left
     }
 
-    /// Puts back what an earlier run changed in the active plan.
-    pub fn restore_unrestored_boost(&self, permit: &CoolingPermit) -> Result<(), BackendError> {
+    /// Puts back what an earlier run changed in the active plan. `None` if
+    /// there is nothing left to put back there, and nothing was written.
+    pub fn restore_unrestored_boost(
+        &self,
+        permit: &CoolingPermit,
+    ) -> Result<Option<Readback<CpuBoost>>, BackendError> {
         let mut memory = self.boost_memory();
         self.require_permit(permit)?;
         if !memory.plans.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let active = self.backend.plan_boost(None)?;
         let Some(mut slots) = self.recorded().remove(&active.plan) else {
-            return Ok(());
+            return Ok(None);
         };
         keep_ours(&mut slots, active.boost);
+        if slots.iter().all(Option::is_none) {
+            return Ok(None);
+        }
         let mut wanted = active.boost;
         for (supply, change) in Supply::BOTH.into_iter().zip(&slots) {
             let Some(change) = change else {
@@ -138,11 +149,15 @@ impl CoolingControl {
             self.write_plan(PlanAction::Activate)?;
             memory.unapplied = false;
         }
-        if self.backend.plan_boost(Some(&active.plan))?.boost != wanted {
-            return Err(BackendError::Rejected);
-        }
-        self.forget_recorded(&[active.plan]);
-        Ok(())
+        // A failed read says nothing about the writes, so it is no error.
+        Ok(Some(match self.backend.plan_boost(Some(&active.plan)) {
+            Ok(after) if after.boost == wanted => {
+                self.forget_recorded(&[active.plan]);
+                Readback::Confirmed(after.boost)
+            }
+            Ok(after) => Readback::Differs(after.boost),
+            Err(_) => Readback::Unknown,
+        }))
     }
 
     /// Takes plans whose values are back out of the record.

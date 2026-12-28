@@ -3,6 +3,7 @@
 
 use alien_core::BoostRecord;
 use alien_core::CpuBoostMode::{Aggressive, Disabled, Efficient};
+use alien_core::Readback;
 
 use super::*;
 
@@ -195,6 +196,52 @@ fn a_restore_that_cannot_be_activated_keeps_the_record() -> TestResult {
     rig.plans().writes.clear();
     next.disable(true)?;
     assert_eq!(rig.plans().writes, ["/setactive SCHEME_CURRENT"]);
+    Ok(())
+}
+
+#[test]
+fn a_restore_that_cannot_be_read_back_is_not_called_a_failure_or_a_success() -> TestResult {
+    let rig = rig(|_| {});
+    let keeper = Arc::new(Keeper::default());
+    apply(&run(&rig, &keeper))?;
+    let next = run(&rig, &keeper);
+    let (permit, _) = next.enable(false)?;
+    rig.plans().writes.clear();
+    rig.plans().blind_after_write = true;
+
+    let result = next.restore_unrestored_boost(&permit)?;
+
+    assert_eq!(result, Some(Readback::Unknown));
+    assert!(keeper.saved().is_some());
+    Ok(())
+}
+
+#[test]
+fn a_plan_switched_before_the_press_puts_nothing_back() -> TestResult {
+    let rig = rig(|_| {});
+    let keeper = Arc::new(Keeper::default());
+    apply(&run(&rig, &keeper))?;
+    let next = run(&rig, &keeper);
+    let (permit, _) = next.enable(false)?;
+    rig.plans().active = cpu_boost::ULTIMATE;
+
+    assert_eq!(next.restore_unrestored_boost(&permit)?, None);
+    Ok(())
+}
+
+#[test]
+fn a_record_of_many_plans_costs_one_run_of_the_tool() -> TestResult {
+    let rig = rig(|_| {});
+    let keeper = Arc::new(Keeper::default());
+    apply(&run(&rig, &keeper))?;
+    let mut record = keeper.saved().ok_or("no record")?;
+    let slots = record.get(BALANCED).cloned().ok_or("no plan")?;
+    record.extend((0..20).map(|number| (format!("plan {number}"), slots.clone())));
+    keeper.save(&record)?;
+    let before = rig.plans().runs;
+
+    assert!(run(&rig, &keeper).has_unrestored_boost());
+    assert_eq!(rig.plans().runs - before, 1);
     Ok(())
 }
 

@@ -246,6 +246,25 @@ fn slow_sleep_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
 }
 
 #[gpui_kit::test]
+fn an_ending_that_never_reports_is_stuck_and_can_be_tried_again(cx: &mut TestAppContext) {
+    passes(lost_ending_case(cx));
+}
+
+fn lost_ending_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = running(cx)?;
+
+    cx.update(|cx| state(cx).update(cx, |service, cx| service.lose_the_ending(cx)));
+    until(cx, |control| {
+        matches!(control.phase(), Phase::StuckInManual { .. })
+    })?;
+
+    ask(Request::DisableControl, cx);
+    until(cx, |control| control.phase() == Phase::Off)?;
+    assert_ne!(mode(&backend)?, Some(PowerMode::MANUAL_RAW));
+    Ok(())
+}
+
+#[gpui_kit::test]
 fn quitting_waits_for_a_slow_restore(cx: &mut TestAppContext) {
     passes(slow_quit_case(cx));
 }

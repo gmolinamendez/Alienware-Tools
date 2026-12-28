@@ -3,12 +3,12 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-use alien_backend::{LoopEvent, LoopExit, LoopReport, Restore, ThermalWriter};
+use alien_backend::{DisableError, LoopEvent, LoopExit, LoopReport, Restore, ThermalWriter};
 use alien_core::{CurveData, SavedCurve};
 use gpui_kit::{AppContext as _, Context, Task};
 
@@ -254,13 +254,32 @@ impl Service {
     }
 
     fn take_late(&mut self, cx: &mut Context<Self>) {
-        let late = self.driver.late.as_ref();
-        if let Some(report) = late.and_then(|late| late.try_recv().ok()) {
-            self.driver.late = None;
-            self.control.ending = false;
-            self.take_in(report, cx);
-            cx.notify();
+        let Some(late) = self.driver.late.as_ref() else {
+            return;
+        };
+        match late.try_recv() {
+            Ok(report) => {
+                self.driver.late = None;
+                self.control.ending = false;
+                self.take_in(report, cx);
+            }
+            Err(TryRecvError::Disconnected) => self.ending_lost(),
+            Err(TryRecvError::Empty) => return,
         }
+        cx.notify();
+    }
+
+    /// The thread ending control died without a report: nothing says the fans
+    /// were given back, so this counts as stuck and offers another try.
+    fn ending_lost(&mut self) {
+        self.driver.late = None;
+        self.control.ending = false;
+        self.control.enabled = false;
+        self.control.disabled(Err(DisableError::StillInManualMode {
+            fans_at_full: false,
+        }));
+        self.give_up_on_the_mode();
+        self.control.settle();
     }
 
     fn take_event(&mut self, event: LoopEvent, cx: &mut Context<Self>) {
@@ -362,7 +381,8 @@ impl Service {
                 self.control.ending = false;
                 self.take_in(report, cx);
             }
-            Err(_) => {
+            Err(RecvTimeoutError::Disconnected) => self.ending_lost(),
+            Err(RecvTimeoutError::Timeout) => {
                 self.driver.late = Some(received);
                 self.watch_loop(cx);
             }
@@ -375,6 +395,15 @@ impl Service {
 impl Service {
     pub(in crate::service) fn set_sleep_wait(&mut self, wait: Duration) {
         self.driver.sleep_wait = wait;
+    }
+
+    /// Ends control as a sleep would, with a thread that dies unheard.
+    pub(in crate::service) fn lose_the_ending(&mut self, cx: &mut Context<Self>) {
+        let (_, received) = mpsc::channel();
+        self.control.ending = true;
+        self.control.settle();
+        self.driver.late = Some(received);
+        self.watch_loop(cx);
     }
 
     /// Holds the session, as a slow vendor tool would, until the returned

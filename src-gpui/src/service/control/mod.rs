@@ -12,7 +12,7 @@ mod session;
 use std::collections::BTreeMap;
 
 use alien_backend::{BackendError, DisableError, DisableReport, LoopExit, codes_on_start};
-use alien_core::{CpuBoost, PowerMode};
+use alien_core::{CpuBoost, PowerMode, SavedCurve, ThermalSnapshot};
 
 use super::Service;
 pub(super) use driver::Driver;

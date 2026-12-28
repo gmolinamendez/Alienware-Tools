@@ -2,7 +2,7 @@
 //! have no place here: each needs its own confirmation.
 
 use super::ProfileError;
-use crate::{CurveError, CurvePoint, FanCurve};
+use crate::{CurveError, CurvePoint, FanCurve, TemperatureReading};
 
 /// A curve as it was saved. A refused one is kept as it was, to be shown
 /// read-only until the user replaces it. It is never repaired or applied.
@@ -71,7 +71,10 @@ impl SavedCurve {
         if sensors.get(self.sensor).is_some_and(named) {
             return Some(self.sensor);
         }
-        let mut found = sensors.iter().enumerate().filter(|(_, sensor)| named(sensor));
+        let mut found = sensors
+            .iter()
+            .enumerate()
+            .filter(|(_, sensor)| named(sensor));
         let (position, _) = found.next()?;
         found.next().is_none().then_some(position)
     }

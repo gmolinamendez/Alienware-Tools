@@ -3,6 +3,7 @@
 use alien_core::{CoolingChoice, FanSettings, SavedCurve, ThermalSnapshot, flat_out};
 
 use super::{Forecast, PartForecast, PartResult};
+use crate::components::power_mode::PowerModeOption;
 use crate::components::simple_choices::{BALANCED, QUIET};
 use crate::service::{Phase, Service};
 
@@ -98,7 +99,7 @@ impl Service {
         };
         let own = || {
             ac.map_or(Mode::Nothing, |code| {
-                mode_to(code, crate::components::power_mode::PowerModeOption::from_raw(code).plain_name)
+                mode_to(code, &PowerModeOption::from_raw(code).plain_name)
             })
         };
         let stop = if self.control.curves_running() {

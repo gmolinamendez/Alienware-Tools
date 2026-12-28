@@ -10,7 +10,7 @@ use gpui_kit::Context;
 
 use super::control::{Operation, Phase, Setting, WriteOutcome};
 use super::{Request, Service};
-use crate::control_ui::written::written;
+use crate::control_ui::written;
 use plan::{Fans, Steps};
 
 const CONTROL_OFF: &str = "Control is off.";

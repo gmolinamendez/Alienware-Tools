@@ -4,6 +4,7 @@ use alien_core::{
     AppConfig, CoolingChoice, CurveData, FanSettings, PowerMode, PowerModes, Profile, Profiles,
 };
 
+use super::config::passes;
 use super::control::{Mock, ask, curves, curves_confirmed, mode, read, ready, until};
 // Named so that they win over the ones `super::*` may bring.
 use super::*;
@@ -14,7 +15,7 @@ const NAME: &str = "Work";
 /// Control on and both named modes known, ending in Balanced.
 fn learned(cx: &mut TestAppContext) -> Mock {
     let backend = ready(cx);
-    ask(Request::ApplyPowerMode { index: 2 }, cx);
+    ask(Request::ApplyPowerMode { index: 3 }, cx);
     ask(Request::ApplyPowerMode { index: 1 }, cx);
     backend
 }
@@ -106,7 +107,9 @@ fn balanced_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     })?;
 
     use_it(cx);
-    until(cx, |control| !control.curves_running() && !control.in_flight())?;
+    until(cx, |control| {
+        !control.curves_running() && !control.in_flight()
+    })?;
 
     let result = ended(cx).ok_or("not ended")?;
     assert_eq!(result.power_mode, PartResult::Done);

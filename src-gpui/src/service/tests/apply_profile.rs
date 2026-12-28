@@ -1,11 +1,13 @@
 //! Using a profile, against the mock.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use alien_core::{
     AppConfig, CoolingChoice, CurveData, FanSettings, PowerMode, PowerModes, Profile, Profiles,
 };
 
 use super::config::passes;
-use super::control::{Mock, ask, curves, curves_confirmed, mode, read, ready, until};
+use super::control::{Mock, ask, curves, curves_confirmed, mode, read, ready, sleep, until};
 // Named so that they win over the ones `super::*` may bring.
 use super::*;
 use crate::service::{Forecast, PartForecast, PartResult, ProfileApply};
@@ -119,6 +121,145 @@ fn balanced_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
 }
 
 #[gpui_kit::test]
+fn custom_replaces_running_curves_after_the_mode(cx: &mut TestAppContext) {
+    passes(replace_case(cx));
+}
+
+fn replace_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = learned(cx);
+    ask(Request::ChangeCurves(curves(&backend, &[0, 1])?), cx);
+    let modes = PowerModes {
+        ac: 163,
+        battery: None,
+    };
+    let fans = FanSettings::new(Some(modes), Vec::new())?;
+    keep(fans.with_cooling(Some(CoolingChoice::Custom)), cx)?;
+    ask(Request::ApplyCurves(curves(&backend, &[0, 1])?), cx);
+    until(cx, |control| {
+        control.last_write().is_some_and(curves_confirmed)
+    })?;
+
+    use_it(cx);
+    let result = wait_until_ended(cx)?;
+
+    assert_eq!(result.power_mode, PartResult::Done);
+    assert_eq!(result.fans, PartResult::Done);
+    assert!(read(cx, crate::service::Control::curves_running));
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn maximum_runs_every_fan_at_full(cx: &mut TestAppContext) {
+    passes(maximum_case(cx));
+}
+
+fn maximum_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    learned(cx);
+    keep(cooling(CoolingChoice::Maximum), cx)?;
+
+    use_it(cx);
+    let result = wait_until_ended(cx)?;
+
+    assert_eq!(result.fans, PartResult::Done);
+    assert!(read(cx, crate::service::Control::fans_at_full));
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_saved_curve_takes_no_place_from_one_still_in_it(cx: &mut TestAppContext) {
+    passes(same_place_case(cx));
+}
+
+fn same_place_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = learned(cx);
+    let mut saved = curves(&backend, &[0, 1])?;
+    // Left from when the first sensor stood elsewhere.
+    let mut stale = saved[0].clone();
+    stale.sensor = 7;
+    saved.insert(0, stale);
+    let fans = FanSettings::new(None, saved)?;
+    keep(fans.with_cooling(Some(CoolingChoice::Custom)), cx)?;
+
+    use_it(cx);
+
+    assert_eq!(wait_until_ended(cx)?.fans, PartResult::Done);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_sleep_between_the_mode_and_the_curves_starts_nothing(cx: &mut TestAppContext) {
+    let backend = learned(cx);
+    assert!(keep(cooling(CoolingChoice::Maximum), cx).is_ok());
+
+    cx.update(|cx| {
+        send(Request::ApplyProfile { name: NAME.into() }, cx);
+        sleep(cx);
+    });
+    cx.run_until_parked();
+
+    assert!(cx.update(|cx| state(cx).read(cx).applying().is_none()));
+    assert!(!read(cx, crate::service::Control::curves_running));
+    assert_ne!(mode(&backend).ok().flatten(), Some(PowerMode::MANUAL_RAW));
+}
+
+#[gpui_kit::test]
+fn turning_control_off_meanwhile_is_not_called_done_or_skipped(cx: &mut TestAppContext) {
+    learned(cx);
+    assert!(keep(cooling(CoolingChoice::Quiet), cx).is_ok());
+
+    cx.update(|cx| {
+        send(Request::ApplyProfile { name: NAME.into() }, cx);
+        send(Request::DisableControl, cx);
+    });
+    cx.run_until_parked();
+
+    let result = ended(cx).map(|result| result.power_mode);
+    assert!(matches!(result, Some(PartResult::Failed(_))));
+}
+
+#[gpui_kit::test]
+fn a_mode_that_is_not_written_starts_no_curves(cx: &mut TestAppContext) {
+    passes(refused_mode_case(cx));
+}
+
+fn refused_mode_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let old_app = Arc::new(AtomicBool::new(false));
+    let runs = old_app.clone();
+    cx.update(|cx| {
+        crate::backend::init_with_writer(Arc::new(MockBackend::default()), cx);
+        let processes = move || match runs.load(Ordering::SeqCst) {
+            true => vec!["alienfan-gui.exe".to_owned()],
+            // An empty list would mean they could not be checked.
+            false => vec!["other.exe".to_owned()],
+        };
+        crate::backend::set_processes(Arc::new(processes), cx);
+        crate::service::init(None, cx);
+        crate::service::single_copy_held(cx);
+    });
+    cx.run_until_parked();
+    ask(Request::EnableControl, cx);
+    for index in [3, 1] {
+        ask(Request::ApplyPowerMode { index }, cx);
+    }
+    keep(cooling(CoolingChoice::Maximum), cx)?;
+    let modes = PowerModes {
+        ac: 163,
+        battery: None,
+    };
+    let fans = FanSettings::new(Some(modes), Vec::new())?;
+    keep(fans.with_cooling(Some(CoolingChoice::Maximum)), cx)?;
+    old_app.store(true, Ordering::SeqCst);
+
+    use_it(cx);
+
+    let result = ended(cx).ok_or("not ended")?;
+    assert!(matches!(result.power_mode, PartResult::Failed(_)));
+    assert!(matches!(result.fans, PartResult::Skipped(_)));
+    assert!(!read(cx, crate::service::Control::curves_running));
+    Ok(())
+}
+
+#[gpui_kit::test]
 fn nothing_is_written_without_a_cooling_choice(cx: &mut TestAppContext) {
     let backend = learned(cx);
     assert!(keep(FanSettings::default(), cx).is_ok());
@@ -171,7 +312,7 @@ fn unusable_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
 
     let result = ended(cx).ok_or("not ended")?;
     assert_eq!(result.power_mode, PartResult::Done);
-    assert!(matches!(result.fans, PartResult::Skipped(_)));
+    assert!(matches!(result.fans, PartResult::Skipped(_)), "{result:?}");
     assert_eq!(mode(&backend)?, Some(163));
     Ok(())
 }

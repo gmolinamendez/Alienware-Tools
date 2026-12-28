@@ -119,6 +119,12 @@ impl Service {
             Fans::Start(..) if !way_back => Fans::Skip(NO_WAY_BACK.to_owned()),
             // The curves stay if the mode cannot be changed.
             Fans::Stop if mode.index().is_none() => Fans::Nothing,
+            // Changing the mode ends the running curves all the same.
+            Fans::Skip(why) if mode.index().is_some() && self.control.curves_running() => {
+                Fans::Skip(format!(
+                    "The running curves stop, and the new ones do not start. {why}"
+                ))
+            }
             other => other,
         };
         match (&mode, &fans) {
@@ -132,6 +138,9 @@ impl Service {
     fn usable_profile(&self, name: &str) -> Result<FanSettings, String> {
         if self.config.loading() {
             return Err("The settings are still loading.".to_owned());
+        }
+        if self.config.load_problem().is_some() {
+            return Err("The settings file cannot be used.".to_owned());
         }
         let config = self.config.config();
         let profile = config.profiles.list().iter().find(|one| one.name == name);
@@ -176,20 +185,33 @@ impl Service {
         } else {
             own
         };
-        let placed: Vec<SavedCurve> = curves
-            .iter()
-            .map(|saved| SavedCurve {
-                sensor: saved
-                    .position_in(&snapshot.temperatures)
-                    .unwrap_or(saved.sensor),
-                ..saved.clone()
-            })
-            .collect();
+        let placed = place(curves, snapshot);
         match crate::service::control::curve_refusal(&placed, snapshot) {
             Some(refusal) => Fans::Skip(refusal.to_string()),
             None => Fans::Start(placed, "The saved fan curves start."),
         }
     }
+}
+
+/// Each curve on the sensor of its name, by the rule of the Fans page: those
+/// still in their place go first, and a moved one cannot take that place.
+fn place(curves: &[SavedCurve], snapshot: &ThermalSnapshot) -> Vec<SavedCurve> {
+    let position = |saved: &SavedCurve| saved.position_in(&snapshot.temperatures);
+    let moved = |saved: &&SavedCurve| position(saved) != Some(saved.sensor);
+    let mut placed: Vec<SavedCurve> = Vec::new();
+    let in_place = curves.iter().filter(|saved| !moved(saved));
+    for saved in in_place.chain(curves.iter().filter(moved)) {
+        // One that is nowhere keeps its place, and the plan refuses it.
+        let sensor = position(saved).unwrap_or(saved.sensor);
+        let taken = |other: &SavedCurve| (other.fan, other.sensor) == (saved.fan, sensor);
+        if !placed.iter().any(taken) {
+            placed.push(SavedCurve {
+                sensor,
+                ..saved.clone()
+            });
+        }
+    }
+    placed
 }
 
 fn maximum(snapshot: &ThermalSnapshot) -> Fans {

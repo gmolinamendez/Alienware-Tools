@@ -15,8 +15,11 @@ use plan::{Fans, Steps};
 
 const CONTROL_OFF: &str = "Control is off.";
 const MODE_NOT_CONFIRMED: &str =
-    "The power mode was not confirmed, so the fans were left as they were.";
-const SOMETHING_ELSE: &str = "Something else was asked for first.";
+    "The power mode was not confirmed, so the fan curves were not started.";
+const CURVES_UNKNOWN: &str =
+    "The power mode was not confirmed. Check whether the fan curves still run.";
+const INTERRUPTED: &str = "Not confirmed, because something else was asked for.";
+const NOT_SENT: &str = "Not started, because something else was asked for.";
 
 /// What pressing the button would do to one part of the computer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,6 +138,8 @@ impl Service {
         cx: &mut Context<Self>,
     ) {
         self.control.forget_last_write();
+        // A step of the curves before these says nothing about them.
+        self.driver.forget_pending_curves();
         let waiting = Waiting::Curves;
         self.applying.run = Some(Run { result, waiting });
         self.apply_curves(curves, cx);
@@ -178,9 +183,10 @@ impl Service {
                         return self.start_curves(result, &curves, cx);
                     }
                     Fans::Stop if done => result.fans = PartResult::Done,
-                    Fans::Start(..) | Fans::Stop => {
+                    Fans::Start(..) => {
                         result.fans = PartResult::Skipped(MODE_NOT_CONFIRMED.to_owned());
                     }
+                    Fans::Stop => result.fans = PartResult::Failed(CURVES_UNKNOWN.to_owned()),
                     Fans::Skip(_) | Fans::Nothing => {}
                 }
             }
@@ -203,11 +209,20 @@ impl Service {
             waiting,
         }) = self.applying.run.take()
         {
-            let left = PartResult::Skipped(SOMETHING_ELSE.to_owned());
-            if matches!(waiting, Waiting::Mode(_)) {
-                result.power_mode = left.clone();
+            let unconfirmed = PartResult::Failed(INTERRUPTED.to_owned());
+            match waiting {
+                Waiting::Curves => result.fans = unconfirmed,
+                Waiting::Mode(fans) => {
+                    result.power_mode = unconfirmed.clone();
+                    match fans {
+                        Fans::Start(..) => {
+                            result.fans = PartResult::Skipped(NOT_SENT.to_owned());
+                        }
+                        Fans::Stop => result.fans = unconfirmed,
+                        Fans::Skip(_) | Fans::Nothing => {}
+                    }
+                }
             }
-            result.fans = left;
             self.applying.last = Some(result);
         }
     }

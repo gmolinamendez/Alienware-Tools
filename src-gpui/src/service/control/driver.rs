@@ -81,6 +81,10 @@ impl Driver {
         }
     }
 
+    pub(in crate::service) fn forget_pending_curves(&mut self) {
+        self.curves_pending = None;
+    }
+
     /// Whether there is anything to write with.
     pub(in crate::service) fn available(&self) -> bool {
         self.session.is_some()
@@ -339,6 +343,7 @@ impl Service {
             Err(TryRecvError::Disconnected) => self.ending_lost(),
             Err(TryRecvError::Empty) => return,
         }
+        self.advance_profile(cx);
         cx.notify();
     }
 
@@ -460,7 +465,10 @@ impl Service {
                 self.control.ending = false;
                 self.take_in(report, cx);
             }
-            Err(RecvTimeoutError::Disconnected) => self.ending_lost(),
+            Err(RecvTimeoutError::Disconnected) => {
+                self.ending_lost();
+                self.advance_profile(cx);
+            }
             Err(RecvTimeoutError::Timeout) => {
                 self.driver.late = Some(received);
                 self.watch_loop(cx);

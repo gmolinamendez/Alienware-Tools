@@ -170,3 +170,34 @@ fn tab_keeps_each_zone_row_in_view_when_the_page_is_stacked(cx: &mut TestAppCont
     }
     assert!(seen >= 30, "only {seen} stops were in a block");
 }
+
+#[gpui_kit::test]
+fn every_control_reached_by_keyboard_explains_itself(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    // Everything on screen: the steps, and speed and length of a timed effect.
+    page.update_in(cx, |page, window, cx| {
+        window.activate_window();
+        page.effects_open = true;
+        page.change_chain(window, cx, |chain| {
+            chain.edit(|action| action.effect = Effect::Pulse);
+            chain.add();
+        });
+    });
+    cx.run_until_parked();
+    // A key press makes the focus changes keyboard ones.
+    cx.simulate_keystrokes("a");
+
+    // More steps than there are controls, so that every one is visited.
+    for step in 0..40 {
+        cx.update(|window, cx| window.focus_next(cx));
+        cx.run_until_parked();
+        // Draw again, at the position the page scrolled to.
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+
+        assert!(
+            cx.debug_bounds("explanation").is_some(),
+            "step {step} has no explanation"
+        );
+    }
+}

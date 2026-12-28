@@ -8,13 +8,13 @@ use gpui_kit::{App, Context, SharedString, Window, div};
 
 use super::apply::{Cooling, cooling};
 use super::maximum::flat_out;
+use super::result::held_back;
 use super::{Data, Page};
 use crate::components::button::secondary_button;
 use crate::components::confirm::{Confirmation, confirm};
 use crate::components::power_mode::PowerModeOption;
 use crate::components::simple_choices::{Blocked, Shown, SimpleChoice, simple_choices};
-use crate::control_ui::{written, written_as};
-use crate::service::{self, Control, Phase, Request, Setting, WriteOutcome};
+use crate::service::{self, Control, Phase, Request};
 use crate::theme::size::*;
 
 /// The firmware's codes for the two named choices.
@@ -49,15 +49,6 @@ fn in_force(control: &Control, code: Option<u8>) -> Option<SimpleChoice> {
     }
 }
 
-/// What a press on `choice` writes.
-fn setting_of(choice: SimpleChoice) -> Option<Setting> {
-    match choice {
-        SimpleChoice::Quiet | SimpleChoice::Balanced => Some(Setting::PowerMode),
-        SimpleChoice::MaximumFans => Some(Setting::Curves),
-        SimpleChoice::Custom => None,
-    }
-}
-
 /// The power state that leads to `code`, if it has been seen to.
 fn state_of(control: &Control, count: usize, code: u8) -> Option<usize> {
     (1..count).find(|&index| control.mode_code(index) == Some(code))
@@ -72,6 +63,9 @@ pub(super) fn request_for(
 ) -> Option<Result<Request, &'static str>> {
     let service = service::state(cx);
     let control = service.read(cx).control();
+    if let Some(why) = held_back(control.phase()).filter(|_| choice != SimpleChoice::Custom) {
+        return Some(Err(why));
+    }
     let mode = |code| {
         state_of(control, data.capabilities.power_state_count, code)
             .map(|index| Request::ApplyPowerMode { index })
@@ -116,27 +110,17 @@ fn summary(data: &Data) -> String {
 impl Page {
     /// The choice in force on the computer.
     pub(super) fn selected_choice(&self, cx: &App) -> Option<SimpleChoice> {
+        if self.reading_is_old() {
+            return None;
+        }
         let code = self.data.as_ref()?.snapshot.power_mode.as_ref();
         let service = service::state(cx);
         in_force(service.read(cx).control(), code.map(|mode| mode.raw))
     }
 
-    /// How the latest power mode or curve write went, shown under the cards
-    /// while "Custom", which says it beside its controls, is closed.
-    pub(super) fn result_below_cards(&self, cx: &App) -> Option<(String, bool)> {
-        if self.custom_open {
-            return None;
-        }
-        let service = service::state(cx);
-        let write = service.read(cx).control().last_write()?;
-        let name = self
-            .pressed
-            .filter(|choice| setting_of(*choice) == Some(write.setting));
-        matches!(write.setting, Setting::PowerMode | Setting::Curves).then(|| {
-            let confirmed = matches!(write.outcome, WriteOutcome::Confirmed);
-            let text = name.map_or_else(|| written(write), |name| written_as(write, name.name()));
-            (text, confirmed)
-        })
+    /// Then what the computer does now is not known from here.
+    fn reading_is_old(&self) -> bool {
+        !self.monitoring || self.age.is_some()
     }
 
     pub(super) fn simple_top(
@@ -154,6 +138,11 @@ impl Page {
             },
             |choice| choice.name().to_owned(),
         );
+        let now = if self.reading_is_old() {
+            "not known, the last reading is old".to_owned()
+        } else {
+            now
+        };
         let reasons =
             SimpleChoice::ALL.map(|choice| request_for(choice, data, cx).and_then(Result::err));
         // One line under the row instead of the same text on two cards.
@@ -261,26 +250,16 @@ impl Page {
         };
         let page = cx.entity();
         let apply = move |_: &mut Window, cx: &mut App| {
-            page.update(cx, |page, cx| {
-                if on {
-                    page.send_choice(choice, cx);
-                } else {
-                    // Sent once control is on, so that a start which fails
-                    // asks for nothing more and keeps its reason.
-                    page.pending = Some(choice);
-                    service::send(Request::EnableControl, cx);
-                }
-            });
+            page.update(cx, |page, cx| page.confirmed(choice, on, cx));
         };
         confirm(confirmation, apply, window, cx);
     }
 
-    fn send_choice(&mut self, choice: SimpleChoice, cx: &mut App) {
+    pub(super) fn send_choice(&mut self, choice: SimpleChoice, cx: &mut App) {
         let Some(data) = self.data.clone() else {
             return;
         };
         if let Some(Ok(request)) = request_for(choice, &data, cx) {
-            self.pressed = Some(choice);
             service::send(request, cx);
         }
     }

@@ -207,13 +207,13 @@ fn nothing_is_written_when_control_cannot_be_turned_on(cx: &mut TestAppContext) 
         service::send(Request::ChangeSettings(Box::new(settings)), cx);
     });
     cx.run_until_parked();
-    let before = written(cx);
 
     pick(&page, SimpleChoice::Balanced, cx);
     press("tab enter", cx);
     until(&mut cx.cx, |control| !control.in_flight());
 
-    assert_eq!(written(cx), before);
+    // Nothing was written, and no earlier result is left to mislead.
+    assert_eq!(written(cx), (Phase::Off, "None".to_owned()));
 }
 
 #[gpui_kit::test]
@@ -355,15 +355,103 @@ fn a_start_that_fails_later_writes_nothing_and_keeps_its_reason(cx: &mut TestApp
     });
     learn(cx);
     let (page, cx) = open(cx);
-    let before = written(cx);
     *programs.lock().unwrap_or_else(PoisonError::into_inner) = vec!["alienfan-gui.exe".into()];
 
     pick(&page, SimpleChoice::Balanced, cx);
     confirm_and_wait(cx, |control| !control.in_flight());
 
-    assert_eq!(written(cx), before);
+    // Nothing was written, and no earlier result is left to mislead.
+    assert_eq!(written(cx), (Phase::Off, "None".to_owned()));
+    let line = said(&page, cx);
+    assert!(
+        matches!(&line, Some((text, false)) if text.starts_with("Balanced was not applied. ")),
+        "{line:?}"
+    );
+}
+
+fn said(page: &Entity<Page>, cx: &mut VisualTestContext) -> Option<(String, bool)> {
+    page.update(cx, |page, cx| page.result_below_cards(cx))
+}
+
+#[gpui_kit::test]
+fn a_new_press_never_shows_the_result_of_the_one_before(cx: &mut TestAppContext) {
+    learned(cx);
+    let (page, cx) = open(cx);
+    pick(&page, SimpleChoice::Balanced, cx);
+    confirm_and_wait(cx, |control| {
+        control.phase() == Phase::On && !control.in_flight() && control.last_write().is_some()
+    });
+    assert_eq!(
+        said(&page, cx),
+        Some(("Balanced applied.".to_owned(), true))
+    );
+
+    pick(&page, SimpleChoice::MaximumFans, cx);
+    press("tab enter", cx);
+    let on_the_way = said(&page, cx);
+    assert!(
+        on_the_way
+            .as_ref()
+            .is_none_or(|(line, _)| line.contains("Maximum fans")),
+        "{on_the_way:?}"
+    );
+    until(&mut cx.cx, Control::fans_at_full);
+
+    assert_eq!(
+        said(&page, cx),
+        Some(("Maximum fans applied.".to_owned(), true))
+    );
+}
+
+#[gpui_kit::test]
+fn a_refused_press_says_that_and_why(cx: &mut TestAppContext) {
+    let programs = Arc::new(Mutex::new(vec!["other.exe".to_owned()]));
+    let listed = programs.clone();
+    let processes: Processes = Arc::new(move || {
+        let listed = listed.lock().unwrap_or_else(PoisonError::into_inner);
+        listed.clone()
+    });
+    start(cx, |cx| {
+        crate::backend::init(cx);
+        crate::backend::set_processes(processes, cx);
+    });
+    learn(cx);
+    let (page, cx) = open(cx);
+    pick(&page, SimpleChoice::Balanced, cx);
+    confirm_and_wait(cx, |control| {
+        control.phase() == Phase::On && !control.in_flight() && control.last_write().is_some()
+    });
+    *programs.lock().unwrap_or_else(PoisonError::into_inner) = vec!["alienfan-gui.exe".into()];
+
+    pick(&page, SimpleChoice::MaximumFans, cx);
+    confirm_and_wait(cx, |control| {
+        !control.in_flight() && control.last_write().is_some()
+    });
+
+    let line = said(&page, cx);
+    assert!(
+        matches!(&line, Some((text, false)) if !text.contains("Balanced")),
+        "{line:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn an_old_reading_marks_nothing(cx: &mut TestAppContext) {
+    let backend = Other {
+        mode: Arc::new(AtomicU8::new(160)),
+        silent: false,
+    };
+    start(cx, |cx| crate::backend::init_with(Arc::new(backend), cx));
+    let (page, cx) = open(cx);
+    assert_eq!(marked(&page, cx), Some(SimpleChoice::Balanced));
+
     cx.update(|_, cx| {
         let service = service::state(cx);
-        assert!(service.read(cx).control().start_problem().is_some());
+        let mut settings = service.read(cx).config().config().settings.clone();
+        settings.monitoring.enabled = false;
+        service::send(Request::ChangeSettings(Box::new(settings)), cx);
     });
+    cx.run_until_parked();
+
+    assert_eq!(marked(&page, cx), None);
 }

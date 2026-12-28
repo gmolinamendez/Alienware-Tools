@@ -17,6 +17,7 @@ mod overclocking;
 mod paint;
 mod plot;
 mod processor;
+mod result;
 mod side;
 #[cfg(test)]
 mod tab_tests;

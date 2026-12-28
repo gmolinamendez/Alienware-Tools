@@ -128,6 +128,10 @@ impl Control {
             )
     }
 
+    pub(super) fn forget_last_write(&mut self) {
+        self.last_write = None;
+    }
+
     pub(super) fn dismiss(&mut self) {
         if std::mem::take(&mut self.manual_not_ours) {
             self.expects_normal = false;

@@ -123,6 +123,7 @@ pub struct Control {
     /// Asked for while it could not be read.
     boost_wanted: bool,
     cpu_boost: Option<Result<CpuBoost, BackendError>>,
+    boost_unrestored: bool,
 }
 
 impl Control {
@@ -144,6 +145,12 @@ impl Control {
     /// [`ReadCpuBoost`](super::Request).
     pub fn cpu_boost(&self) -> Option<&Result<CpuBoost, BackendError>> {
         self.cpu_boost.as_ref()
+    }
+
+    /// Whether, when last read, the active power plan still held a boost mode
+    /// that an earlier run set and never put back.
+    pub fn boost_unrestored(&self) -> bool {
+        self.boost_unrestored
     }
 
     /// Whether the app is holding the fans on curves.

@@ -27,6 +27,8 @@ pub enum BackendError {
     NotAdministrator,
     #[error("cooling control is off")]
     ControlOff,
+    #[error("the old CPU boost mode could not be saved")]
+    NotRecorded,
     #[error("turn G-mode off first")]
     GModeOn,
     #[error("turn G-mode off with the keyboard key first")]

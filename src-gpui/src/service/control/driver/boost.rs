@@ -3,6 +3,7 @@
 
 use std::sync::atomic::Ordering;
 
+use alien_backend::{BackendError, CoolingControl, CoolingPermit};
 use alien_core::{CpuBoostMode, Readback};
 use gpui_kit::{AppContext as _, Context};
 
@@ -11,11 +12,38 @@ use crate::service::Service;
 use crate::service::control::{LastWrite, Phase, Setting, WriteOutcome};
 
 impl Service {
-    /// One write at a time; another meanwhile is dropped.
     pub(in crate::service) fn apply_cpu_boost(
         &mut self,
         plugged_in: CpuBoostMode,
         on_battery: CpuBoostMode,
+        cx: &mut Context<Self>,
+    ) {
+        let write = move |control: &CoolingControl, permit: &CoolingPermit| {
+            let read = control.set_cpu_boost_mode(permit, plugged_in, on_battery)?;
+            Ok(match read {
+                Readback::Confirmed(_) => WriteOutcome::Confirmed,
+                // Two values: the page shows what is read now.
+                Readback::Differs(_) | Readback::Unknown => WriteOutcome::Unconfirmed,
+            })
+        };
+        self.write_boost(write, cx);
+    }
+
+    /// Puts back what an earlier run changed, like any other write.
+    pub(in crate::service) fn restore_cpu_boost(&mut self, cx: &mut Context<Self>) {
+        let write = |control: &CoolingControl, permit: &CoolingPermit| {
+            control.restore_unrestored_boost(permit)?;
+            Ok(WriteOutcome::Confirmed)
+        };
+        self.write_boost(write, cx);
+    }
+
+    /// One write at a time; another meanwhile is dropped.
+    fn write_boost(
+        &mut self,
+        write: impl FnOnce(&CoolingControl, &CoolingPermit) -> Result<WriteOutcome, BackendError>
+        + Send
+        + 'static,
         cx: &mut Context<Self>,
     ) {
         let Some(session) = self.driver.session.clone() else {
@@ -25,7 +53,7 @@ impl Service {
             return;
         }
         if self.control.phase() != Phase::On {
-            let off = alien_backend::BackendError::ControlOff;
+            let off = BackendError::ControlOff;
             self.boost_written(WriteOutcome::Failed(off.into()));
             cx.notify();
             return;
@@ -37,14 +65,8 @@ impl Service {
             let writer = locked(&session).boost_writer(asked)?;
             Some(match writer {
                 Err(refused) => refused,
-                Ok((control, permit)) => {
-                    match control.set_cpu_boost_mode(&permit, plugged_in, on_battery) {
-                        Ok(Readback::Confirmed(_)) => WriteOutcome::Confirmed,
-                        // Two values: the page shows what is read now.
-                        Ok(Readback::Differs(_) | Readback::Unknown) => WriteOutcome::Unconfirmed,
-                        Err(error) => WriteOutcome::Failed(error.into()),
-                    }
-                }
+                Ok((control, permit)) => write(&control, &permit)
+                    .unwrap_or_else(|error| WriteOutcome::Failed(error.into())),
             })
         });
         cx.spawn(async move |service, cx| {
@@ -90,13 +112,18 @@ impl Service {
         }
         control.boost_reading = true;
         let backend = self.backend.clone();
-        let read = cx.background_spawn(async move { backend.cpu_boost() });
+        let cooling = self.driver.cooling().cloned();
+        let read = cx.background_spawn(async move {
+            let unrestored = cooling.is_some_and(|control| control.has_unrestored_boost());
+            (backend.cpu_boost(), unrestored)
+        });
         cx.spawn(async move |service, cx| {
-            let boost = read.await;
+            let (boost, unrestored) = read.await;
             // Fails only if the service is gone.
             let _ = service.update(cx, |service, cx| {
                 service.control.boost_reading = false;
                 service.control.cpu_boost = Some(boost);
+                service.control.boost_unrestored = unrestored;
                 if service.control.boost_wanted {
                     service.read_cpu_boost(cx);
                 }

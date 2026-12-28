@@ -51,7 +51,7 @@ impl PowerCfg {
 
     /// Reads `plan`, or the active plan.
     pub(crate) fn read(&self, plan: Option<&str>) -> Result<PlanBoost, BackendError> {
-        let plan = plan.unwrap_or(ACTIVE_PLAN);
+        let plan = plan.map(checked_plan).transpose()?.unwrap_or(ACTIVE_PLAN);
         let text = self.call(&["/qh", plan, SUBGROUP, SETTING]);
         // A read changes nothing, so the tool cannot have refused a change.
         parse(&text.map_err(|error| match error {
@@ -67,6 +67,7 @@ impl PowerCfg {
                     Supply::PluggedIn => "/setacvalueindex",
                     Supply::Battery => "/setdcvalueindex",
                 };
+                let plan = checked_plan(plan)?;
                 self.call(&[verb, plan, SUBGROUP, SETTING, &code.to_string()])
             }
             // Re-activates the plan in use, so that Windows takes up stored
@@ -114,6 +115,13 @@ fn parse(text: &str) -> Result<PlanBoost, BackendError> {
         }
         _ => Err(unexpected),
     }
+}
+
+/// A plan can come from a file a normal program can edit, so only an
+/// identifier reaches the tool.
+fn checked_plan(plan: &str) -> Result<&str, BackendError> {
+    let checked = is_guid(plan).then_some(plan);
+    checked.ok_or(BackendError::InvalidValue("power plan"))
 }
 
 fn is_guid(word: &str) -> bool {

@@ -10,6 +10,7 @@
 //! ```
 
 mod banner;
+mod boost_record;
 mod closing;
 mod config;
 mod control;
@@ -96,6 +97,8 @@ pub enum Request {
     },
     /// Read the CPU boost mode. It is never polled.
     ReadCpuBoost,
+    /// Put back the boost mode an earlier run changed and never restored.
+    RestoreCpuBoost,
 }
 
 pub struct Service {
@@ -193,6 +196,7 @@ impl Service {
             reading: false,
             polling: Task::ready(()),
         };
+        boost_record::keep(&service.driver, service.store.clone());
         service.load_config(cx);
         service
     }
@@ -249,6 +253,7 @@ impl Service {
             Request::ApplyTcc { celsius } => self.apply_tuning(Tuning::Tcc(celsius), cx),
             Request::ApplyXmp { profile } => self.apply_tuning(Tuning::Xmp(profile), cx),
             Request::ReadCpuBoost => self.read_cpu_boost(cx),
+            Request::RestoreCpuBoost => self.restore_cpu_boost(cx),
         }
     }
 }

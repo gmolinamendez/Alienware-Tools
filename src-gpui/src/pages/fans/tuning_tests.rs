@@ -1,5 +1,6 @@
 //! The Processor and Overclocking cards.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
@@ -8,9 +9,10 @@ use alien_backend::{
     BackendError, Command, MockBackend, PlanBoost, PlanWrite, ReadBackend, ThermalWriter, Written,
 };
 use alien_core::{
-    Capabilities, CpuBoost, LightingInventory, TccReading, TemperatureReading, ThermalSnapshot,
-    XmpProfile,
+    BoostChange, BoostRecord, Capabilities, CpuBoost, LightingInventory, TccReading,
+    TemperatureReading, ThermalSnapshot, XmpProfile,
 };
+use alien_store::Store;
 use gpui_kit::component::IndexPath;
 use gpui_kit::{
     App, AppContext as _, Entity, Focusable as _, KeyUpEvent, Keystroke, Pixels, TestAppContext,
@@ -513,4 +515,52 @@ fn the_arrow_keys_change_what_apply_would_send(cx: &mut TestAppContext) {
     page.update(cx, |page, cx| {
         assert_eq!(entered(page, cx), Some((false, Some(99))));
     });
+}
+
+#[gpui_kit::test]
+fn a_mode_left_by_a_crash_is_said_and_put_back(cx: &mut TestAppContext) {
+    let folder = std::env::temp_dir().join(format!("alien-crash-{}", std::process::id()));
+    let store = Store::new(&folder);
+    // The mock holds 2: an earlier run wrote it over 0 and never put it back.
+    let left = BoostChange {
+        original: 0,
+        written: BTreeSet::from([2]),
+    };
+    let record = BoostRecord::from([("mock".to_owned(), [Some(left), None])]);
+    assert!(store.save_boost_record(&record).is_ok());
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(cx);
+        crate::backend::init(cx);
+        service::init(Some(store.clone()), cx);
+    });
+    cx.run_until_parked();
+    let (page, cx) = cx.add_window_view(Page::new);
+    page.update(cx, |page, cx| {
+        page.custom_open = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("boost-unrestored").is_some());
+
+    cx.update(|_, cx| {
+        service::single_copy_held(cx);
+        service::send(Request::EnableControl, cx);
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| service::send(Request::RestoreCpuBoost, cx));
+    cx.run_until_parked();
+
+    let now = cx.update(|_, cx| {
+        let service = service::state(cx);
+        let control = service.read(cx).control();
+        control
+            .cpu_boost()
+            .and_then(|read| read.as_ref().ok().copied())
+    });
+    assert_eq!(now.map(|boost| boost.plugged_in), Some(0));
+    assert_eq!(store.load_boost_record(), None);
+    assert!(cx.debug_bounds("boost-unrestored").is_none());
+    // A leftover temporary folder is harmless.
+    let _ = std::fs::remove_dir_all(&folder);
 }

@@ -419,6 +419,10 @@ interface never calls it calibrated. Without a maximum, show the RPM alone.
 It is read with `powercfg`, read back after a write, and turning control off puts the old values
 back unless something else changed them. Windows has values beyond the five offered; show one of
 those as it is, without offering it. The safety helper of 6.6 does not put it back after a crash.
+Before writing, the app saves the old values in `cpu-boost.json` in its data folder, and writes
+nothing if that fails. After a crash nothing is changed at startup: while the plan still holds what
+the app set, the Processor card says so and offers one button that puts the old mode back, with
+control on.
 A write runs beside the other control requests, so a slow `powercfg` never holds up turning control
 off.
 

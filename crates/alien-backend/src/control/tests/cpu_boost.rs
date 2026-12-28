@@ -10,12 +10,12 @@ use crate::power_cfg::PowerCfg;
 use CpuBoostMode::{Aggressive, Disabled};
 
 const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
-const ULTIMATE: &str = "6ab4f5ed-2d0e-4562-9b33-7beda7ab1cf9";
+pub(super) const ULTIMATE: &str = "6ab4f5ed-2d0e-4562-9b33-7beda7ab1cf9";
 
 pub(super) struct Plans {
-    active: &'static str,
+    pub(super) active: &'static str,
     /// Plugged in and on battery, by plan.
-    values: BTreeMap<String, [u32; 2]>,
+    pub(super) values: BTreeMap<String, [u32; 2]>,
     /// Commands starting with this fail.
     pub(super) fails: Option<&'static str>,
     hangs: bool,

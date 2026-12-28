@@ -1,0 +1,175 @@
+//! The old boost values on disk, so that a crash does not lose them. A value
+//! counts only while the plan still holds one the app wrote over it.
+
+use std::sync::Arc;
+
+use alien_core::{BoostChange, BoostRecord, CpuBoost};
+
+use super::cpu_boost::{BoostMemory, PlanAction, PlanBoost, Supply};
+use super::{CoolingControl, CoolingPermit};
+use crate::BackendError;
+
+/// Where the record is kept.
+pub trait BoostKeeper: Send + Sync {
+    /// `None` if there is none, or it cannot be read.
+    fn load(&self) -> Option<BoostRecord>;
+    fn save(&self, record: &BoostRecord) -> Result<(), BackendError>;
+    fn delete(&self);
+}
+
+/// Whether `boost` still holds a value the app wrote over the old one.
+fn is_ours(change: &BoostChange, supply: Supply, boost: CpuBoost) -> bool {
+    let current = supply.of(boost);
+    current != change.original && change.written.contains(&current)
+}
+
+/// Drops what no longer holds in `boost`.
+fn keep_ours(slots: &mut [Option<BoostChange>; 2], boost: CpuBoost) {
+    for (supply, slot) in Supply::BOTH.into_iter().zip(slots) {
+        if slot
+            .as_ref()
+            .is_some_and(|change| !is_ours(change, supply, boost))
+        {
+            *slot = None;
+        }
+    }
+}
+
+impl CoolingControl {
+    /// Only the first keeper is kept. Without one nothing is recorded.
+    pub fn keep_boost_record(&self, keeper: Arc<dyn BoostKeeper>) {
+        // Refused only if one is set already.
+        let _ = self.keeper.set(keeper);
+    }
+
+    /// Saves what the coming write changes, and only then remembers it. A
+    /// record from a run that crashed keeps its older originals.
+    pub(super) fn remember_and_record(
+        &self,
+        memory: &mut BoostMemory,
+        before: &PlanBoost,
+        wanted: CpuBoost,
+    ) -> Result<(), BackendError> {
+        let changed = |supply: &Supply| supply.of(before.boost) != supply.of(wanted);
+        if !Supply::BOTH.iter().any(changed) {
+            return Ok(());
+        }
+        let mut record = self.recorded();
+        let mut next = memory.clone();
+        if let Some(mut old) = record.remove(&before.plan) {
+            keep_ours(&mut old, before.boost);
+            let slots = next.plans.entry(before.plan.clone()).or_default();
+            for (slot, old) in slots.iter_mut().zip(old) {
+                *slot = slot.take().or(old);
+            }
+        }
+        for supply in Supply::BOTH.into_iter().filter(changed) {
+            let (current, new) = (supply.of(before.boost), supply.of(wanted));
+            next.remember(&before.plan, supply, current, new);
+        }
+        record.extend(next.plans.clone());
+        if let Some(keeper) = self.keeper.get() {
+            keeper.save(&record)?;
+        }
+        *memory = next;
+        Ok(())
+    }
+
+    /// Whether the active plan still holds a boost mode that an earlier run
+    /// set and never put back. Writes nothing to the computer. Drops from the
+    /// record what was changed since.
+    pub fn has_unrestored_boost(&self) -> bool {
+        let memory = self.boost_memory();
+        // What this run changed is put back when control is turned off.
+        if !memory.plans.is_empty() {
+            return false;
+        }
+        let mut record = self.recorded();
+        if record.is_empty() {
+            return false;
+        }
+        let before = record.clone();
+        for (plan, slots) in &mut record {
+            // A plan that cannot be read says nothing about its values.
+            if let Ok(read) = self.backend.plan_boost(Some(plan)) {
+                keep_ours(slots, read.boost);
+            }
+        }
+        record.retain(|_, slots| slots.iter().any(Option::is_some));
+        if record != before {
+            self.store_record(&record);
+        }
+        let active = self.backend.plan_boost(None);
+        active.is_ok_and(|active| record.contains_key(&active.plan))
+    }
+
+    /// Puts back what an earlier run changed in the active plan.
+    pub fn restore_unrestored_boost(&self, permit: &CoolingPermit) -> Result<(), BackendError> {
+        let mut memory = self.boost_memory();
+        self.require_permit(permit)?;
+        if !memory.plans.is_empty() {
+            return Ok(());
+        }
+        let active = self.backend.plan_boost(None)?;
+        let Some(mut slots) = self.recorded().remove(&active.plan) else {
+            return Ok(());
+        };
+        keep_ours(&mut slots, active.boost);
+        let mut wanted = active.boost;
+        for (supply, change) in Supply::BOTH.into_iter().zip(&slots) {
+            let Some(change) = change else {
+                continue;
+            };
+            self.require_permit(permit)?;
+            // Turning control off activates a value left stored by a failure.
+            memory.unapplied = true;
+            self.write_plan(PlanAction::Set {
+                plan: active.plan.clone(),
+                supply,
+                code: change.original,
+            })?;
+            match supply {
+                Supply::PluggedIn => wanted.plugged_in = change.original,
+                Supply::Battery => wanted.on_battery = change.original,
+            }
+        }
+        if memory.unapplied {
+            self.require_permit(permit)?;
+            self.write_plan(PlanAction::Activate)?;
+            memory.unapplied = false;
+        }
+        if self.backend.plan_boost(Some(&active.plan))?.boost != wanted {
+            return Err(BackendError::Rejected);
+        }
+        self.forget_recorded(&[active.plan]);
+        Ok(())
+    }
+
+    /// Takes plans whose values are back out of the record.
+    pub(super) fn forget_recorded(&self, plans: &[String]) {
+        if plans.is_empty() {
+            return;
+        }
+        let mut record = self.recorded();
+        record.retain(|plan, _| !plans.contains(plan));
+        self.store_record(&record);
+    }
+
+    fn recorded(&self) -> BoostRecord {
+        let keeper = self.keeper.get();
+        keeper.and_then(|keeper| keeper.load()).unwrap_or_default()
+    }
+
+    /// After a restore or a check, where a record that could not be updated
+    /// does no harm: its values no longer match.
+    fn store_record(&self, record: &BoostRecord) {
+        let Some(keeper) = self.keeper.get() else {
+            return;
+        };
+        if record.is_empty() {
+            keeper.delete();
+        } else {
+            let _ = keeper.save(record);
+        }
+    }
+}

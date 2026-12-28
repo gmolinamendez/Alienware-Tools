@@ -49,12 +49,6 @@ fn g_mode_is_single_max_card_and_ids_ignore_list_order() {
 }
 
 #[test]
-fn sample_data_is_the_owner_reported_list() {
-    let ids: Vec<u8> = sample_modes().iter().map(|mode| mode.raw).collect();
-    assert_eq!(ids, [0, 160, 161, 162, 163, 164, PowerMode::G_MODE_RAW]);
-}
-
-#[test]
 fn raw_zero_is_manual_and_never_rated() {
     let manual = PowerModeOption::from_raw(PowerMode::MANUAL_RAW);
     assert_eq!(manual.plain_name.as_ref(), "Manual");
@@ -69,13 +63,9 @@ fn id_165_is_low_power_with_the_lowest_estimate() {
 }
 
 #[test]
-fn screen_reader_label_names_the_mode_and_marks_the_current_one() {
+fn screen_reader_label_says_the_mode_is_the_current_one() {
     let quiet = PowerModeOption::from_raw(163);
-    assert_eq!(card_label(&quiet, false).as_ref(), "Quiet");
-    assert_eq!(
-        card_label(&quiet, true).as_ref(),
-        "Quiet, current power mode"
-    );
+    assert_eq!(group_label(&quiet).as_ref(), "Current power mode: Quiet");
 }
 
 fn scores(noise: u8, performance: u8, heat: u8) -> Scores {

@@ -24,6 +24,7 @@ with the old tool, not with this app.
 - The processor boost mode, the temperature limit and the memory profile. Their Apply is locked.
 - Changing the lights.
 - Using a profile.
+- Your own fan curves are not kept when you close the app.
 - Starting with Windows, hotkeys and most other settings of the old app.
 
 ## Install

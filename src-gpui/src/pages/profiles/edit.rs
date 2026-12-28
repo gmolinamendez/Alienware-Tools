@@ -3,6 +3,8 @@
 
 use alien_core::{Profile, ProfileError, Profiles};
 
+pub use crate::service::renamed as rename;
+
 /// Changes one profile, found by name.
 pub fn update(
     profiles: &Profiles,
@@ -48,17 +50,6 @@ pub fn remove(profiles: &Profiles, name: &str) -> Result<Profiles, ProfileError>
         list.retain(|profile| profile.name != name);
     }
     Profiles::new(list, profiles.default_name().to_string())
-}
-
-/// Renames a profile. The default stays the default under its new name.
-pub fn rename(profiles: &Profiles, from: &str, to: &str) -> Result<Profiles, ProfileError> {
-    let mut list = profiles.list().to_vec();
-    if let Some(profile) = list.iter_mut().find(|profile| profile.name == from) {
-        profile.name = to.to_string();
-    }
-    let default = profiles.default_name();
-    let default = if default == from { to } else { default };
-    Profiles::new(list, default.to_string())
 }
 
 #[cfg(test)]

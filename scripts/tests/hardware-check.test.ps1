@@ -15,7 +15,8 @@ echo %*>> "%~dp0calls.txt"
 echo AlienFan-CLI v10.2.0
 echo Supported hardware (1) detected, %STANDIN_FANS% fans, 2 sensors, 5 power states, G-Mode, TCC, XMP.
 echo Fan CPU 0 RPM: 2400
-echo CPU Internal Thermistor: %STANDIN_DEGREES%
+echo %STANDIN_CPU%: %STANDIN_DEGREES%
+echo %STANDIN_OTHER%
 echo Power mode: %STANDIN_MODE%
 echo G-mode is Off
 '@
@@ -24,7 +25,10 @@ $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().Comput
 $stream.Dispose()
 
 $failures = 0
-function Test-Case([string]$name, [string]$mode, [int]$degrees, [int]$fans, [string]$expected, [int]$expectedExit, [string]$givenHash = $hash) {
+function Test-Case([string]$name, [string]$mode, [string]$degrees, [int]$fans, [string]$expected, [int]$expectedExit,
+    [string]$givenHash = $hash, [string]$other = 'ESIF sensor 0: 40', [string]$cpu = 'CPU Internal Thermistor') {
+    $env:STANDIN_CPU = $cpu
+    $env:STANDIN_OTHER = $other
     $env:STANDIN_MODE = $mode
     $env:STANDIN_DEGREES = $degrees
     $env:STANDIN_FANS = $fans
@@ -60,6 +64,29 @@ $null = Test-Case '85 degrees stops' 'Level 160 (a0)' 85 4 'a temperature reache
 $null = Test-Case 'two fans stop' 'Level 160 (a0)' 54 2 'does not report 4 fans' 1
 $sent = Test-Case 'a tool with another hash is not run' 'Level 160 (a0)' 54 4 'runs only the stand-in' 1 'AAAA'
 if ($sent.Count -ne 0) { Write-Host 'FAIL a tool with the wrong hash ran'; $failures++ } else { Write-Host 'ok   it was never started' }
+
+$usual = 'Level 160 (a0)'
+$finished = 'All read-only checks finished.'
+foreach ($nonsense in '830835595', '151', '-41', '99999999999999999999999') {
+    $null = Test-Case "an impossible $nonsense is noted and passed over" $usual 54 4 "Impossible value from 'ESIF sensor 0': $nonsense" 0 -other "ESIF sensor 0: $nonsense"
+}
+$null = Test-Case '150 is real heat' $usual 54 4 "150 C on 'ESIF sensor 0'" 1 -other 'ESIF sensor 0: 150'
+$null = Test-Case 'heat on another sensor stops and names it' $usual 54 4 "85 C on 'ESIF sensor 0'" 1 -other 'ESIF sensor 0: 85'
+$null = Test-Case 'a processor with only nonsense stops' $usual '830835595' 4 'no processor sensor gave a believable temperature' 1
+$null = Test-Case 'an unread processor stops' $usual '-1' 4 'no processor sensor gave a believable temperature' 1
+$null = Test-Case 'no processor sensor stops' $usual 54 4 'no processor sensor gave a believable temperature' 1 -cpu 'Board'
+$null = Test-Case 'a processor known by its model is enough' $usual 54 4 $finished 0 -cpu 'I9 13900HX'
+
+# A result file that cannot be written must not hide the outcome or the reminder.
+$env:STANDIN_MODE = 'Level 160 (a0)'
+$env:STANDIN_DEGREES = 54
+$env:STANDIN_FANS = 4
+$env:STANDIN_CPU = 'CPU Internal Thermistor'
+$env:STANDIN_OTHER = 'ESIF sensor 0: 40'
+$said = & $shell -NoProfile -ExecutionPolicy Bypass -File $script -Rehearsal -ToolPath $standIn -StandInSha256 $hash -OutputFolder (Join-Path $folder 'missing') 6>&1 | Out-String
+if ($said -match 'All read-only checks finished' -and $said -match 'Open the old AlienFan app again now' -and
+    $said -match 'could not be written') { Write-Host 'ok   a blocked result folder hides nothing' }
+else { Write-Host 'FAIL a blocked result folder'; Write-Host $said; $failures++ }
 
 Remove-Item -LiteralPath $folder -Recurse -Force
 if ($failures) { Write-Host "$failures failed"; exit 1 }

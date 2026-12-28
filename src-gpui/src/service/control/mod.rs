@@ -11,13 +11,13 @@ mod session;
 
 use std::collections::BTreeMap;
 
-use alien_backend::{DisableError, DisableReport, LoopExit, codes_on_start};
-use alien_core::PowerMode;
+use alien_backend::{BackendError, DisableError, DisableReport, LoopExit, codes_on_start};
+use alien_core::{CpuBoost, PowerMode};
 
 use super::Service;
 pub(super) use driver::Driver;
 pub use outcome::{CurveRefusal, LastWrite, Setting, WriteOutcome};
-pub(super) use session::Operation;
+pub(super) use session::{Operation, Tuning};
 
 /// Where cooling control stands. It is never enabled when the app starts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -91,7 +91,12 @@ pub struct Control {
     return_mode: Option<u8>,
     start_problem: Option<String>,
     disable_result: Option<Result<DisableReport, DisableError>>,
+    /// Of the power mode or the curves, which the pages report together. Each
+    /// other setting has its own slot, so that it cannot hide this one.
     last_write: Option<LastWrite>,
+    tcc_write: Option<LastWrite>,
+    xmp_write: Option<LastWrite>,
+    boost_write: Option<LastWrite>,
     tcc_range: Option<(u8, u8)>,
     /// An old app was running when the loop ended.
     old_app_running: bool,
@@ -111,6 +116,13 @@ pub struct Control {
     /// How many reports said the app wrote the mode. A reading started before
     /// the latest of them says nothing about the machine now.
     mode_writes: u64,
+    /// A CPU boost write runs, beside whatever [`in_flight`](Self::in_flight)
+    /// says.
+    boost_writing: bool,
+    boost_reading: bool,
+    /// Asked for while it could not be read.
+    boost_wanted: bool,
+    cpu_boost: Option<Result<CpuBoost, BackendError>>,
 }
 
 impl Control {
@@ -121,6 +133,17 @@ impl Control {
     /// Whether a request is being carried out. It can take minutes.
     pub fn in_flight(&self) -> bool {
         self.in_flight
+    }
+
+    /// Whether a CPU boost write runs. Turning control off stays possible.
+    pub fn boost_writing(&self) -> bool {
+        self.boost_writing
+    }
+
+    /// The CPU boost mode as last read, once it was asked for with
+    /// [`ReadCpuBoost`](super::Request).
+    pub fn cpu_boost(&self) -> Option<&Result<CpuBoost, BackendError>> {
+        self.cpu_boost.as_ref()
     }
 
     /// Whether the app is holding the fans on curves.
@@ -244,8 +267,29 @@ impl Control {
         }
     }
 
+    /// Of the power mode or the curves.
     pub fn last_write(&self) -> Option<&LastWrite> {
         self.last_write.as_ref()
+    }
+
+    pub fn last_write_of(&self, setting: Setting) -> Option<&LastWrite> {
+        let write = match setting {
+            Setting::PowerMode | Setting::Curves => &self.last_write,
+            Setting::Tcc => &self.tcc_write,
+            Setting::Xmp => &self.xmp_write,
+            Setting::CpuBoost => &self.boost_write,
+        };
+        write.as_ref().filter(|write| write.setting == setting)
+    }
+
+    fn wrote(&mut self, write: LastWrite) {
+        let slot = match write.setting {
+            Setting::PowerMode | Setting::Curves => &mut self.last_write,
+            Setting::Tcc => &mut self.tcc_write,
+            Setting::Xmp => &mut self.xmp_write,
+            Setting::CpuBoost => &mut self.boost_write,
+        };
+        *slot = Some(write);
     }
 
     /// The lowest and highest temperature limit, known once the tool has

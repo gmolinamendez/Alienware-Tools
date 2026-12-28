@@ -9,15 +9,19 @@ use std::sync::mpsc::{self, Receiver};
 
 use alien_backend::{
     BackendError, CoolingControl, CoolingPermit, DisableError, DisableReport, FanLoop, FanPlan,
-    KnownState, LoopEvent, LoopReport, LoopSettings, Restore, StartError, StopRequest,
-    ThermalWriter,
+    KnownState, LoopEvent, LoopReport, LoopSettings, OverclockingConfirmer, Restore, StartError,
+    StopRequest, ThermalWriter,
 };
 use alien_core::{PowerMode, Readback, RememberedModes};
+
+mod tuning;
 
 use super::{LastWrite, Setting, WriteOutcome, other_apps};
 use crate::service::helper::Guardian;
 use crate::service::processes::Processes;
 use crate::service::timing::{LOOP_INTERVAL, MAX_READING_GAP};
+
+pub(in crate::service) use tuning::Tuning;
 
 const CHANGING: &str = "The power mode is still changing.";
 /// The first of the tool's power states.
@@ -39,6 +43,7 @@ pub(in crate::service) enum Operation {
     EndForSleep,
     PowerMode(usize),
     Curves(FanPlan),
+    Tune(Tuning),
     /// The loop has ended by itself: let go of it.
     Reap,
 }
@@ -70,7 +75,10 @@ pub(super) struct Report {
 
 pub(super) struct Session {
     control: Arc<CoolingControl>,
-    permit: Option<CoolingPermit>,
+    /// Shared only with a CPU boost write, which the control checks again.
+    permit: Option<Arc<CoolingPermit>>,
+    /// Kept with the permit, if overclocking controls were on.
+    confirmer: Option<OverclockingConfirmer>,
     fans: Option<FanLoop>,
     processes: Processes,
     /// The helper process, on real hardware.
@@ -96,6 +104,7 @@ impl Session {
             control,
             guardian,
             permit: None,
+            confirmer: None,
             fans: None,
             processes,
             leaving: false,
@@ -138,6 +147,7 @@ impl Session {
             }
             Operation::PowerMode(index) => self.power_mode(index, &mut report),
             Operation::Curves(plan) => self.curves(plan, restore_previous, &mut report),
+            Operation::Tune(tuning) => self.tune(tuning, &mut report),
         }
         report.enabled = self.permit.is_some();
         report.curves_running = self.fans.is_some();
@@ -168,21 +178,28 @@ impl Session {
             return;
         }
         match self.control.enable(overclocking) {
-            // Nothing sends TCC or XMP yet, so the confirmer is not kept.
-            Ok((permit, _)) => self.permit = Some(permit),
+            Ok((permit, confirmer)) => {
+                self.permit = Some(Arc::new(permit));
+                self.confirmer = confirmer;
+            }
             Err(error) => report.start_problem = Some(error.to_string()),
         }
     }
 
     /// Also the retry after a failed disable, when there is no permit.
     fn disable(&mut self, request: StopRequest, restore_previous: bool, report: &mut Report) {
-        self.permit = None;
+        self.let_go();
         self.leaving = false;
         let stopped = self.fans.take().map(|fans| fans.stop(request).restore);
         report.disabled = Some(match stopped {
             Some(Restore::Disabled(result) | Restore::DisabledAfterPanic(result)) => result,
             _ => self.disable_without_loop(restore_previous),
         });
+    }
+
+    fn let_go(&mut self) {
+        self.permit = None;
+        self.confirmer = None;
     }
 
     /// A panic on the way leaves the machine's state unknown, which counts as
@@ -211,7 +228,7 @@ impl Session {
             report.normal_mode = Some(mode);
         }
         if let Restore::Disabled(result) | Restore::DisabledAfterPanic(result) = ended.restore {
-            self.permit = None;
+            self.let_go();
             report.disabled = Some(result);
         }
     }

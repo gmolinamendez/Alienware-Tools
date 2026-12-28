@@ -418,7 +418,13 @@ interface never calls it calibrated. Without a maximum, show the RPM alone.
 **CPU boost mode** is a Windows power plan setting with one value plugged in and one on battery.
 It is read with `powercfg`, read back after a write, and turning control off puts the old values
 back unless something else changed them. Windows has values beyond the five offered; show one of
-those as it is, without offering it.
+those as it is, without offering it. The safety helper of 6.6 does not put it back after a crash.
+A write runs beside the other control requests, so a slow `powercfg` never holds up turning control
+off.
+
+**Temperature limit and XMP** stay as set when control is turned off. Each is refused if the
+overclocking setting is off, now or when control was turned on, and neither is sent once a sleep is
+coming.
 
 The Fans centre column (toolbar, plot, point table) is **not** a padded card: it has no padding or
 header of its own, because the heights above only fit that way. The side columns are cards.

@@ -439,3 +439,22 @@ Current XMP profile is 830835595";
     assert_eq!((snapshot.tcc, snapshot.xmp_profile), (None, None));
     Ok(())
 }
+
+/// The pages build a slider from the range.
+#[test]
+fn a_temperature_range_the_wrong_way_round_is_not_one() {
+    let refused = |range| {
+        super::fan_output::parse_write(&format!(
+            "{PROBE}\nIncorrect TCC value - should be in [{range}]"
+        ))
+    };
+
+    assert!(matches!(
+        refused("80..100"),
+        Err(BackendError::TccOutOfRange { min: 80, max: 100 })
+    ));
+    assert!(matches!(
+        refused("100..80"),
+        Err(BackendError::UnexpectedOutput(_))
+    ));
+}

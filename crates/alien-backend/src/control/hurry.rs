@@ -19,9 +19,11 @@ impl CoolingControl {
         self.hurry.load(Ordering::SeqCst)
     }
 
-    /// A write the fan loop or its start needs only while it goes on. Never
+    /// A write that is dropped once a sleep is coming: what the fan loop or
+    /// its start needs only while it goes on, and the guarded values. Never
     /// for the way out of manual mode or its checks.
     pub(super) fn send_while_unhurried(&self, action: Action) -> Result<Written, BackendError> {
+        self.tell_working();
         self.backend
             .write_unless(&Command(action), &|| self.hurried())
     }

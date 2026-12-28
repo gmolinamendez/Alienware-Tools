@@ -3,6 +3,8 @@
 
 mod all_fans;
 mod apply;
+#[cfg(test)]
+mod choice_tests;
 mod choices;
 #[cfg(test)]
 mod control_tests;
@@ -42,7 +44,7 @@ use gpui_kit::{
 use crate::backend::backend;
 use crate::components::confirm::{Confirmation, confirm};
 use crate::components::reveal::Reveal;
-use crate::service::{self, Request};
+use crate::service::{self, Request, Setting, WriteOutcome};
 use crate::theme;
 use draft::{Draft, Refusal};
 use menu_item::ModeItem;
@@ -80,6 +82,7 @@ pub struct Page {
     chosen_state: Option<usize>,
     mode_menu: Option<ModeMenu>,
     curves_ran: bool,
+    own_curves_shown: bool,
     /// Whether the rest of the page, under "Custom", is shown.
     custom_open: bool,
     columns: Vec<Column>,
@@ -128,6 +131,7 @@ impl Page {
             chosen_state: None,
             mode_menu: None,
             curves_ran: false,
+            own_curves_shown: false,
             custom_open: false,
             columns: Vec::new(),
             notice: None,
@@ -173,6 +177,16 @@ impl Page {
             self.chosen_state = None;
         }
         self.curves_ran = running;
+        // The page opens on the user's own curves; it can be closed again.
+        let confirmed = service.control().last_write().is_some_and(|write| {
+            matches!(write.setting, Setting::Curves)
+                && matches!(write.outcome, WriteOutcome::Confirmed)
+        });
+        let own_curves = running && !service.control().fans_at_full() && confirmed;
+        if own_curves && !std::mem::replace(&mut self.own_curves_shown, own_curves) {
+            self.custom_open = true;
+        }
+        self.own_curves_shown = own_curves;
         let busy = service.control().in_flight();
         // Something was just applied or put back.
         if std::mem::replace(&mut self.control_busy, busy) && !busy {

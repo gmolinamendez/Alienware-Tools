@@ -61,8 +61,7 @@ impl Render for Page {
             .child(lists)
             .child(self.curve_column(&data, window, cx))
             .child(self.tuning_column(&data, window, cx));
-        // Curves that are running are never out of sight.
-        let open = self.custom_open || self.curves_ran;
+        let open = self.custom_open;
         // Grows to fill a tall window and keeps its height in a short one.
         let content = div()
             .flex_grow(1.)

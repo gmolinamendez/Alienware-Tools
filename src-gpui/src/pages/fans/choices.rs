@@ -8,9 +8,10 @@ use gpui_kit::{App, Context, SharedString, Window, div};
 use super::apply::{Cooling, cooling};
 use super::maximum::flat_out;
 use super::{Data, Page};
+use crate::components::button::secondary_button;
 use crate::components::confirm::{Confirmation, confirm};
 use crate::components::power_mode::PowerModeOption;
-use crate::components::simple_choices::{SimpleChoice, simple_choices};
+use crate::components::simple_choices::{Blocked, Shown, SimpleChoice, simple_choices};
 use crate::service::{self, Control, Request};
 use crate::theme::size::*;
 
@@ -18,9 +19,10 @@ use crate::theme::size::*;
 const QUIET: u8 = 163;
 const BALANCED: u8 = 160;
 
-const NOT_LEARNED: &str = "Not known yet. In Custom, use each power mode once so its name shows.";
-const NO_WAY_BACK: &str =
-    "First open Custom and apply a power mode, so there is one to go back to.";
+const NOT_LEARNED: &str = "Not known yet. In Custom, use each power mode once.";
+const NEITHER_LEARNED: &str = "Quiet and Balanced are not known on this computer yet. In Custom, \
+                               use each power mode once so its name shows.";
+const NO_WAY_BACK: &str = "First apply a power mode in Custom, so there is one to go back to.";
 const NO_READING: &str = "No temperature sensor has a reading.";
 const HANDS_BACK: &str = "Turning control off or closing the app gives the fans back to the \
                           computer, and says so if it cannot.";
@@ -45,7 +47,13 @@ fn state_of(control: &Control, count: usize, code: u8) -> Option<usize> {
     (1..count).find(|&index| control.mode_code(index) == Some(code))
 }
 
-fn request_for(choice: SimpleChoice, data: &Data, cx: &App) -> Result<Request, &'static str> {
+/// What a press on `choice` would send, or why it cannot be used. `None` for
+/// Custom, which only opens the rest of the page.
+pub(super) fn request_for(
+    choice: SimpleChoice,
+    data: &Data,
+    cx: &App,
+) -> Option<Result<Request, &'static str>> {
     let service = service::state(cx);
     let control = service.read(cx).control();
     let mode = |code| {
@@ -53,17 +61,17 @@ fn request_for(choice: SimpleChoice, data: &Data, cx: &App) -> Result<Request, &
             .map(|index| Request::ApplyPowerMode { index })
             .ok_or(NOT_LEARNED)
     };
+    let full = || {
+        let curves = flat_out(data.snapshot.fans.len(), &data.snapshot.temperatures);
+        let curves = curves.ok_or(NO_READING)?;
+        control.return_mode().ok_or(NO_WAY_BACK)?;
+        Ok(Request::ApplyCurves(curves))
+    };
     match choice {
-        SimpleChoice::Quiet => mode(QUIET),
-        SimpleChoice::Balanced => mode(BALANCED),
-        SimpleChoice::MaximumFans if control.return_mode().is_none() => Err(NO_WAY_BACK),
-        SimpleChoice::MaximumFans => {
-            flat_out(data.snapshot.fans.len(), &data.snapshot.temperatures)
-                .map(Request::ApplyCurves)
-                .ok_or(NO_READING)
-        }
-        // Opens the rest of the page; it applies nothing.
-        SimpleChoice::Custom => Ok(Request::Refresh),
+        SimpleChoice::Quiet => Some(mode(QUIET)),
+        SimpleChoice::Balanced => Some(mode(BALANCED)),
+        SimpleChoice::MaximumFans => Some(full()),
+        SimpleChoice::Custom => None,
     }
 }
 
@@ -90,44 +98,84 @@ fn summary(data: &Data) -> String {
 }
 
 impl Page {
+    /// The choice in force on the computer.
+    pub(super) fn selected_choice(&self, cx: &App) -> Option<SimpleChoice> {
+        let code = self.data.as_ref()?.snapshot.power_mode.as_ref();
+        let service = service::state(cx);
+        in_force(service.read(cx).control(), code.map(|mode| mode.raw))
+    }
+
     pub(super) fn simple_top(
         &mut self,
         data: &Data,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let code = data.snapshot.power_mode.as_ref().map(|mode| mode.raw);
-        let service = service::state(cx);
-        let selected = in_force(service.read(cx).control(), code);
+        let selected = self.selected_choice(cx);
         let now = selected.map_or_else(
             || {
-                code.map_or_else(
+                data.snapshot.power_mode.as_ref().map_or_else(
                     || "--".to_owned(),
-                    |code| PowerModeOption::from_raw(code).plain_name.to_string(),
+                    |mode| PowerModeOption::from_raw(mode.raw).plain_name.to_string(),
                 )
             },
             |choice| choice.name().to_owned(),
         );
-        let reasons = SimpleChoice::ALL.map(|choice| request_for(choice, data, cx).err());
+        let reasons =
+            SimpleChoice::ALL.map(|choice| request_for(choice, data, cx).and_then(Result::err));
+        // One line under the row instead of the same text on two cards.
+        let neither = reasons[..2] == [Some(NOT_LEARNED); 2];
         let page = cx.entity();
-        let cards = simple_choices(
+        let shown = Shown {
             selected,
-            |choice| reasons[choice as usize].map(SharedString::from),
+            custom_open: self.custom_open,
+        };
+        let cards = simple_choices(
+            shown,
+            |choice| {
+                let why = reasons[choice as usize]?;
+                Some(if neither && why == NOT_LEARNED {
+                    Blocked::SaidElsewhere
+                } else {
+                    Blocked::Because(why.into())
+                })
+            },
             move |choice, window, cx| {
                 page.update(cx, |page, cx| page.pick(choice, window, cx));
             },
             cx,
         );
+        let open = secondary_button("open-custom", "Open Custom", cx).on_click(cx.listener(
+            |page, _, _, cx| {
+                page.custom_open = true;
+                cx.notify();
+            },
+        ));
+        let explanation = neither.then(|| {
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(SPACE_3)
+                .child(div().child(NEITHER_LEARNED))
+                .when(!self.custom_open, |line| line.child(open))
+        });
         div()
             .flex()
             .flex_col()
             .gap(SPACE_3)
             .child(summary(data))
             .child(cards)
+            .children(explanation)
             .child(format!("Now: {now}"))
     }
 
     /// One press, one confirmation. With control off it also turns it on.
-    fn pick(&mut self, choice: SimpleChoice, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn pick(
+        &mut self,
+        choice: SimpleChoice,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if choice == SimpleChoice::Custom {
             self.custom_open = !self.custom_open;
             cx.notify();
@@ -137,7 +185,7 @@ impl Page {
             return;
         };
         let Cooling { on, busy, .. } = cooling(cx);
-        if busy || request_for(choice, &data, cx).is_err() {
+        if busy || !matches!(request_for(choice, &data, cx), Some(Ok(_))) {
             return;
         }
         let name = choice.name();
@@ -162,8 +210,17 @@ impl Page {
         let apply = move |_: &mut Window, cx: &mut App| {
             if !on {
                 service::send(Request::EnableControl, cx);
+                // Refused at once: then nothing else is asked for.
+                if service::state(cx)
+                    .read(cx)
+                    .control()
+                    .start_problem()
+                    .is_some()
+                {
+                    return;
+                }
             }
-            if let Ok(request) = request_for(choice, &data, cx) {
+            if let Some(Ok(request)) = request_for(choice, &data, cx) {
                 service::send(request, cx);
             }
         };

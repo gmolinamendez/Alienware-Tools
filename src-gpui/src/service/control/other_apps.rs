@@ -8,7 +8,7 @@ const CLOSE_FIRST: &str = "Close Alienware Fan Control and AlienRGB Control firs
                            would fight over the fans.";
 const NOT_CHECKED: &str = "The running programs could not be checked, so nothing was started.";
 
-pub(super) fn old_fan_app_runs(running: &[String]) -> bool {
+pub(in crate::service) fn old_fan_app_runs(running: &[String]) -> bool {
     running.iter().any(|name| {
         OLD_FAN_APPS
             .iter()

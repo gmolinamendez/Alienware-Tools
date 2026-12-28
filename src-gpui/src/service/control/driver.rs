@@ -15,6 +15,7 @@ use gpui_kit::{AppContext as _, Context, Task};
 use super::session::{Disabled, Operation, Report, Session};
 use super::{LastWrite, Setting, WriteOutcome, plan};
 use crate::service::Service;
+use crate::service::helper::Guardian;
 use crate::service::processes::Processes;
 
 /// How often what a running loop reports is taken in.
@@ -52,12 +53,13 @@ impl Driver {
     pub(in crate::service) fn new(
         backend: Option<Arc<dyn ThermalWriter>>,
         processes: Processes,
+        guardian: Option<Guardian>,
     ) -> Self {
         let sleeps = Arc::<AtomicU64>::default();
         // A registry read on the real computer: quick enough for the UI thread.
         let machine = backend.as_ref().and_then(|backend| backend.machine());
         let session = backend.map(|backend| {
-            let session = Session::new(backend, processes, sleeps.clone());
+            let session = Session::new(backend, processes, guardian, sleeps.clone());
             Arc::new(Mutex::new(session))
         });
         Self {

@@ -13,6 +13,7 @@ mod g_mode;
 mod loop_runner;
 mod loop_step;
 mod remembered;
+mod watch;
 mod writes;
 
 use super::*;

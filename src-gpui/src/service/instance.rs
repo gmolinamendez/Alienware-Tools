@@ -11,6 +11,7 @@ use alien_store::{FolderError, FolderPin, open_in_place, pin_folder};
 use gpui_kit::App;
 
 const LOCK_NAME: &str = "instance.lock";
+const CONTROL_NAME: &str = "control.lock";
 const SHOW_NAME: &str = "instance.show";
 const CHECK_EVERY: Duration = Duration::from_millis(500);
 
@@ -62,6 +63,30 @@ pub fn claim(folder: &Path) -> Result<Instance, FolderError> {
                 _ => Ok(Instance::Second),
             }
         }
+        Err(TryLockError::Error(error)) => Err(error.into()),
+    }
+}
+
+/// Held while a copy of the app has control on, or while the helper leaves
+/// manual mode for one that died, so that the two never write at once.
+#[derive(Debug)]
+pub struct ControlLock {
+    _lock: File,
+    _folder: FolderPin,
+}
+
+/// `None` if another process holds it.
+pub fn claim_control(folder: &Path) -> Result<Option<ControlLock>, FolderError> {
+    let pin = pin_folder(folder)?;
+    let mut options = File::options();
+    options.write(true).create(true).truncate(false);
+    let lock = open_in_place(held(&mut options), &folder.join(CONTROL_NAME))?;
+    match lock.try_lock() {
+        Ok(()) => Ok(Some(ControlLock {
+            _lock: lock,
+            _folder: pin,
+        })),
+        Err(TryLockError::WouldBlock) => Ok(None),
         Err(TryLockError::Error(error)) => Err(error.into()),
     }
 }

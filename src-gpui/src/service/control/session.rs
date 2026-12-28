@@ -15,6 +15,7 @@ use alien_backend::{
 use alien_core::{PowerMode, Readback, RememberedModes};
 
 use super::{LastWrite, Setting, WriteOutcome, other_apps};
+use crate::service::helper::Guardian;
 use crate::service::processes::Processes;
 use crate::service::timing::{LOOP_INTERVAL, MAX_READING_GAP};
 
@@ -72,6 +73,8 @@ pub(super) struct Session {
     permit: Option<CoolingPermit>,
     fans: Option<FanLoop>,
     processes: Processes,
+    /// The helper process, on real hardware.
+    guardian: Option<Guardian>,
     /// The loop was asked to leave for a power mode.
     leaving: bool,
     /// Raised each time the computer is about to sleep.
@@ -82,10 +85,16 @@ impl Session {
     pub(super) fn new(
         backend: Arc<dyn ThermalWriter>,
         processes: Processes,
+        guardian: Option<Guardian>,
         sleeps: Arc<AtomicU64>,
     ) -> Self {
+        let control = Arc::new(CoolingControl::new(backend));
+        if let Some(guardian) = &guardian {
+            control.watch(guardian.watch());
+        }
         Self {
-            control: Arc::new(CoolingControl::new(backend)),
+            control,
+            guardian,
             permit: None,
             fans: None,
             processes,
@@ -104,6 +113,9 @@ impl Session {
         restore_previous: bool,
     ) -> Report {
         let stale = asked != self.sleeps.load(Ordering::SeqCst);
+        if let Some(guardian) = &self.guardian {
+            guardian.restores_previous(restore_previous);
+        }
         let mut report = Report::default();
         match operation {
             Operation::Disable => self.disable(StopRequest::User, restore_previous, &mut report),
@@ -124,6 +136,12 @@ impl Session {
         }
         report.enabled = self.permit.is_some();
         report.curves_running = self.fans.is_some();
+        if self.permit.is_none()
+            && self.fans.is_none()
+            && let Some(guardian) = &mut self.guardian
+        {
+            guardian.control_ended();
+        }
         // A running loop may hold the state for as long as a write takes.
         report.modes = self.fans.is_none().then(|| self.control.known_state());
         report
@@ -135,6 +153,13 @@ impl Session {
         }
         if let Some(refusal) = other_apps::refusal(&(self.processes)()) {
             report.start_problem = Some(refusal.to_owned());
+            return;
+        }
+        // First, so that no helper of an earlier copy writes beside this one.
+        if let Some(guardian) = &mut self.guardian
+            && let Err(problem) = guardian.control_begins()
+        {
+            report.start_problem = Some(problem.to_owned());
             return;
         }
         match self.control.enable(overclocking) {

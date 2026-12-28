@@ -1,6 +1,6 @@
 //! The cooling session: who may write, and every write.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use alien_core::{
     Capabilities, Machine, Percent, PowerMode, Readback, RememberedModes, ThermalSnapshot,
@@ -9,6 +9,7 @@ use alien_core::{
 use super::cpu_boost::BoostMemory;
 use super::known_modes::KnownModes;
 use super::permit::new_session;
+use super::watch::ManualWatch;
 use super::{
     Action, Command, CoolingPermit, OverclockingConfirmer, TccConfirmation, ThermalWriter, Written,
     XmpConfirmation,
@@ -28,7 +29,7 @@ pub enum EnableError {
 #[derive(Debug)]
 pub(super) struct Changes {
     pub(super) capabilities: Capabilities,
-    tcc_max: Option<u8>,
+    pub(super) tcc_max: Option<u8>,
     /// Power mode code from before the first write.
     pub(super) previous: u8,
     pub(super) mode: bool,
@@ -49,6 +50,8 @@ pub(super) struct State {
     pub(super) seeded: Option<(Option<Machine>, usize)>,
     /// The normal BIOS mode to go back to. Always one with a known index.
     pub(super) return_mode: Option<u8>,
+    /// This process set manual mode, or began to, and has not left it.
+    pub(super) manual: bool,
     /// The session whose fan loop is running.
     pub(super) looping: Option<u64>,
 }
@@ -78,6 +81,7 @@ pub struct CoolingControl {
     /// Apart from the session state, so that a slow `powercfg` holds up no
     /// fan write. Lock order: this one, then `state`, never the reverse.
     pub(super) cpu_boost: Mutex<BoostMemory>,
+    pub(super) watch: OnceLock<Arc<dyn ManualWatch>>,
 }
 
 impl CoolingControl {
@@ -86,6 +90,7 @@ impl CoolingControl {
             backend,
             state: Mutex::default(),
             cpu_boost: Mutex::default(),
+            watch: OnceLock::new(),
         }
     }
 
@@ -144,9 +149,19 @@ impl CoolingControl {
         // Marked first, so that a panic during the write is still undone.
         let changes = state.changes(permit)?;
         let marked = std::mem::replace(&mut changes.mode, true);
-        let written = self
-            .send(Action::Manual)
-            .inspect_err(|_| changes.mode = marked)?;
+        // Said before the write, which may land even if this never returns.
+        let held = std::mem::replace(&mut state.manual, true);
+        self.tell_holding(&state);
+        let written = match self.send(Action::Manual) {
+            Ok(written) => written,
+            Err(error) => {
+                state.changes(permit)?.mode = marked;
+                if !held {
+                    self.release(&mut state);
+                }
+                return Err(error);
+            }
+        };
         judge(written, power_mode, |mode| {
             mode.raw == PowerMode::MANUAL_RAW
         })
@@ -180,6 +195,7 @@ impl CoolingControl {
         if let Readback::Confirmed(mode) = &result {
             state.learn(index, mode.raw);
             if PowerMode::is_normal(mode.raw) {
+                self.release(&mut state);
                 state.return_mode = Some(mode.raw);
             }
         }

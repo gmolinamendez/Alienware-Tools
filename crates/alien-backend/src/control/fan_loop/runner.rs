@@ -265,6 +265,8 @@ fn abandon(
     let mode = catch_unwind(AssertUnwindSafe(|| control.settled_power_mode()));
     let mode = mode.ok().flatten().map(|mode| mode.raw);
     if mode.is_some_and(|mode| mode != PowerMode::MANUAL_RAW) {
+        // Manual mode is not on, whatever the start tried.
+        control.release(&mut control.state());
         return cause;
     }
     match disable_session(control, session, restore_previous_mode, false) {
@@ -345,6 +347,7 @@ impl Engine {
         if !self.control.is_active(&self.permit) {
             return (Some(LoopExit::Revoked), None);
         }
+        self.control.beat();
         let reading = self.control.backend.loop_snapshot().ok();
         let elapsed = self.last_reading.elapsed();
         self.last_reading = Instant::now();

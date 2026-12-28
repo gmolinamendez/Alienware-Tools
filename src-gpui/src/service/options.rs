@@ -10,6 +10,8 @@ use alien_store::Store;
 const DATA_FOLDER: &str = "--data-folder";
 const HARDWARE: &str = "--hardware";
 const TOOLS: &str = "--tools";
+/// Starts the helper that leaves manual mode if the app dies or hangs.
+pub(crate) const WATCH: &str = "--watch";
 const FAN_TOOL: &str = "alienfan-cli.exe";
 const LIGHT_TOOL: &str = "alienrgb-cli.exe";
 
@@ -20,6 +22,7 @@ pub struct Options {
     hardware: bool,
     /// Where the vendor tools are, if not next to the app.
     tools: Option<PathBuf>,
+    watch: bool,
 }
 
 /// The vendor tools the real backend runs.
@@ -76,7 +79,9 @@ impl Options {
         let mut arguments = arguments.into_iter();
         let mut options = Self::default();
         while let Some(argument) = arguments.next() {
-            if argument == HARDWARE {
+            if argument == WATCH {
+                options.watch = true;
+            } else if argument == HARDWARE {
                 options.hardware = true;
             } else if argument == DATA_FOLDER {
                 folder(&mut options.data_folder, DATA_FOLDER, arguments.next())?;
@@ -116,6 +121,11 @@ impl Options {
             fan: found(FAN_TOOL)?,
             lights: found(LIGHT_TOOL)?,
         }))
+    }
+
+    /// Whether this process is the helper and not the app.
+    pub fn watches(&self) -> bool {
+        self.watch
     }
 
     /// The given data folder, or else the user's. Never the user's if a folder

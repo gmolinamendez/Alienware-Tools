@@ -14,6 +14,7 @@ mod closing;
 mod config;
 mod control;
 mod draft;
+pub(crate) mod helper;
 pub mod instance;
 mod lighting;
 pub mod options;
@@ -118,7 +119,8 @@ pub fn init(store: Option<Store>, cx: &mut App) {
     let backend = crate::backend::backend(cx);
     let writer = crate::backend::writer(cx);
     let processes = crate::backend::processes(cx);
-    let service = cx.new(|cx| Service::new(backend, writer, processes, store, cx));
+    let guardian = crate::backend::take_guardian(cx);
+    let service = cx.new(|cx| Service::new(backend, writer, processes, guardian, store, cx));
     cx.set_global(Handle(service.clone()));
     let sleeping = service.clone();
     cx.on_system_sleep(move |cx| {
@@ -171,6 +173,7 @@ impl Service {
         backend: Arc<dyn ReadBackend>,
         writer: Option<Arc<dyn ThermalWriter>>,
         processes: processes::Processes,
+        guardian: Option<helper::Guardian>,
         store: Option<Store>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -181,7 +184,7 @@ impl Service {
             telemetry: Telemetry::default(),
             lighting: Lighting::default(),
             control: Control::default(),
-            driver: control::Driver::new(writer, processes),
+            driver: control::Driver::new(writer, processes, guardian),
             closing: closing::Closing::default(),
             window_visible: true,
             reading: false,

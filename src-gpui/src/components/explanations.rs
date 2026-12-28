@@ -66,6 +66,18 @@ pub fn power_mode(raw: u8) -> &'static str {
     }
 }
 
+/// For the four big choices: more than the sentence on each card says. They
+/// are read on the Fans page and on Overview.
+pub mod choices {
+    pub const QUIET: &str =
+        "Asks the computer to keep fan noise low. Heavy work can take longer. You confirm first.";
+    pub const BALANCED: &str =
+        "The everyday setting: the computer decides how fast the fans spin. You confirm first.";
+    pub const MAXIMUM_FANS: &str = "Holds every fan at full speed until you pick something else \
+                                    or turn control off. Loud. You confirm first.";
+    pub const CUSTOM: &str = "Goes to the detailed settings. That alone changes nothing.";
+}
+
 /// For the Fans page, design section 4.2.
 pub mod fans {
     pub const POWER_MODE_LIST: &str =

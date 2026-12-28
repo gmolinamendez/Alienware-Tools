@@ -5,11 +5,9 @@ use gpui_kit::{TestAppContext, px, size};
 
 use super::Page;
 
-/// The four big choices come first. Their texts are still to come.
-const CHOICES: usize = 4;
-/// The mode menu, its Apply and G-Mode, two fans, two sensors, the curve's
-/// name, its five buttons and its Apply.
-const CONTROLS: usize = 14;
+/// The four big choices, the mode menu, its Apply and G-Mode, two fans, two
+/// sensors, the curve's name, its five buttons and its Apply.
+const CONTROLS: usize = 18;
 
 #[gpui_kit::test]
 fn every_control_reached_by_keyboard_explains_itself(cx: &mut TestAppContext) {
@@ -39,7 +37,7 @@ fn every_control_reached_by_keyboard_explains_itself(cx: &mut TestAppContext) {
     // A key press makes the focus changes keyboard ones.
     cx.simulate_keystrokes("a");
 
-    for step in 0..CHOICES + CONTROLS {
+    for step in 0..CONTROLS {
         cx.update(|window, cx| window.focus_next(cx));
         cx.run_until_parked();
         // Draw again, at the position the page scrolled to.
@@ -47,7 +45,7 @@ fn every_control_reached_by_keyboard_explains_itself(cx: &mut TestAppContext) {
         cx.run_until_parked();
 
         assert!(
-            step < CHOICES || cx.debug_bounds("explanation").is_some(),
+            cx.debug_bounds("explanation").is_some(),
             "step {step} has no explanation"
         );
     }

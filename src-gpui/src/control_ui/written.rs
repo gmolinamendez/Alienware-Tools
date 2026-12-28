@@ -33,7 +33,7 @@ pub(crate) fn written_as(write: &LastWrite, name: &str) -> String {
             let reason = reason.trim_end_matches('.');
             match write.setting {
                 Setting::Curves => format!("The curves were not started: {reason}."),
-                _ => format!("{name} was not changed: {reason}."),
+                _ => format!("{name} was not applied: {reason}."),
             }
         }
     }
@@ -105,7 +105,7 @@ mod tests {
         );
         assert_eq!(
             said(Setting::Xmp, refused()),
-            "XMP memory profile was not changed: Close it first."
+            "XMP memory profile was not applied: Close it first."
         );
         let busy = WriteOutcome::Failed(Arc::new(BackendError::Busy));
         assert!(!said(Setting::CpuBoost, busy).contains("Nothing was changed."));

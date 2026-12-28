@@ -91,7 +91,12 @@ pub struct Control {
     return_mode: Option<u8>,
     start_problem: Option<String>,
     disable_result: Option<Result<DisableReport, DisableError>>,
+    /// Of the power mode or the curves, which the pages report together. Each
+    /// other setting has its own slot, so that it cannot hide this one.
     last_write: Option<LastWrite>,
+    tcc_write: Option<LastWrite>,
+    xmp_write: Option<LastWrite>,
+    boost_write: Option<LastWrite>,
     tcc_range: Option<(u8, u8)>,
     /// An old app was running when the loop ended.
     old_app_running: bool,
@@ -262,8 +267,29 @@ impl Control {
         }
     }
 
+    /// Of the power mode or the curves.
     pub fn last_write(&self) -> Option<&LastWrite> {
         self.last_write.as_ref()
+    }
+
+    pub fn last_write_of(&self, setting: Setting) -> Option<&LastWrite> {
+        let write = match setting {
+            Setting::PowerMode | Setting::Curves => &self.last_write,
+            Setting::Tcc => &self.tcc_write,
+            Setting::Xmp => &self.xmp_write,
+            Setting::CpuBoost => &self.boost_write,
+        };
+        write.as_ref().filter(|write| write.setting == setting)
+    }
+
+    fn wrote(&mut self, write: LastWrite) {
+        let slot = match write.setting {
+            Setting::PowerMode | Setting::Curves => &mut self.last_write,
+            Setting::Tcc => &mut self.tcc_write,
+            Setting::Xmp => &mut self.xmp_write,
+            Setting::CpuBoost => &mut self.boost_write,
+        };
+        *slot = Some(write);
     }
 
     /// The lowest and highest temperature limit, known once the tool has

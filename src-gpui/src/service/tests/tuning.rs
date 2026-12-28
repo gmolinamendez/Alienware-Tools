@@ -4,9 +4,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use alien_backend::{Command, PlanBoost, PlanWrite, ThermalWriter, Written};
-use alien_core::{CpuBoost, CpuBoostMode, XmpProfile};
+use alien_core::{CpuBoost, CpuBoostMode, PowerMode, XmpProfile};
 
-use super::control::{ask, read};
+use super::config::passes;
+use super::control::{ask, curves, curves_confirmed, mode, read, until};
 // Named so that they win over the ones `super::*` may bring.
 use super::*;
 use crate::service::processes::Processes;
@@ -148,9 +149,7 @@ fn requests() -> Vec<(Setting, Request)> {
 
 fn outcome(setting: Setting, cx: &mut TestAppContext) -> Option<WriteOutcome> {
     read(cx, |control| {
-        let write = control
-            .last_write()
-            .filter(|write| write.setting == setting);
+        let write = control.last_write_of(setting);
         write.map(|write| write.outcome.clone())
     })
 }
@@ -274,4 +273,53 @@ fn the_session_is_free_while_the_boost_mode_is_written(cx: &mut TestAppContext) 
         Some(WriteOutcome::Confirmed)
     ));
     assert!(!tool.held_up.load(Ordering::SeqCst));
+}
+
+#[gpui_kit::test]
+fn another_setting_does_not_hide_how_the_mode_went(cx: &mut TestAppContext) {
+    enabled(true, cx);
+    ask(Request::ApplyPowerMode { index: 1 }, cx);
+
+    for (_, request) in requests() {
+        ask(request, cx);
+    }
+
+    let mode_write = read(cx, |control| {
+        control.last_write().map(|write| write.setting)
+    });
+    assert_eq!(mode_write, Some(Setting::PowerMode));
+    // The boost mode is put back, so its success is forgotten with control.
+    ask(Request::DisableControl, cx);
+    assert!(outcome(Setting::CpuBoost, cx).is_none());
+    assert!(matches!(
+        outcome(Setting::Tcc, cx),
+        Some(WriteOutcome::Confirmed)
+    ));
+}
+
+#[gpui_kit::test]
+fn they_are_written_while_curves_hold_the_fans(cx: &mut TestAppContext) {
+    passes(while_curves_run(cx));
+}
+
+fn while_curves_run(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let tool = enabled(true, cx);
+    ask(Request::ApplyPowerMode { index: 1 }, cx);
+    ask(Request::ApplyCurves(curves(&tool.mock, &[0, 1])?), cx);
+    until(cx, |control| {
+        control.last_write().is_some_and(curves_confirmed)
+    })?;
+
+    for (setting, request) in requests() {
+        ask(request, cx);
+        assert!(
+            matches!(outcome(setting, cx), Some(WriteOutcome::Confirmed)),
+            "{setting:?}"
+        );
+    }
+
+    assert!(read(cx, Control::curves_running));
+    ask(Request::DisableControl, cx);
+    assert_ne!(mode(&tool.mock)?, Some(PowerMode::MANUAL_RAW));
+    Ok(())
 }

@@ -159,7 +159,7 @@ impl Service {
             Tuning::Tcc(_) => Setting::Tcc,
             Tuning::Xmp(_) => Setting::Xmp,
         };
-        self.control.last_write = Some(LastWrite {
+        self.control.wrote(LastWrite {
             setting,
             outcome: WriteOutcome::NotStarted(OVERCLOCKING_OFF.to_owned()),
         });
@@ -267,7 +267,7 @@ impl Service {
             {
                 control.tcc_range = Some((min, max));
             }
-            control.last_write = Some(write);
+            control.wrote(write);
         }
         if let Some(events) = report.events {
             self.driver.events = Some(events);
@@ -517,12 +517,9 @@ impl super::Control {
     /// A success from before says nothing about a computer control has left.
     /// A failure stays, also when it is what ended control.
     fn disabled(&mut self, result: Disabled) {
-        if let Some(LastWrite {
-            outcome: WriteOutcome::Confirmed,
-            ..
-        }) = self.last_write
-        {
-            self.last_write = None;
+        // The boost mode is put back too. The guarded values stay as set.
+        for write in [&mut self.last_write, &mut self.boost_write] {
+            write.take_if(|write| matches!(write.outcome, WriteOutcome::Confirmed));
         }
         self.stuck = match &result {
             Err(alien_backend::DisableError::StillInManualMode { fans_at_full }) => {

@@ -66,7 +66,7 @@ impl Service {
     }
 
     fn boost_written(&mut self, outcome: WriteOutcome) {
-        self.control.last_write = Some(LastWrite {
+        self.control.wrote(LastWrite {
             setting: Setting::CpuBoost,
             outcome,
         });

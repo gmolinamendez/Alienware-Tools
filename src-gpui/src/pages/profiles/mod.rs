@@ -2,6 +2,7 @@
 //! change and save them. Nothing here is applied to the machine.
 
 mod actions;
+mod apply_words;
 mod choice;
 mod detail;
 mod edit;

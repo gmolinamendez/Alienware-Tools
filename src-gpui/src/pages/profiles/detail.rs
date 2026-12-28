@@ -58,7 +58,7 @@ impl Page {
             .children(notice.map(|notice| div().text_color(warning).child(notice)))
             .child(self.naming(window, cx))
             .child(self.power(&profile, window, cx))
-            .children(self.fans(&profile, cx))
+            .children(self.fans(&profile, window, cx))
             .children(lights)
             .into_any_element()
     }

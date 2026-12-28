@@ -3,6 +3,8 @@ use std::sync::Arc;
 use alien_backend::{MockBackend, MockScenario};
 use alien_core::{AppConfig, Profile, ProfileLights};
 use alien_store::Store;
+use gpui_kit::AppContext as _;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::{Entity, TestAppContext, VisualTestContext, px, size};
 
 use super::choice::marked;
@@ -355,6 +357,37 @@ fn a_closed_custom_stays_closed_while_the_profile_is_edited(cx: &mut TestAppCont
         page.select("Default".into(), window, cx);
         page.select("Gaming".into(), window, cx);
         assert!(page.custom_open);
+    });
+}
+
+#[gpui_kit::test]
+fn own_curves_are_deleted_only_after_asking(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        start(None, cx);
+        load_sample(cx);
+    });
+    let mut page = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|cx| Page::new(window, cx));
+        page = Some(view.clone());
+        gpui_kit::component::Root::new(view, window, cx)
+    });
+    cx.run_until_parked();
+    let Some(page) = page else {
+        panic!("no page");
+    };
+
+    page.update_in(cx, |page, window, cx| {
+        page.select("Gaming".into(), window, cx);
+        page.ask_to_drop_curves(window, cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+    page.update(cx, |page, cx| {
+        assert_eq!(kept(page), (Some(SimpleChoice::Custom), Some(160), 2));
+
+        page.drop_curves(cx);
+        assert_eq!(kept(page), (Some(SimpleChoice::Custom), Some(160), 0));
     });
 }
 

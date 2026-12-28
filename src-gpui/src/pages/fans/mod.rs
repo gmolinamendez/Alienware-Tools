@@ -89,6 +89,7 @@ pub struct Page {
     pending: Option<SimpleChoice>,
     /// The card behind the latest write, so that its result carries its name.
     pressed: Option<SimpleChoice>,
+    was_on: bool,
     /// Whether the rest of the page, under "Custom", is shown.
     custom_open: bool,
     columns: Vec<Column>,
@@ -140,6 +141,7 @@ impl Page {
             own_curves_shown: false,
             pending: None,
             pressed: None,
+            was_on: false,
             custom_open: false,
             columns: Vec::new(),
             notice: None,
@@ -198,6 +200,7 @@ impl Page {
             service::send(Request::Refresh, cx);
             self.read_boost(cx);
         }
+        self.forget_press_when_off(cx);
         self.apply_pending(cx);
         cx.notify();
     }

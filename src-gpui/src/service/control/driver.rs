@@ -392,7 +392,16 @@ impl super::Control {
         };
     }
 
+    /// A success from before says nothing about a computer control has left.
+    /// A failure stays, also when it is what ended control.
     fn disabled(&mut self, result: Disabled) {
+        if let Some(LastWrite {
+            outcome: WriteOutcome::Confirmed,
+            ..
+        }) = self.last_write
+        {
+            self.last_write = None;
+        }
         self.stuck = match &result {
             Err(alien_backend::DisableError::StillInManualMode { fans_at_full }) => {
                 Some(Some(*fans_at_full))
@@ -414,3 +423,25 @@ impl super::Control {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod disable_tests {
+    use super::super::Control;
+    use super::*;
+
+    fn after_disable(outcome: WriteOutcome) -> bool {
+        let mut control = Control {
+            last_write: Some(curves_write(outcome)),
+            ..Control::default()
+        };
+        control.disabled(Ok(Default::default()));
+        control.last_write.is_some()
+    }
+
+    #[test]
+    fn ending_control_forgets_a_success_and_keeps_a_failure() {
+        assert!(!after_disable(WriteOutcome::Confirmed));
+        assert!(after_disable(WriteOutcome::Unconfirmed));
+        assert!(after_disable(WriteOutcome::NotStarted("no".into())));
+    }
+}

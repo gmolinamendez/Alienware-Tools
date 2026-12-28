@@ -80,6 +80,21 @@ impl Page {
         (format!("{name} was not applied.{why}"), false)
     }
 
+    /// Once control has gone off, the press belongs to a session that is over.
+    /// Only its failure is still worth reading.
+    pub(super) fn forget_press_when_off(&mut self, cx: &App) {
+        let service = service::state(cx);
+        let control = service.read(cx).control();
+        if control.phase() == Phase::On {
+            self.was_on = true;
+            return;
+        }
+        let ended = control.phase() == Phase::Off && !control.in_flight();
+        if ended && std::mem::take(&mut self.was_on) && control.last_write().is_none() {
+            self.pressed = None;
+        }
+    }
+
     /// The card's dialog was confirmed. The page is looked at again, because
     /// it may have changed while the dialog was open.
     pub(super) fn confirmed(&mut self, choice: SimpleChoice, on: bool, cx: &mut Context<Self>) {

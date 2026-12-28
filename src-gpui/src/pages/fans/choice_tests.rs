@@ -455,3 +455,21 @@ fn an_old_reading_marks_nothing(cx: &mut TestAppContext) {
 
     assert_eq!(marked(&page, cx), None);
 }
+
+#[gpui_kit::test]
+fn after_off_and_on_nothing_is_said_about_the_press_before(cx: &mut TestAppContext) {
+    learned(cx);
+    let (page, cx) = open(cx);
+    pick(&page, SimpleChoice::MaximumFans, cx);
+    confirm_and_wait(cx, Control::fans_at_full);
+
+    cx.update(|_, cx| service::send(Request::DisableControl, cx));
+    until(&mut cx.cx, |control| {
+        control.phase() == Phase::Off && !control.in_flight()
+    });
+    assert_eq!(said(&page, cx), None);
+    cx.update(|_, cx| service::send(Request::EnableControl, cx));
+    until(&mut cx.cx, |control| control.phase() == Phase::On);
+
+    assert_eq!(said(&page, cx), None);
+}

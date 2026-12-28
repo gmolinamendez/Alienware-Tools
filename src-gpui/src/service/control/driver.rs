@@ -11,7 +11,7 @@ use std::time::Duration;
 use alien_backend::{
     CoolingControl, DisableError, LoopEvent, LoopExit, LoopReport, Restore, ThermalWriter,
 };
-use alien_core::{CurveData, SavedCurve};
+use alien_core::{CurveData, Machine, SavedCurve};
 use gpui_kit::{AppContext as _, Context, Task};
 
 use super::session::{Disabled, Operation, Report, Session};
@@ -26,6 +26,7 @@ const LOOP_REPORTS_EVERY: Duration = Duration::from_millis(200);
 const NOT_AVAILABLE: &str = "Cooling control is not available.";
 const OTHER_COPY: &str = "Another copy of the app may be running, so control stays off.";
 const NOT_MONITORING: &str = "Turn monitoring on first.";
+const STILL_LOADING: &str = "The settings are still loading.";
 
 #[derive(Default)]
 pub(in crate::service) struct Driver {
@@ -41,6 +42,7 @@ pub(in crate::service) struct Driver {
     events: Option<Receiver<LoopEvent>>,
     /// The result of an end that took longer than the UI thread waited.
     late: Option<Receiver<Report>>,
+    machine: Option<Machine>,
     /// Which curves' first step has yet to say how their write went.
     curves_pending: Option<u32>,
     /// Whether the curves last asked for run every fan at full, and the same
@@ -58,6 +60,8 @@ impl Driver {
         processes: Processes,
     ) -> Self {
         let sleeps = Arc::<AtomicU64>::default();
+        // A registry read on the real computer: quick enough for the UI thread.
+        let machine = backend.as_ref().and_then(|backend| backend.machine());
         let session = backend.map(|backend| Session::new(backend, processes, sleeps.clone()));
         let cooling = session.as_ref().map(Session::cooling);
         Self {
@@ -65,8 +69,14 @@ impl Driver {
             cooling,
             sleeps,
             sleep_wait: timing::SLEEP_WAIT,
+            machine,
             ..Self::default()
         }
+    }
+
+    /// What the saved power modes are kept for, if it can be told.
+    pub(super) fn machine(&self) -> Option<&Machine> {
+        self.machine.as_ref()
     }
 }
 
@@ -94,6 +104,9 @@ impl Service {
             Some(NOT_AVAILABLE)
         } else if !self.driver.single_copy {
             Some(OTHER_COPY)
+        } else if self.config.loading() {
+            // The saved power modes are not there yet.
+            Some(STILL_LOADING)
         } else if !settings.monitoring.enabled {
             Some(NOT_MONITORING)
         } else {
@@ -102,7 +115,12 @@ impl Service {
         self.control.start_problem = problem.map(str::to_owned);
         if problem.is_none() {
             let overclocking = settings.cooling.overclocking_controls;
-            self.push(Operation::Enable { overclocking }, cx);
+            let remembered = self.config.config().remembered_modes.clone();
+            let enable = Operation::Enable {
+                overclocking,
+                remembered,
+            };
+            self.push(enable, cx);
         }
         cx.notify();
     }
@@ -190,14 +208,18 @@ impl Service {
         if let Some(disabled) = report.disabled {
             control.disabled(disabled);
         }
-        if let Some((index, code)) = report.learned {
-            control.mode_codes.insert(index, code);
-        }
-        if let Some(mode) = report.normal_mode {
-            control.return_mode = Some(mode);
+        if report.normal_mode.is_some() {
             control.stuck = None;
         }
         control.old_app_running |= report.old_app_running;
+        // Before control was on, the session knows less than `expect_codes`.
+        let seeded = report.modes.filter(|modes| modes.seeded);
+        let remembered = seeded.and_then(|modes| {
+            control.mode_codes = modes.codes;
+            control.return_mode = modes.return_mode;
+            control.modes_seeded = modes.seeded;
+            modes.remembered
+        });
         // A new loop, or new curves for the running one.
         if report.plan.is_some() {
             self.driver.curves_pending = report.plan;
@@ -222,6 +244,7 @@ impl Service {
         }
         self.give_up_on_the_mode();
         self.control.settle();
+        self.remember_modes(remembered, cx);
     }
 
     fn watch_loop(&mut self, cx: &mut Context<Self>) {

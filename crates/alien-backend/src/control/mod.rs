@@ -5,7 +5,9 @@ mod cpu_boost;
 mod fan_loop;
 mod g_mode;
 mod hurry;
+mod known_modes;
 mod lighting;
+mod measured_modes;
 mod permit;
 mod restore;
 mod session;
@@ -14,7 +16,7 @@ mod tests;
 
 use std::time::Duration;
 
-use alien_core::{ThermalSnapshot, XmpProfile};
+use alien_core::{Machine, ThermalSnapshot, XmpProfile};
 
 use crate::{BackendError, ReadBackend};
 
@@ -24,12 +26,14 @@ pub use fan_loop::{
     FanLoop, FanPlan, LoopEvent, LoopExit, LoopReport, LoopSettings, Restore, SensorCurve,
     StartError, StopRequest,
 };
+pub use known_modes::KnownState;
 pub(crate) use lighting::Steps;
 pub use lighting::{
     LightCommand, LightRefusal, LightWriteError, LightingControl, LightingDisabled, LightingPermit,
     LightingState, LightingWriter, LightsSent, effect_refusal, power_button_refusal,
     power_button_warning,
 };
+pub use measured_modes::codes_on_start;
 pub use permit::{CoolingPermit, OverclockingConfirmer, TccConfirmation, XmpConfirmation};
 pub use restore::{DisableError, DisableReport, ModeSource};
 pub use session::{CoolingControl, EnableError};
@@ -116,5 +120,11 @@ pub trait ThermalWriter: ReadBackend {
     /// probed before.
     fn write_at_once(&self, command: &Command) -> Result<Written, BackendError> {
         self.write(command)
+    }
+
+    /// What the saved power modes are kept for. `None` means they are
+    /// neither used nor saved.
+    fn machine(&self) -> Option<Machine> {
+        None
     }
 }

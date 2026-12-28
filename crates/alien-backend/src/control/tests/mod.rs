@@ -12,6 +12,7 @@ mod disable;
 mod g_mode;
 mod loop_runner;
 mod loop_step;
+mod remembered;
 mod sleep_way_back;
 mod writes;
 
@@ -225,6 +226,8 @@ fn rig(change: impl FnOnce(&mut Machine)) -> Rig {
         cpu_boost::power_cfg(Arc::clone(&plans)),
     );
     backend.stored_power_stage = stage;
+    backend.system_model = || Some("Test model".to_owned());
+    backend.bios_version = || Some("1.0".to_owned());
     let backend = Arc::new(backend);
     let control = Arc::new(CoolingControl::new(backend.clone()));
     Rig {

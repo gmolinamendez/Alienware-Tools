@@ -11,9 +11,10 @@ mod session;
 
 use std::collections::BTreeMap;
 
-use alien_backend::{DisableError, DisableReport, LoopExit};
+use alien_backend::{DisableError, DisableReport, LoopExit, codes_on_start};
 use alien_core::PowerMode;
 
+use super::Service;
 pub(super) use driver::Driver;
 pub use outcome::{CurveRefusal, LastWrite, Setting, WriteOutcome};
 pub(super) use session::Operation;
@@ -35,6 +36,48 @@ pub enum Phase {
     },
 }
 
+impl Service {
+    /// Whether there is a normal mode to go back to, or there will be once
+    /// control is turned on. For a page to offer what needs one. With control
+    /// off it is a forecast: the return mode itself comes only from the read
+    /// made when control is turned on.
+    pub fn way_back_known(&self) -> bool {
+        if self.control.enabled {
+            return self.control.return_mode.is_some();
+        }
+        if self.old_reading_age().is_some() {
+            return false;
+        }
+        let snapshot = self.telemetry.snapshot();
+        let present = snapshot.and_then(|read| read.power_mode.as_ref());
+        let Some(present) = present.map(|mode| mode.raw) else {
+            return false;
+        };
+        if !PowerMode::is_normal(present) {
+            return false;
+        }
+        self.control
+            .mode_codes
+            .values()
+            .any(|&code| code == present)
+    }
+
+    /// Until control was on once, the codes are those saved for this machine
+    /// or measured for its model. It needs the number of power states, which
+    /// the first reading brings.
+    pub(super) fn expect_codes(&mut self) {
+        if self.control.modes_seeded {
+            return;
+        }
+        let capabilities = self.telemetry.capabilities();
+        let Some((machine, capabilities)) = self.driver.machine().zip(capabilities) else {
+            return;
+        };
+        let saved = self.config.config().remembered_modes.as_ref();
+        self.control.mode_codes = codes_on_start(machine, capabilities.power_state_count, saved);
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Control {
     phase: Phase,
@@ -51,8 +94,10 @@ pub struct Control {
     /// An old app was running when the loop ended.
     old_app_running: bool,
     curves_stopped: Option<LoopExit>,
-    /// The mode code each power state was seen to lead to, for this run.
+    /// The normal mode code each power state is known to lead to.
     mode_codes: BTreeMap<usize, u8>,
+    /// Control was on before, so `mode_codes` holds all that is known.
+    modes_seeded: bool,
     /// A session holds control, so writes are allowed.
     enabled: bool,
     /// Manual mode could not be left. Holds whether the fans are at full.
@@ -81,8 +126,8 @@ impl Control {
         self.curves_running
     }
 
-    /// The mode code the power state at `index` leads to, once it has been
-    /// applied and read back. Nothing is guessed.
+    /// The mode code the power state at `index` leads to, as read back on this
+    /// machine or measured for its model. Nothing is guessed.
     pub fn mode_code(&self, index: usize) -> Option<u8> {
         self.mode_codes.get(&index).copied()
     }

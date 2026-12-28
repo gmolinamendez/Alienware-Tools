@@ -7,8 +7,9 @@ use std::fs;
 use alien_core::{
     AppConfig, AppSettings, ApplicationSettings, Applications, BatterySettings, CoolingSettings,
     CurveData, DeviceId, Effect, EffectAction, EffectChain, EffectLength, EffectSpeed, FanSettings,
-    LightAddress, LightSetting, LightingSettings, MonitoringSettings, PowerModes, Profile,
-    ProfileLights, Profiles, Rgb, SavedCurve, ShortcutSettings, SystemSettings, Triggers,
+    LightAddress, LightSetting, LightingSettings, Machine, MonitoringSettings, PowerModes, Profile,
+    ProfileLights, Profiles, RememberedModes, Rgb, SavedCurve, ShortcutSettings, SystemSettings,
+    Triggers,
 };
 use alien_store::{LoadError, MAX_FILE_BYTES, SaveError};
 use common::{Folder, TestResult};
@@ -118,6 +119,14 @@ fn quiet() -> Result<Profile, Box<dyn std::error::Error>> {
     })
 }
 
+fn remembered() -> RememberedModes {
+    let machine = Machine {
+        model: "Alienware m16 R1".to_owned(),
+        bios: "1.37.0".to_owned(),
+    };
+    RememberedModes::new(machine, 5, [(1, 0xa0), (3, 0xa1)])
+}
+
 /// Every value differs from its default.
 fn config() -> Result<AppConfig, Box<dyn std::error::Error>> {
     let shared = PowerModes {
@@ -128,6 +137,7 @@ fn config() -> Result<AppConfig, Box<dyn std::error::Error>> {
         settings: settings()?,
         shared_fans: FanSettings::new(Some(shared), Vec::new())?,
         profiles: Profiles::new(vec![quiet()?], "Quiet".to_owned())?,
+        remembered_modes: Some(remembered()),
     })
 }
 
@@ -148,7 +158,29 @@ fn a_version_1_file_loads() -> TestResult {
     let folder = Folder::new()?;
     folder.write(VERSION_1)?;
 
-    assert_eq!(folder.store.load()?, Some(config()?));
+    let before_modes_were_saved = AppConfig {
+        remembered_modes: None,
+        ..config()?
+    };
+    assert_eq!(folder.store.load()?, Some(before_modes_were_saved));
+    Ok(())
+}
+
+#[test]
+fn a_bad_saved_mode_drops_its_entry_and_not_the_file() -> TestResult {
+    let folder = Folder::new()?;
+    folder.store.save(&config()?)?;
+    let text = folder.text()?;
+    let codes = text.find("\"codes\"").ok_or("no codes")?;
+    let (before, after) = text.split_at(codes);
+    let changed_codes = format!("{before}{}", after.replacen("161", "70000", 1));
+    assert!(changed_codes != text);
+    folder.write(&changed_codes)?;
+
+    let loaded = folder.store.load()?.ok_or("no file")?;
+
+    let kept = loaded.remembered_modes.ok_or("no modes")?;
+    assert_eq!(kept.codes().iter().collect::<Vec<_>>(), [(&1, &0xa0)]);
     Ok(())
 }
 
@@ -177,7 +209,7 @@ fn a_damaged_file_is_kept_until_it_is_set_aside() -> TestResult {
 fn a_file_from_another_version_is_refused_and_not_changed() -> TestResult {
     let folder = Folder::new()?;
     for (version, text) in [
-        (2, "{\"version\": 2, \"something_new\": true}"),
+        (3, "{\"version\": 3, \"something_new\": true}"),
         (0, "{\"version\": 0}"),
     ] {
         folder.write(text)?;

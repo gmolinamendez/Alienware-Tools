@@ -9,9 +9,10 @@ use std::sync::mpsc::{self, Receiver};
 
 use alien_backend::{
     BackendError, CoolingControl, CoolingPermit, DisableError, DisableReport, FanLoop, FanPlan,
-    LoopEvent, LoopReport, LoopSettings, Restore, StartError, StopRequest, ThermalWriter,
+    KnownState, LoopEvent, LoopReport, LoopSettings, Restore, StartError, StopRequest,
+    ThermalWriter,
 };
-use alien_core::{PowerMode, Readback};
+use alien_core::{PowerMode, Readback, RememberedModes};
 
 use super::{LastWrite, Setting, WriteOutcome, other_apps};
 use crate::service::processes::Processes;
@@ -29,6 +30,8 @@ pub(super) type Disabled = Result<DisableReport, DisableError>;
 pub(in crate::service) enum Operation {
     Enable {
         overclocking: bool,
+        /// What the settings file holds.
+        remembered: Option<RememberedModes>,
     },
     Disable,
     /// Disable before the computer sleeps or the app quits.
@@ -50,8 +53,8 @@ pub(super) struct Report {
     pub(super) events: Option<Receiver<LoopEvent>>,
     /// The normal power mode this operation confirmed.
     pub(super) normal_mode: Option<u8>,
-    /// A power state and the normal mode code it was just seen to lead to.
-    pub(super) learned: Option<(usize, u8)>,
+    /// The power modes known after it. `None` while a loop holds the fans.
+    pub(super) modes: Option<KnownState>,
     pub(super) enabled: bool,
     /// A loop is held, running or waiting to be reaped.
     pub(super) curves_running: bool,
@@ -71,8 +74,6 @@ pub(super) struct Session {
     processes: Processes,
     /// The loop was asked to leave for a power mode.
     leaving: bool,
-    /// The power state it is leaving for.
-    leaving_for: usize,
     /// Raised each time the computer is about to sleep.
     sleeps: Arc<AtomicU64>,
 }
@@ -89,7 +90,6 @@ impl Session {
             fans: None,
             processes,
             leaving: false,
-            leaving_for: 0,
             sleeps,
         }
     }
@@ -117,12 +117,20 @@ impl Session {
             }
             Operation::Reap => self.reap(&mut report),
             _ if stale => {}
-            Operation::Enable { overclocking } => self.enable(overclocking, &mut report),
+            Operation::Enable {
+                overclocking,
+                remembered,
+            } => {
+                self.control.recall(remembered);
+                self.enable(overclocking, &mut report);
+            }
             Operation::PowerMode(index) => self.power_mode(index, &mut report),
             Operation::Curves(plan) => self.curves(plan, restore_previous, &mut report),
         }
         report.enabled = self.permit.is_some();
         report.curves_running = self.fans.is_some();
+        // A running loop may hold the state for as long as a write takes.
+        report.modes = self.fans.is_none().then(|| self.control.known_state());
         report
     }
 
@@ -205,7 +213,6 @@ impl Session {
                 // How it went is known once the loop has ended.
                 Ok(()) => {
                     self.leaving = true;
-                    self.leaving_for = index;
                     report.leaving = true;
                     return;
                 }
@@ -213,9 +220,6 @@ impl Session {
             },
             None => self.set_power_mode(index, report),
         };
-        if matches!(outcome, WriteOutcome::Confirmed) {
-            report.learned = report.normal_mode.map(|code| (index, code));
-        }
         report.write = Some(power_write(outcome));
     }
 
@@ -242,11 +246,7 @@ impl Session {
 
     fn left_curves(&mut self, ended: &LoopReport, report: &mut Report) {
         let outcome = match ended.restore {
-            // The code is the one read back after that very write.
-            Restore::StillOn(code) => {
-                report.learned = Some((self.leaving_for, code));
-                WriteOutcome::Confirmed
-            }
+            Restore::StillOn(_) => WriteOutcome::Confirmed,
             _ => WriteOutcome::Unconfirmed,
         };
         report.write = Some(power_write(outcome));

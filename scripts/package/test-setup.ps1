@@ -63,6 +63,7 @@ function Test-Installed([string]$name) {
     Test-That "${name}: one entry in Windows Settings" ((Get-Entries) -eq 1)
 }
 function Test-Removed([string]$name) {
+    Write-Host "after ${name}: folder $(Test-Path -LiteralPath $installed), shortcut $(Test-Path -LiteralPath $shortcut), entries $(Get-Entries)"
     Test-That "${name}: nothing is left of the program" (-not (Test-Path -LiteralPath $installed) -and
         -not (Test-Path -LiteralPath $shortcut) -and (Get-Entries) -eq 0)
 }

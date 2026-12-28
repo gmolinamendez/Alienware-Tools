@@ -32,7 +32,9 @@ begin
   Result := '';
   if IsLink(InstallFolder) then
   begin
-    Result := InstallFolder + ' is a link or junction. Remove it first.';
+    Result := InstallFolder + ' is not a real folder: it points to another one (a link or'
+      + ' junction), so nothing was changed. Delete that link, or ask whoever set it up, and run'
+      + ' this again.';
     exit;
   end;
   try

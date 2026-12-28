@@ -63,6 +63,10 @@ Type: files; Name: "{app}\uninstall.ps1"
 Type: files; Name: "{app}\common.ps1"
 Type: files; Name: "{app}\SHA256SUMS"
 
+[UninstallDelete]
+; Also when the folder was there before, made by install.ps1: it goes if nothing is left in it.
+Type: dirifempty; Name: "{app}"
+
 [Icons]
 ; The name install.ps1 uses, so that there is one entry.
 Name: "{commonprograms}\{#AppName}"; Filename: "{app}\alienware-tools.exe"; WorkingDir: "{app}"; Comment: "Unofficial, not from Dell"

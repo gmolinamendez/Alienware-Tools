@@ -29,7 +29,7 @@ on this app, because that ends the helper too.
   fan curves.
 - After you turn control on: the processor boost mode, and, with Overclocking controls on in
   Settings, the temperature limit and the memory profile. The last two stay when control is turned
-  off.
+  off. After a crash the boost mode is not put back.
 - Saving settings and keeping profiles. A profile can be kept, but not used.
 
 It has been tested with made-up data. Only reading the values was tried on one Alienware m16 R1,

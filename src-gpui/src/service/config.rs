@@ -6,6 +6,7 @@
 //!
 //! [`Request::SaveConfig`]: super::Request::SaveConfig
 
+use super::{NameDraft, renamed};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -42,6 +43,7 @@ pub struct ConfigState {
     saving: Option<Scope>,
     save_next: Option<Scope>,
     autosave: Task<()>,
+    name_draft: Option<NameDraft>,
 }
 
 impl ConfigState {
@@ -57,6 +59,7 @@ impl ConfigState {
             saving: None,
             save_next: None,
             autosave: Task::ready(()),
+            name_draft: None,
         }
     }
 
@@ -71,13 +74,36 @@ impl ConfigState {
 
     /// Profiles or fan curves differ from the file, and are lost unless saved.
     pub fn unsaved(&self) -> bool {
-        self.config.profiles != self.saved.profiles
+        self.name_draft.is_some()
+            || self.config.profiles != self.saved.profiles
             || self.config.shared_fans != self.saved.shared_fans
     }
 
     /// Anything, settings too, differs from the file.
     pub(super) fn unsaved_at_all(&self) -> bool {
-        self.config != self.saved
+        self.name_draft.is_some() || self.config != self.saved
+    }
+
+    pub(super) fn set_name_draft(&mut self, draft: Option<NameDraft>) {
+        self.name_draft = draft.filter(|draft| draft.from != draft.to);
+    }
+
+    /// Why the typed name cannot become the profile's name.
+    pub(super) fn refused_name(&self) -> Option<String> {
+        let draft = self.name_draft.as_ref()?;
+        let changed = renamed(&self.config.profiles, &draft.from, &draft.to);
+        changed.err().map(|error| error.to_string())
+    }
+
+    /// Gives the profile the typed name, once. A refused name stays typed.
+    pub(super) fn apply_name_draft(&mut self) {
+        let Some(draft) = &self.name_draft else {
+            return;
+        };
+        if let Ok(profiles) = renamed(&self.config.profiles, &draft.from, &draft.to) {
+            self.config.profiles = profiles;
+            self.name_draft = None;
+        }
     }
 
     /// Whether a save could work: not while loading, without a folder, or

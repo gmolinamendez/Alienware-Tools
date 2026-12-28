@@ -13,6 +13,7 @@ mod banner;
 mod closing;
 mod config;
 mod control;
+mod draft;
 pub mod instance;
 mod lighting;
 pub mod options;
@@ -31,6 +32,7 @@ use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task, Window};
 pub use banner::{banner, has_banner};
 pub use config::ConfigState;
 pub use control::{Control, CurveRefusal, LastWrite, Phase, Setting, WriteOutcome};
+pub use draft::{NameDraft, renamed};
 pub use lighting::Lighting;
 pub use telemetry::Telemetry;
 
@@ -55,6 +57,9 @@ pub enum Request {
         shared_fans: Box<FanSettings>,
     },
     SaveConfig,
+    /// A profile name still being typed, or `None` once it is applied or
+    /// dropped. It counts as unsaved, and saving on close applies it.
+    NameDraft(Option<NameDraft>),
     /// Write what the latest failed save was writing.
     RetrySave,
     /// For a file that cannot be used: keep it under another name and save
@@ -209,6 +214,10 @@ impl Service {
                 shared_fans,
             } => self.change_profiles(*profiles, *shared_fans, cx),
             Request::SaveConfig => self.save_config(cx),
+            Request::NameDraft(draft) => {
+                self.config.set_name_draft(draft);
+                cx.notify();
+            }
             Request::RetrySave => self.retry_save(cx),
             Request::KeepOldAndStartNew => self.keep_old_and_start_new(cx),
             Request::EnableControl => self.enable_control(cx),

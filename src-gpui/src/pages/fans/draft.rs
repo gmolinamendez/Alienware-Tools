@@ -16,6 +16,10 @@ pub struct SensorCurve {
     pub editor: CurveEditor,
     /// Whether this sensor drives the fan. An unused curve is kept.
     pub active: bool,
+    /// What discarding goes back to.
+    pub(super) start: FanCurve,
+    /// The sensor's name when the curve was saved.
+    pub(super) name: String,
 }
 
 #[derive(Default)]
@@ -26,6 +30,8 @@ pub struct Draft {
     /// The sensor whose curve is being edited.
     pub sensor: Option<usize>,
     pub point: usize,
+    /// Saved curves that could not be put back.
+    pub(super) kept: Vec<SavedCurve>,
 }
 
 /// What a key press on the plot asks for.
@@ -165,8 +171,11 @@ impl Draft {
 
     /// Puts the selected curve back to how it started.
     pub fn discard(&mut self) {
-        if let Some(editor) = self.editor() {
-            *editor = CurveEditor::default();
+        let Some(place) = self.sensor.map(|sensor| (self.fan, sensor)) else {
+            return;
+        };
+        if let Some(curve) = self.curves.get_mut(&place).filter(|curve| curve.active) {
+            curve.editor = CurveEditor::new(curve.start.clone());
             self.point = 0;
         }
     }

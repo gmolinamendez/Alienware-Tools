@@ -599,7 +599,11 @@ the row says so, with "Open Custom". Other reasons are written inside the card. 
 is expected, and is checked again once control is on. Everything else
 opens under Custom and can be closed again; running user curves open it.
 
-**First version.** Drawn curves are not saved, and a line beside the curve Apply says so. The
+**Saved curves.** A curve in use is saved by itself a moment after a change, as part of the shared
+fan settings. Opening the app puts it back and applies nothing. A damaged one, or one whose sensor
+has moved, is named on the page, left out, and kept in the file until a new curve takes its place.
+
+**First version.** The
 Overclocking card is hidden and the CPU boost Apply is locked with "Changing this is not available
 yet.", until the app can write them. Curve Apply is locked while a fan has no curve.
 

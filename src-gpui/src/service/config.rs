@@ -1,5 +1,6 @@
-//! The settings and profiles. Changed settings are saved by themselves shortly
-//! after. Changed profiles and fan curves wait for [`Request::SaveConfig`].
+//! The settings and profiles. Changed settings and fan curves are saved by
+//! themselves shortly after. Changed profiles wait for
+//! [`Request::SaveConfig`].
 //!
 //! Nothing here acts on a saved value: the file can be edited by a normal
 //! program, so what it asks of Windows or the machine needs a click in the app.
@@ -10,8 +11,8 @@ use super::{NameDraft, renamed};
 use std::sync::Arc;
 use std::time::Duration;
 
-use alien_core::{AppConfig, AppSettings, FanSettings, Profiles, RememberedModes};
-use alien_store::{LoadError, SaveError, Store};
+use alien_core::{AppConfig, AppSettings, FanSettings, Profiles, RememberedModes, SavedCurve};
+use alien_store::{LoadError, Loaded, SaveError, Store};
 use gpui_kit::{AppContext as _, Context, Task};
 
 use super::{Operation, Phase, Service};
@@ -36,6 +37,8 @@ pub struct ConfigState {
     saved: AppConfig,
     loading: bool,
     has_store: bool,
+    /// Saved curves that could not be read.
+    lost_curves: usize,
     load_problem: Option<Arc<LoadError>>,
     save_problem: Option<String>,
     /// What the latest failed save was writing.
@@ -53,6 +56,7 @@ impl ConfigState {
             saved: AppConfig::default(),
             loading: has_store,
             has_store,
+            lost_curves: 0,
             load_problem: None,
             save_problem: (!has_store).then(|| NO_FOLDER.to_owned()),
             failed: None,
@@ -72,17 +76,22 @@ impl ConfigState {
         self.loading
     }
 
-    /// Profiles or fan curves differ from the file, and are lost unless saved.
+    /// How many saved curves were damaged and left out when loading.
+    pub fn lost_curves(&self) -> usize {
+        self.lost_curves
+    }
+
+    /// Profiles differ from the file, and are lost unless saved.
     pub fn unsaved(&self) -> bool {
-        self.name_draft.is_some()
-            || self.config.profiles != self.saved.profiles
-            || self.config.shared_fans != self.saved.shared_fans
+        self.name_draft.is_some() || self.config.profiles != self.saved.profiles
     }
 
     /// Anything, settings too, differs from the file.
     pub(super) fn unsaved_at_all(&self) -> bool {
         // What the app learned is not an edit of the user's.
-        self.unsaved() || self.config.settings != self.saved.settings
+        self.unsaved()
+            || self.config.settings != self.saved.settings
+            || self.config.shared_fans != self.saved.shared_fans
     }
 
     pub(super) fn set_name_draft(&mut self, draft: Option<NameDraft>) {
@@ -165,6 +174,7 @@ impl ConfigState {
             Scope::All => self.config.clone(),
             Scope::Settings => AppConfig {
                 settings: self.config.settings.clone(),
+                shared_fans: self.config.shared_fans.clone(),
                 remembered_modes: self.config.remembered_modes.clone(),
                 ..self.saved.clone()
             },
@@ -174,6 +184,7 @@ impl ConfigState {
     /// What has been asked for, or is due, and is not yet known to be done.
     fn outstanding(&self) -> Option<Scope> {
         let changed = self.config.settings != self.saved.settings
+            || self.config.shared_fans != self.saved.shared_fans
             || self.config.remembered_modes != self.saved.remembered_modes;
         let due = changed.then_some(Scope::Settings);
         due.max(self.saving).max(self.save_next)
@@ -195,7 +206,7 @@ impl Service {
             self.restart_polling(cx);
             return;
         };
-        let loaded = cx.background_spawn(async move { store.load() });
+        let loaded = cx.background_spawn(async move { store.load_reporting() });
         cx.spawn(async move |service, cx| {
             let loaded = loaded.await;
             // Fails only if the service is gone.
@@ -208,12 +219,13 @@ impl Service {
         .detach();
     }
 
-    fn loaded(&mut self, loaded: Result<Option<AppConfig>, LoadError>) {
+    fn loaded(&mut self, loaded: Result<Option<Loaded>, LoadError>) {
         let state = &mut self.config;
         state.loading = false;
         match loaded {
             Ok(saved) => {
-                state.config = saved.unwrap_or_default();
+                state.lost_curves = saved.as_ref().map_or(0, |saved| saved.lost_curves);
+                state.config = saved.map(|saved| saved.config).unwrap_or_default();
                 state.saved = state.config.clone();
             }
             Err(error) => state.load_problem = Some(Arc::new(error)),
@@ -228,14 +240,22 @@ impl Service {
         self.change_config(config, cx);
     }
 
-    pub(super) fn change_profiles(
-        &mut self,
-        profiles: Profiles,
-        shared_fans: FanSettings,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn change_profiles(&mut self, profiles: Profiles, cx: &mut Context<Self>) {
         let config = AppConfig {
             profiles,
+            ..self.config.config.clone()
+        };
+        self.change_config(config, cx);
+    }
+
+    /// The power modes beside the curves stay as they were.
+    pub(super) fn change_curves(&mut self, curves: Vec<SavedCurve>, cx: &mut Context<Self>) {
+        let power_modes = self.config.config.shared_fans.power_modes();
+        // Refused only for two curves in one place, which the page cannot make.
+        let Ok(shared_fans) = FanSettings::new(power_modes, curves) else {
+            return;
+        };
+        let config = AppConfig {
             shared_fans,
             ..self.config.config.clone()
         };
@@ -270,12 +290,13 @@ impl Service {
         if self.config.loading || self.config.config == config {
             return;
         }
-        let settings_changed = self.config.config.settings != config.settings
+        let autosaved = self.config.config.settings != config.settings
+            || self.config.config.shared_fans != config.shared_fans
             || self.config.config.remembered_modes != config.remembered_modes;
         let monitoring_changed =
             self.config.config.settings.monitoring != config.settings.monitoring;
         self.config.config = config;
-        if settings_changed {
+        if autosaved {
             self.schedule_autosave(cx);
         }
         if monitoring_changed {

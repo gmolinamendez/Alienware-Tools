@@ -15,6 +15,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use alien_core::AppConfig;
 
 pub use folder::{FolderError, FolderPin, open_in_place, pin_folder, refuse_links};
+pub use format::Loaded;
 
 const APP_FOLDER: &str = "Alienware Tools";
 const FILE_NAME: &str = "settings.json";
@@ -84,6 +85,11 @@ impl Store {
 
     /// `None` if nothing has been saved yet.
     pub fn load(&self) -> Result<Option<AppConfig>, LoadError> {
+        Ok(self.load_reporting()?.map(|loaded| loaded.config))
+    }
+
+    /// As [`load`](Self::load), and says what had to be left out.
+    pub fn load_reporting(&self) -> Result<Option<Loaded>, LoadError> {
         folder::refuse_links(&self.folder).map_err(LoadError::Folder)?;
         if !self.folder.try_exists().map_err(LoadError::Read)? {
             return Ok(None);
@@ -112,7 +118,12 @@ impl Store {
     pub fn save(&self, config: &AppConfig) -> Result<(), SaveError> {
         let _writer = one_writer();
         let _pin = pin_folder(&self.folder)?;
-        self.load().map_err(SaveError::ExistingFile)?;
+        let existing = self.load_reporting().map_err(SaveError::ExistingFile)?;
+        // What could not be read is not in `config`. Keep the file that has it.
+        if existing.is_some_and(|existing| existing.lost_curves > 0) {
+            let backup = self.free_backup().map_err(SaveError::Write)?;
+            fs::copy(self.path(), backup).map_err(SaveError::Write)?;
+        }
         let bytes = format::encode(config).map_err(|error| SaveError::Write(error.into()))?;
         if bytes.len() as u64 > MAX_FILE_BYTES {
             return Err(SaveError::TooLarge);
@@ -126,14 +137,18 @@ impl Store {
         let _writer = one_writer();
         let _pin = pin_folder(&self.folder).map_err(io::Error::other)?;
         folder::refuse_links(&self.path()).map_err(io::Error::other)?;
+        let backup = self.free_backup()?;
+        fs::rename(self.path(), &backup)?;
+        Ok(backup)
+    }
+
+    /// A backup name not yet taken, so that no earlier backup is replaced.
+    fn free_backup(&self) -> io::Result<PathBuf> {
         for number in 1..=BACKUP_LIMIT {
             let backup = self.folder.join(format!("{FILE_NAME}.kept-{number}"));
-            // Renaming would replace a file of that name.
-            if backup.try_exists()? {
-                continue;
+            if !backup.try_exists()? {
+                return Ok(backup);
             }
-            fs::rename(self.path(), &backup)?;
-            return Ok(backup);
         }
         Err(io::ErrorKind::AlreadyExists.into())
     }

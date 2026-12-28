@@ -34,6 +34,8 @@ pub mod overview {
         "The computer's maximum setting: fans at full speed and faster performance. It is loud.";
     pub const FAN: &str = "How fast this fan spins. A percentage compares it with the highest \
                            speed the computer reports, and can pass 100.";
+    pub const LIGHT_DEVICES: &str =
+        "How many lighting devices the app found. One device can hold many lights.";
     pub const OPEN_FANS: &str = "Goes to the Fans page. Nothing on the computer changes.";
     pub const OPEN_LIGHTING: &str = "Goes to the Lighting page. The lights do not change.";
     pub const DETECT_LIGHTS: &str = "Looks for lighting devices again.";

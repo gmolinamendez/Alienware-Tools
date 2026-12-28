@@ -163,7 +163,8 @@ fn tab_link(
 
 /// Only what the backend can read: on/off, brightness and effects are not.
 fn lighting_summary(inventory: &LightingInventory, cx: &mut App) -> AnyElement {
-    let devices = fact("Devices", inventory.devices.len().to_string(), cx);
+    let count = inventory.devices.len().to_string();
+    let devices = explained_fact("Devices", count, texts::LIGHT_DEVICES, cx);
     div()
         .flex()
         .items_end()

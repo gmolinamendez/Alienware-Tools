@@ -23,9 +23,11 @@ use crate::components::explanations::lighting as texts;
 use crate::components::reveal::Reveal;
 use crate::service::Request;
 use crate::theme::size::*;
+use canvas::note;
 use controls::Controls;
 use data::{Lights, Status};
 use draft::{ChainDraft, PowerDraft};
+use editor::NO_WRITES;
 
 /// One per part of the page that scrolls.
 #[derive(Default)]
@@ -146,13 +148,22 @@ impl Page {
             .flex_none()
             .flex()
             .items_center()
-            .justify_end()
+            .justify_between()
+            .gap(SPACE_3)
+            // Once for the whole page, where it is read first.
+            .child(div().children(self.writes_locked().then(|| note(NO_WRITES, cx))))
             .child(explain(
                 "explain-refresh",
                 "Refresh",
                 texts::REFRESH,
                 refresh,
             ))
+    }
+
+    /// Whether there are lights on screen whose changes cannot be applied.
+    fn writes_locked(&self) -> bool {
+        let empty = matches!(self.lights.status, Status::NoDevice | Status::Unsafe);
+        self.lights.inventory.is_some() && !empty
     }
 
     fn banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {

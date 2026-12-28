@@ -18,6 +18,7 @@ use crate::components::button::secondary_button;
 use crate::service::{self, Request};
 use crate::theme::size::*;
 
+const SAVED_BY_ITSELF: &str = "Changes here are saved automatically.";
 const LIST_WIDTH: Pixels = px(200.);
 const FORM_WIDTH: Pixels = px(720.);
 const ROW_HEIGHT: Pixels = px(48.);
@@ -163,7 +164,14 @@ impl Page {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(self.section.title()),
             )
-            .children(super::unavailable(cx).map(|reason| muted(reason, cx)))
+            .children(self.about_saving(cx).map(|line| muted(line, cx)))
+    }
+
+    /// Why nothing can be changed, or else that there is nothing to save by
+    /// hand. About has nothing to change.
+    fn about_saving(&self, cx: &App) -> Option<&'static str> {
+        let editable = self.section != Section::About;
+        super::unavailable(cx).or_else(|| editable.then_some(SAVED_BY_ITSELF))
     }
 
     fn read_error(&self, cx: &mut Context<Self>) -> impl IntoElement {

@@ -67,6 +67,8 @@ pub enum Request {
     /// For a file that cannot be used: keep it under another name and save
     /// the configuration in memory in its place.
     KeepOldAndStartNew,
+    /// Close the message that says where the old file went.
+    DismissKeptFile,
     /// Send only from the enable dialog, once the user has confirmed.
     EnableControl,
     /// Also the retry after a disable that failed, and how curves are stopped.
@@ -230,6 +232,7 @@ impl Service {
             }
             Request::RetrySave => self.retry_save(cx),
             Request::KeepOldAndStartNew => self.keep_old_and_start_new(cx),
+            Request::DismissKeptFile => self.dismiss_kept_file(cx),
             Request::EnableControl => self.enable_control(cx),
             Request::DisableControl => self.push(Operation::Disable, cx),
             Request::ForgetLastWrite => {

@@ -102,7 +102,20 @@ fn a_damaged_file_is_replaced_only_on_request_case(
     let kept = folder.0.join("settings.json.kept-1");
     assert_eq!(std::fs::read_to_string(kept)?, "not a settings file");
     cx.update(|cx| assert!(state(cx).read(cx).config().load_problem().is_none()));
+    let told = "Your old settings file is kept as settings.json.kept-1.";
+    assert_eq!(banner_message(cx).as_deref(), Some(told));
+
+    cx.update(|cx| send(Request::DismissKeptFile, cx));
+    cx.run_until_parked();
+    assert_eq!(banner_message(cx), None);
     Ok(())
+}
+
+fn banner_message(cx: &mut TestAppContext) -> Option<String> {
+    cx.update(|cx| {
+        let contents = crate::service::banner::contents(state(cx).read(cx).config());
+        contents.map(|(message, _)| message)
+    })
 }
 
 #[gpui_kit::test]

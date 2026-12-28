@@ -1,19 +1,6 @@
 //! "Maximum fans": every fan at full, as one choice.
 
-use std::rc::Rc;
-
 use alien_core::{CurveData, CurvePoint, FanCurve, SavedCurve, TemperatureReading};
-use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, Context, Window, div};
-
-use super::apply::{Change, NO_RETURN_MODE, apply_button, cooling};
-use super::{Data, Page};
-use crate::components::locked::locked_control;
-use crate::service::Request;
-use crate::theme::size::*;
-
-const NO_READING: &str = "No temperature sensor has a reading.";
 
 /// Every fan at 100 % whatever the temperature. The loop still needs a
 /// sensor to follow, and gives up on one it cannot read, so this takes the
@@ -34,61 +21,11 @@ pub(super) fn flat_out(fans: usize, sensors: &[TemperatureReading]) -> Option<Ve
     (fans > 0).then(|| (0..fans).map(curve_of).collect())
 }
 
-/// The button, with the reason it is locked written beside it.
-fn locked(
-    id: &'static str,
-    label: &'static str,
-    why: &'static str,
-    window: &mut Window,
-    cx: &mut Context<Page>,
-) -> AnyElement {
-    let button = locked_control(id, label, why, window, cx).into_any_element();
-    let muted = cx.theme().muted_foreground;
-    div()
-        .flex()
-        .items_center()
-        .gap(SPACE_2)
-        .child(button)
-        .child(div().text_size(TYPE_LABEL).text_color(muted).child(why))
-        .into_any_element()
-}
-
-impl Page {
-    /// The one-press choice for all fans at full, through the normal fan loop
-    /// and its safety rules.
-    pub(super) fn maximum_fans(
-        &self,
-        data: &Data,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let cooling = cooling(cx);
-        let (id, label) = ("maximum-fans", "Maximum fans");
-        if cooling.on && !cooling.has_return_mode {
-            return locked(id, label, NO_RETURN_MODE, window, cx);
-        }
-        let curves = flat_out(data.snapshot.fans.len(), &data.snapshot.temperatures);
-        if cooling.on && curves.is_none() {
-            return locked(id, label, NO_READING, window, cx);
-        }
-        let change = curves.map(|curves| Change {
-            action: "Run all fans at maximum",
-            lines: vec![
-                "Every fan runs at 100 % until you apply something else or turn control off."
-                    .into(),
-                "This is not G-Mode and does not change the power limits.".into(),
-            ],
-            request: Rc::new(move || Request::ApplyCurves(curves.clone())),
-        });
-        apply_button(id, label, change, window, cx)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::control_tests::until;
     use super::*;
-    use crate::service;
+    use crate::service::{self, Request};
     use alien_core::Celsius;
     use gpui_kit::TestAppContext;
 

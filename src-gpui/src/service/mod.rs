@@ -71,6 +71,9 @@ pub enum Request {
     EnableControl,
     /// Also the retry after a disable that failed, and how curves are stopped.
     DisableControl,
+    /// Drop the result of the latest write, so that what shows next belongs to
+    /// what is asked next.
+    ForgetLastWrite,
     /// Close the message about how control ended.
     DismissControlMessage,
     /// `index` counts the power states the machine reports.
@@ -228,6 +231,10 @@ impl Service {
             Request::KeepOldAndStartNew => self.keep_old_and_start_new(cx),
             Request::EnableControl => self.enable_control(cx),
             Request::DisableControl => self.push(Operation::Disable, cx),
+            Request::ForgetLastWrite => {
+                self.control.forget_last_write();
+                cx.notify();
+            }
             Request::DismissControlMessage => {
                 self.control.dismiss();
                 cx.notify();

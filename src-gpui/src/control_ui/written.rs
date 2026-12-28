@@ -6,13 +6,18 @@ use crate::components::power_mode::PowerModeOption;
 use crate::service::{LastWrite, Setting, WriteOutcome};
 
 pub(crate) fn written(write: &LastWrite) -> String {
-    let name = match write.setting {
+    let setting = match write.setting {
         Setting::PowerMode => "Power mode",
         Setting::Curves => "Fan curve",
         Setting::CpuBoost => "CPU boost mode",
         Setting::Tcc => "Temperature limit",
         Setting::Xmp => "XMP memory profile",
     };
+    written_as(write, setting)
+}
+
+/// The same, calling what was written what the user knows it as.
+pub(crate) fn written_as(write: &LastWrite, name: &str) -> String {
     match &write.outcome {
         WriteOutcome::Confirmed => format!("{name} applied."),
         WriteOutcome::Differs(value) => format!(

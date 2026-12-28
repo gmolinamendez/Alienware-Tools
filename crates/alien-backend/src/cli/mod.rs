@@ -53,6 +53,9 @@ pub struct CliBackend {
     run_rgb: Box<Run>,
     /// The last successful probe, so that each poll starts one process.
     pub(crate) fans: Mutex<Option<Capabilities>>,
+    /// The last probe a command was let through on, kept when `fans` is
+    /// cleared, for a way out of manual mode that cannot wait for a new one.
+    known: Mutex<Option<Capabilities>>,
     lighting: Mutex<()>,
     registry_lists_light_device: fn() -> bool,
     /// Unknown until [`CliBackend::new`] sets it, so that tests read no registry.
@@ -99,6 +102,7 @@ impl CliBackend {
             run_fan,
             run_rgb,
             fans: Mutex::new(None),
+            known: Mutex::new(None),
             lighting: Mutex::new(()),
             registry_lists_light_device,
             system_model: || None,

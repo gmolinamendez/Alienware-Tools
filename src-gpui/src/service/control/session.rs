@@ -94,6 +94,11 @@ impl Session {
         }
     }
 
+    /// For the sign that a sleep is coming, which cannot wait for the session.
+    pub(super) fn cooling(&self) -> Arc<CoolingControl> {
+        Arc::clone(&self.control)
+    }
+
     /// `asked` is the sleep count when the user asked. A request from before a
     /// sleep is dropped: nothing starts after the computer wakes by itself.
     /// Disabling is never dropped.

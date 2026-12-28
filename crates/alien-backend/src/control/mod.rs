@@ -4,6 +4,7 @@
 mod cpu_boost;
 mod fan_loop;
 mod g_mode;
+mod hurry;
 mod known_modes;
 mod lighting;
 mod measured_modes;
@@ -89,6 +90,37 @@ pub trait ThermalWriter: ReadBackend {
 
     /// Index of the power mode the tool applies when G-mode is turned off.
     fn g_mode_return_index(&self) -> u8;
+
+    // The three below matter when the computer is about to sleep, and the
+    // way out of manual mode must be the next run of the tool. A backend
+    // that takes no time may leave them as they are.
+
+    /// Like [`loop_snapshot`](Self::loop_snapshot), but starts no further run
+    /// of the tool once `hurried` says so.
+    fn loop_snapshot_unless(
+        &self,
+        hurried: &dyn Fn() -> bool,
+    ) -> Result<ThermalSnapshot, BackendError> {
+        let _ = hurried;
+        self.loop_snapshot()
+    }
+
+    /// Like [`write`](Self::write), but once `hurried` says so the command is
+    /// not sent if it has not been, and not read back if it has.
+    fn write_unless(
+        &self,
+        command: &Command,
+        hurried: &dyn Fn() -> bool,
+    ) -> Result<Written, BackendError> {
+        let _ = hurried;
+        self.write(command)
+    }
+
+    /// Like [`write`](Self::write), but with no probe first where this run has
+    /// probed before.
+    fn write_at_once(&self, command: &Command) -> Result<Written, BackendError> {
+        self.write(command)
+    }
 
     /// What the saved power modes are kept for. `None` means they are
     /// neither used nor saved.

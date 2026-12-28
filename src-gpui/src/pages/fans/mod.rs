@@ -4,6 +4,8 @@
 mod all_fans;
 mod apply;
 #[cfg(test)]
+mod choice_stuck_tests;
+#[cfg(test)]
 mod choice_tests;
 mod choices;
 #[cfg(test)]

@@ -43,7 +43,7 @@ impl Page {
         let service = service::state(cx);
         let control = service.read(cx).control();
         let line = match self.pressed {
-            Some(choice) => Some(self.card_result(choice, control, cx)),
+            Some(choice) => self.card_result(choice, control, cx),
             None => control
                 .last_write()
                 .filter(|write| matches!(write.setting, Setting::PowerMode | Setting::Curves))
@@ -57,14 +57,24 @@ impl Page {
 
     /// The last result was forgotten when the card was confirmed, so whatever
     /// is there now belongs to this press.
-    fn card_result(&self, choice: SimpleChoice, control: &Control, cx: &App) -> (String, bool) {
+    fn card_result(
+        &self,
+        choice: SimpleChoice,
+        control: &Control,
+        cx: &App,
+    ) -> Option<(String, bool)> {
         let name = choice.name();
         let write = control
             .last_write()
             .filter(|write| Some(write.setting) == setting_of(choice));
         if let Some(write) = write {
             let confirmed = matches!(write.outcome, WriteOutcome::Confirmed);
-            return (written_as(write, name), confirmed);
+            return Some((written_as(write, name), confirmed));
+        }
+        // Stuck while control was going off: the card may well have been
+        // applied, and the banner says what matters now.
+        if matches!(control.phase(), Phase::StuckInManual { .. }) {
+            return None;
         }
         // Curves answer with their first step, and leaving them takes one too.
         let curves_busy = control.curves_running()
@@ -72,7 +82,7 @@ impl Page {
         if self.pending.is_some() || control.in_flight() || curves_busy {
             // Shown in the plain colour; `worth_saying` needs control on or a
             // failure, and control may still be coming on.
-            return (format!("Applying {name}…"), control.phase() != Phase::On);
+            return Some((format!("Applying {name}…"), control.phase() != Phase::On));
         }
         // Why control did not start, or why the choice was refused once on.
         let refusal = || {
@@ -83,7 +93,7 @@ impl Page {
             .start_problem()
             .or_else(refusal)
             .map_or_else(String::new, |problem| format!(" {problem}"));
-        (format!("{name} was not applied.{why}"), false)
+        Some((format!("{name} was not applied.{why}"), false))
     }
 
     /// Once control has gone off, the press belongs to a session that is over.

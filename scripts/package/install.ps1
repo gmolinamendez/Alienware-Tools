@@ -21,6 +21,7 @@ if ($RehearsalFolder) {
 }
 else {
     Assert-Administrator
+    Assert-NotFromSetup
     $destination = Join-Path $programFiles 'Alienware Tools'
 }
 Assert-NotRunning

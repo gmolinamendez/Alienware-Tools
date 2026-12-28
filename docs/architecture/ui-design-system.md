@@ -828,6 +828,29 @@ this session, also after a failed disable, when control already reads off. Its t
 "Monitoring stays on until a normal power mode is confirmed." It unlocks when a retry of disable
 succeeds or a later reading shows a normal power mode.
 
+### 6.6 If the app dies or hangs
+
+When control is turned on with real hardware, the app starts a second process of itself that only
+watches. It gets its orders from the pipe it was started with and nothing else. The fan loop, not
+the window, tells it before manual mode is set and then at every step.
+
+It leaves manual mode, the same way turning control off does, if the app dies while manual mode is
+held or the app says nothing for 30 seconds. A sleep starts that count again. It writes only if
+the machine is in manual mode at that moment, and after the
+app's death leaves the machine to a new copy that has control on. When control ends normally it
+writes nothing and ends.
+
+While it gives the fans back, after a death or a hang, the helper holds a lock of its own. Turning
+control on, and starting or changing curves, waits a few seconds for that lock and is otherwise
+refused with a reason. A second lock, held by a copy while control is on, keeps the helper of a dead
+app away from a new copy's fans.
+
+After a hang the helper stays. It watches again as soon as the app speaks, and leaves only when the
+app's pipe closes. If the way back fails while the app hangs, it tries again after the same silence.
+Without a helper that has said it watches, control stays off. One that died is
+replaced when curves next start or change, or control is next turned on, and is told what is held.
+A helper that dies while curves run steadily is not noticed until then.
+
 ## 7. Accessibility
 
 - **Tab order:** title bar, tab bar, banner, page regions left to right then top to bottom,

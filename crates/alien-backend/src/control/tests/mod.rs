@@ -14,6 +14,7 @@ mod loop_runner;
 mod loop_step;
 mod remembered;
 mod sleep_way_back;
+mod watch;
 mod writes;
 
 use super::*;

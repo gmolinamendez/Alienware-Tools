@@ -13,6 +13,7 @@ mod restore;
 mod session;
 #[cfg(test)]
 mod tests;
+mod watch;
 
 use std::time::Duration;
 
@@ -37,6 +38,7 @@ pub use measured_modes::codes_on_start;
 pub use permit::{CoolingPermit, OverclockingConfirmer, TccConfirmation, XmpConfirmation};
 pub use restore::{DisableError, DisableReport, ModeSource};
 pub use session::{CoolingControl, EnableError};
+pub use watch::{GivenBack, ManualHold, ManualWatch};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Action {

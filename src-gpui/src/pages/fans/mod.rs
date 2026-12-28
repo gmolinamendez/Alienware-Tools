@@ -39,14 +39,12 @@ use std::time::Duration;
 
 use super::age;
 
-use alien_backend::{BackendError, ReadBackend};
-use alien_core::{Capabilities, CpuBoost, CurvePoint, ThermalSnapshot};
-use gpui_kit::prelude::*;
+use alien_backend::BackendError;
+use alien_core::{Capabilities, CurvePoint, ThermalSnapshot};
 use gpui_kit::{
     App, Bounds, Context, FocusHandle, Hsla, Pixels, ScrollHandle, Subscription, Task, Window,
 };
 
-use crate::backend::backend;
 use crate::components::confirm::{Confirmation, confirm};
 use crate::components::reveal::Reveal;
 use crate::components::simple_choices::SimpleChoice;
@@ -70,8 +68,6 @@ struct Data {
 }
 
 pub struct Page {
-    /// Only for the CPU boost mode. Readings come from the service.
-    backend: Arc<dyn ReadBackend>,
     /// The last good read, kept when a later one fails.
     data: Option<Rc<Data>>,
     failure: Option<Arc<BackendError>>,
@@ -94,8 +90,6 @@ pub struct Page {
     /// The card behind the latest write, so that its result carries its name.
     pressed: Option<SimpleChoice>,
     was_on: bool,
-    /// Off while the app cannot write what the card holds.
-    shows_overclocking: bool,
     /// Whether the rest of the page, under "Custom", is shown.
     custom_open: bool,
     columns: Vec<Column>,
@@ -109,9 +103,6 @@ pub struct Page {
     hover: Option<CurvePoint>,
     /// Plugged in and on battery. Built by the first draw with data.
     boost_menus: Option<[Menu<ModeItem>; 2]>,
-    /// Read when the page opens, after a change and on Refresh, never on a
-    /// poll: it starts a process. Without it the rest of the page still works.
-    boost: Option<Result<CpuBoost, BackendError>>,
     control_busy: bool,
     _service_changed: Subscription,
     overclocking: Overclocking,
@@ -132,7 +123,6 @@ impl Page {
             }
         });
         let mut page = Self {
-            backend: backend(cx),
             data: None,
             failure: None,
             reads: 0,
@@ -148,7 +138,6 @@ impl Page {
             pending: None,
             pressed: None,
             was_on: false,
-            shows_overclocking: false,
             custom_open: false,
             columns: Vec::new(),
             notice: None,
@@ -159,13 +148,14 @@ impl Page {
             reveal: Reveal::default(),
             hover: None,
             boost_menus: None,
-            boost: None,
             control_busy: false,
             _service_changed: service_changed,
             overclocking: Overclocking::default(),
         };
         page.follow(cx);
-        page.read_boost(cx);
+        // Never polled: it starts a process. The service reads it again after
+        // a change.
+        service::send(Request::ReadCpuBoost, cx);
         page
     }
 
@@ -205,7 +195,6 @@ impl Page {
         // Something was just applied or put back.
         if std::mem::replace(&mut self.control_busy, busy) && !busy {
             service::send(Request::Refresh, cx);
-            self.read_boost(cx);
         }
         self.forget_press_when_off(cx);
         self.apply_pending(cx);
@@ -218,20 +207,6 @@ impl Page {
             self.age = age;
             cx.notify();
         }
-    }
-
-    fn read_boost(&mut self, cx: &mut Context<Self>) {
-        let backend = self.backend.clone();
-        let read = cx.background_spawn(async move { backend.cpu_boost() });
-        cx.spawn(async move |page, cx| {
-            let boost = read.await;
-            // The page is gone if the window closed.
-            let _ = page.update(cx, |page, cx| {
-                page.boost = Some(boost);
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     fn record_maxima(&mut self, snapshot: &ThermalSnapshot) {

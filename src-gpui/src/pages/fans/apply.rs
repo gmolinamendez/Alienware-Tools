@@ -99,28 +99,10 @@ fn ask(change: &Change, window: &mut Window, cx: &mut App) {
     );
 }
 
-/// For the settings the service does not write yet: locked, so that nobody
-/// confirms a change that goes nowhere.
-pub(super) fn pending_apply_button(
-    id: &'static str,
-    label: &'static str,
-    change: Option<Change>,
-    window: &mut Window,
-    cx: &mut Context<Page>,
-) -> AnyElement {
-    if cooling(cx).on {
-        return locked_control(id, label, "Not ready yet", window, cx).into_any_element();
-    }
-    apply_button(id, label, change, window, cx)
-}
-
 /// How the latest write of `setting` went, to show beside its control.
 pub(super) fn write_line(setting: Setting, cx: &App) -> Option<AnyElement> {
     let service = service::state(cx);
-    let write = service.read(cx).control().last_write()?;
-    if write.setting != setting {
-        return None;
-    }
+    let write = service.read(cx).control().last_write_of(setting)?;
     let color = match write.outcome {
         WriteOutcome::Confirmed => cx.theme().muted_foreground,
         _ => cx.theme().warning,

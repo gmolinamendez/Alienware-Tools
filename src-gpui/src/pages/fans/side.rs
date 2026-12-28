@@ -10,6 +10,8 @@ use gpui_kit::{Context, Window, div};
 use super::{Data, Page, series_color};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
+use crate::components::explain::explain;
+use crate::components::explanations::fans as texts;
 use crate::theme::size::*;
 
 impl Page {
@@ -33,6 +35,8 @@ impl Page {
                         page.draft.select_fan(position);
                         page.after_edit(Ok(()), window, cx);
                     }));
+                let id = ("explain-fan", position);
+                let select = explain(id, fan.name(), texts::FAN_LIST, select);
                 self.reveal
                     .block(("fan-row", position), window, cx)
                     .flex()
@@ -85,6 +89,8 @@ impl Page {
                 page.draft.set_active(index, *active);
                 page.after_edit(Ok(()), window, cx);
             }));
+        let text = texts::SENSOR_DRIVES_FAN;
+        let drives = explain(("explain-drives", index), sensor.name.clone(), text, drives);
         let editable = self.draft.is_active(index) && self.draft.sensor != Some(index);
         let edit = secondary_button(("edit", index), "Edit curve", cx).on_click(cx.listener(
             move |page, _, window, cx| {
@@ -93,6 +99,8 @@ impl Page {
                 page.after_edit(Ok(()), window, cx);
             },
         ));
+        let id = ("explain-edit", index);
+        let edit = explain(id, "Edit curve", texts::EDIT_CURVE, edit);
         let dot = div()
             .size(SPACE_2)
             .flex_shrink_0()

@@ -11,6 +11,8 @@ use gpui_kit::{
 };
 
 use super::Page;
+use crate::components::explain::explain;
+use crate::components::explanations::fans as texts;
 use crate::theme::size::*;
 
 const LABEL_WIDTH: Pixels = px(72.);
@@ -171,20 +173,31 @@ impl Page {
             .items_center()
             .gap(SPACE_1)
             .when(index == self.draft.point, |column| column.bg(selected))
-            .child(row(temperature))
-            .child(row(cell(&column.boost, "boost")))
+            .child(row(explain(
+                ("explain-temperature", index),
+                format!("Point {} temperature", index + 1),
+                texts::POINT_TEMPERATURE,
+                temperature,
+            )))
+            .child(row(explain(
+                ("explain-boost", index),
+                format!("Point {} boost", index + 1),
+                texts::POINT_BOOST,
+                cell(&column.boost, "boost"),
+            )))
             .when(!endpoint, |element| {
-                element.child(
-                    Button::new(("remove-point", index))
-                        .ghost()
-                        .small()
-                        .icon(IconName::X)
-                        .accessibility_label(format!("Remove point {}", index + 1))
-                        .on_click(cx.listener(move |page, _, window, cx| {
-                            let result = page.draft.remove(index);
-                            page.after_edit(result, window, cx);
-                        })),
-                )
+                let remove = Button::new(("remove-point", index))
+                    .ghost()
+                    .small()
+                    .icon(IconName::X)
+                    .accessibility_label(format!("Remove point {}", index + 1))
+                    .on_click(cx.listener(move |page, _, window, cx| {
+                        let result = page.draft.remove(index);
+                        page.after_edit(result, window, cx);
+                    }));
+                let label = format!("Remove point {}", index + 1);
+                let id = ("explain-remove", index);
+                element.child(explain(id, label, texts::REMOVE_POINT, remove))
             })
     }
 }

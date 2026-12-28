@@ -6,6 +6,7 @@ pub mod backend;
 pub mod components;
 pub mod control_ui;
 pub mod pages;
+pub mod place;
 pub mod service;
 pub mod theme;
 pub mod window;

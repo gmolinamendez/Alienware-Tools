@@ -57,6 +57,11 @@ pub struct PowerMode {
 impl PowerMode {
     /// The code for manual mode, where the firmware's fan control is off.
     pub const MANUAL_RAW: u8 = 0;
+    /// Whether `code` is a BIOS mode: not manual and not G-mode.
+    pub fn is_normal(code: u8) -> bool {
+        code != Self::MANUAL_RAW && code != Self::G_MODE_RAW
+    }
+
     /// The code while G-mode is on.
     pub const G_MODE_RAW: u8 = 0xab;
 }

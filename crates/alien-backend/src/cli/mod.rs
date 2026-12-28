@@ -15,7 +15,7 @@ use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
 
 use alien_core::{Capabilities, CpuBoost, LightingInventory, ThermalSnapshot};
-use registry::{registry_lists_light_device, stored_power_stage, system_model};
+use registry::{bios_version, registry_lists_light_device, stored_power_stage, system_model};
 
 use crate::power_cfg::PowerCfg;
 use crate::{
@@ -57,6 +57,8 @@ pub struct CliBackend {
     registry_lists_light_device: fn() -> bool,
     /// Unknown until [`CliBackend::new`] sets it, so that tests read no registry.
     pub(crate) system_model: fn() -> Option<String>,
+    /// Unknown in tests, like the model.
+    pub(crate) bios_version: fn() -> Option<String>,
     /// How long one run of a tool may take.
     process_timeout: Duration,
     pub(crate) power_cfg: PowerCfg,
@@ -79,6 +81,7 @@ impl CliBackend {
         );
         backend.process_timeout = limits.timeout;
         backend.system_model = system_model;
+        backend.bios_version = bios_version;
         backend
     }
 
@@ -99,6 +102,7 @@ impl CliBackend {
             lighting: Mutex::new(()),
             registry_lists_light_device,
             system_model: || None,
+            bios_version: || None,
             process_timeout: Duration::ZERO,
             power_cfg,
             stored_power_stage,

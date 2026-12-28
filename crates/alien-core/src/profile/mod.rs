@@ -11,7 +11,7 @@ pub use triggers::{
     ApplicationPath, Applications, MAX_APPLICATIONS, MAX_PATH_CHARACTERS, TriggerError, Triggers,
 };
 
-use crate::{AppSettings, LightAddress, RefreshRate};
+use crate::{AppSettings, LightAddress, RefreshRate, RememberedModes};
 
 const DEFAULT_NAME: &str = "Default";
 
@@ -112,4 +112,6 @@ pub struct AppConfig {
     /// For the profiles that do not keep their own.
     pub shared_fans: FanSettings,
     pub profiles: Profiles,
+    /// Learned by the app, not chosen by the user.
+    pub remembered_modes: Option<RememberedModes>,
 }

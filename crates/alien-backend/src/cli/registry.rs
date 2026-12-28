@@ -31,14 +31,22 @@ pub(super) fn registry_lists_light_device() -> bool {
 }
 
 /// The model name the firmware gave Windows, for example "Alienware m16 R1".
-#[cfg(windows)]
 pub(super) fn system_model() -> Option<String> {
+    bios_value("SystemProductName")
+}
+
+pub(super) fn bios_version() -> Option<String> {
+    bios_value("BIOSVersion")
+}
+
+#[cfg(windows)]
+fn bios_value(name: &str) -> Option<String> {
     let key = windows_registry::LOCAL_MACHINE.open(r"HARDWARE\DESCRIPTION\System\BIOS");
-    key.and_then(|key| key.get_string("SystemProductName")).ok()
+    key.and_then(|key| key.get_string(name)).ok()
 }
 
 #[cfg(not(windows))]
-pub(super) fn system_model() -> Option<String> {
+fn bios_value(_: &str) -> Option<String> {
     None
 }
 

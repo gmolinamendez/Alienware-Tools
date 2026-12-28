@@ -1,11 +1,13 @@
 //! The cooling session: who may write, and every write.
 
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use alien_core::{Capabilities, Percent, PowerMode, Readback, ThermalSnapshot};
+use alien_core::{
+    Capabilities, Machine, Percent, PowerMode, Readback, RememberedModes, ThermalSnapshot,
+};
 
 use super::cpu_boost::BoostMemory;
+use super::known_modes::KnownModes;
 use super::permit::new_session;
 use super::{
     Action, Command, CoolingPermit, OverclockingConfirmer, TccConfirmation, ThermalWriter, Written,
@@ -37,9 +39,15 @@ pub(super) struct Changes {
 pub(super) struct State {
     active: Option<u64>,
     pub(super) changes: Option<Changes>,
-    /// Power mode code to index, learned only from the user's own choices.
-    pub(super) known_modes: BTreeMap<u8, usize>,
-    /// The last BIOS mode the user chose and the machine confirmed.
+    /// Learned from confirmed writes, in this run or an earlier one, or
+    /// measured for this model. Modes are never tried to learn them.
+    pub(super) known_modes: KnownModes,
+    /// What an earlier run saved, until the first enable has looked at it.
+    pub(super) recalled: Option<RememberedModes>,
+    /// Set by the first enable: the machine, if it can be told, and how many
+    /// power states it has.
+    pub(super) seeded: Option<(Option<Machine>, usize)>,
+    /// The normal BIOS mode to go back to. Always one with a known index.
     pub(super) return_mode: Option<u8>,
     /// The session whose fan loop is running.
     pub(super) looping: Option<u64>,
@@ -103,6 +111,16 @@ impl CoolingControl {
             .raw;
         // Unfinished changes keep the mode from before them.
         let unfinished = state.changes.take().filter(|old| old.mode || old.boost);
+        state.seed(self.backend.machine(), capabilities.power_state_count);
+        // A normal mode with a known index is a way back from the start.
+        let present = PowerMode::is_normal(previous)
+            && state
+                .known_modes
+                .index_of(previous)
+                .is_some_and(|at| at != 0);
+        if present {
+            state.return_mode = Some(previous);
+        }
         state.changes = Some(unfinished.unwrap_or(Changes {
             capabilities,
             tcc_max: snapshot.tcc.map(|tcc| tcc.max),
@@ -149,13 +167,19 @@ impl CoolingControl {
         if index == 0 {
             state.require_return_mode()?;
         }
+        let expected = state.known_modes.code_at(index);
         let written = self.send(Action::Power(index))?;
         state.changes(permit)?.mode = true;
         let announced = written.sent.as_ref().ok().copied().flatten();
+        if let Some(expected) = expected
+            && announced.is_some_and(|announced| announced != expected)
+        {
+            state.forget(expected);
+        }
         let result = judge(written, power_mode, |mode| Some(mode.raw) == announced)?;
         if let Readback::Confirmed(mode) = &result {
-            state.known_modes.insert(mode.raw, index);
-            if mode.raw != PowerMode::MANUAL_RAW && mode.raw != PowerMode::G_MODE_RAW {
+            state.learn(index, mode.raw);
+            if PowerMode::is_normal(mode.raw) {
                 state.return_mode = Some(mode.raw);
             }
         }

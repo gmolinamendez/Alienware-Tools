@@ -350,6 +350,7 @@ fn only_rows_with_an_effect_are_listed() {
         [
             "Read temperatures and fan speeds",
             "Update every",
+            "About this app",
             "Version",
             "License",
             "Homepage",

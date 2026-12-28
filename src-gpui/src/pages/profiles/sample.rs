@@ -11,6 +11,7 @@ const QUIET: u8 = 163;
 
 pub fn config() -> AppConfig {
     AppConfig {
+        remembered_modes: None,
         profiles: profiles().unwrap_or_default(),
         ..AppConfig::default()
     }

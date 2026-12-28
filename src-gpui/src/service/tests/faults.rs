@@ -60,8 +60,10 @@ impl ReadBackend for Faulty {
 
     fn thermal_snapshot(&self) -> Result<ThermalSnapshot, BackendError> {
         self.polls.fetch_add(1, Ordering::SeqCst);
-        self.check()?;
-        if self.blind.load(Ordering::SeqCst) {
+        // Polls run on the test's own thread, where a panic would fail the
+        // test instead of reaching the session.
+        let panicking = self.panics.load(Ordering::SeqCst);
+        if panicking || self.gone.load(Ordering::SeqCst) || self.blind.load(Ordering::SeqCst) {
             return Err(BackendError::Unavailable);
         }
         self.mock.thermal_snapshot()
@@ -417,14 +419,15 @@ fn manual_mode_is_said_after_curves_were_left_unread(cx: &mut TestAppContext) {
 
 fn unread_after_leaving_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     let backend = running(cx)?;
+    assert_eq!(read(cx, |control| control.mode_code(2)), None);
     backend.blind.store(true, Ordering::SeqCst);
-    ask(Request::ApplyPowerMode { index: 1 }, cx);
+    ask(Request::ApplyPowerMode { index: 2 }, cx);
     until(cx, |control| {
         confirmed(control, Setting::PowerMode) && !control.curves_running()
     })?;
     // Learned from the read-back of that write, not from a later read.
     assert_eq!(read(cx, Control::return_mode), backend.mode());
-    assert_eq!(read(cx, |control| control.mode_code(1)), backend.mode());
+    assert_eq!(read(cx, |control| control.mode_code(2)), backend.mode());
     backend.blind.store(false, Ordering::SeqCst);
 
     other_program(&backend, 0)?;

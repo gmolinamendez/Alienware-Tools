@@ -1,5 +1,7 @@
 //! Values that can be written, and what reading them back showed.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 /// Windows processor performance boost mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CpuBoostMode {
@@ -56,6 +58,19 @@ impl XmpProfile {
         self.0
     }
 }
+
+/// One boost value the app changed, as raw codes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoostChange {
+    /// The value from before the app wrote over it.
+    pub original: u32,
+    /// Everything the app wrote over it.
+    pub written: BTreeSet<u32>,
+}
+
+/// The boost values the app changed, by power plan: plugged in, then on
+/// battery. Kept on disk so that the old values survive a crash.
+pub type BoostRecord = BTreeMap<String, [Option<BoostChange>; 2]>;
 
 /// What the machine reported after a write. The tool's own success message is
 /// never taken as proof.

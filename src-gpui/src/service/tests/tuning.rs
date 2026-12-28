@@ -24,6 +24,8 @@ struct Tool {
     session_free: Mutex<Option<Probe>>,
     held_up: AtomicBool,
     running: Mutex<Vec<String>>,
+    /// The data folder. The old boost mode is kept there before a write.
+    folder: Option<Folder>,
 }
 
 impl ReadBackend for Tool {
@@ -107,7 +109,10 @@ fn overclocking(on: bool, cx: &mut TestAppContext) {
 
 /// The only running copy, with control on.
 fn enabled(overclocking_on: bool, cx: &mut TestAppContext) -> Arc<Tool> {
-    let tool = Arc::new(Tool::default());
+    let tool = Arc::new(Tool {
+        folder: Folder::new().ok(),
+        ..Tool::default()
+    });
     tool.run_now(&["other.exe"]);
     let listed = tool.clone();
     let processes: Processes = Arc::new(move || {
@@ -117,7 +122,7 @@ fn enabled(overclocking_on: bool, cx: &mut TestAppContext) -> Arc<Tool> {
     cx.update(|cx| {
         crate::backend::init_with_writer(tool.clone(), cx);
         crate::backend::set_processes(processes, cx);
-        crate::service::init(None, cx);
+        crate::service::init(tool.folder.as_ref().map(Folder::store), cx);
     });
     cx.run_until_parked();
     cx.update(crate::service::single_copy_held);

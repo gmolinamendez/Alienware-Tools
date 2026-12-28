@@ -6,6 +6,7 @@
 
 mod folder;
 mod format;
+mod record;
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
@@ -90,17 +91,17 @@ impl Store {
 
     /// As [`load`](Self::load), and says what had to be left out.
     pub fn load_reporting(&self) -> Result<Option<Loaded>, LoadError> {
-        let bytes = self.read_file()?;
+        let bytes = self.read_file(FILE_NAME)?;
         bytes.map(|bytes| format::decode(&bytes)).transpose()
     }
 
-    fn read_file(&self) -> Result<Option<Vec<u8>>, LoadError> {
+    fn read_file(&self, name: &str) -> Result<Option<Vec<u8>>, LoadError> {
         folder::refuse_links(&self.folder).map_err(LoadError::Folder)?;
         if !self.folder.try_exists().map_err(LoadError::Read)? {
             return Ok(None);
         }
         let _pin = pin_folder(&self.folder).map_err(LoadError::Folder)?;
-        let file = match open_in_place(OpenOptions::new().read(true), &self.path()) {
+        let file = match open_in_place(OpenOptions::new().read(true), &self.folder.join(name)) {
             Ok(file) => file,
             Err(FolderError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
                 return Ok(None);
@@ -128,13 +129,13 @@ impl Store {
         if bytes.len() as u64 > MAX_FILE_BYTES {
             return Err(SaveError::TooLarge);
         }
-        self.replace_file(&bytes)
+        self.replace_file(FILE_NAME, &bytes)
     }
 
     /// Refuses a file that cannot be used. One with curves that could not be
     /// read is first copied aside, because the save will not have them.
     fn keep_what_is_lost(&self) -> Result<(), SaveError> {
-        let Some(old) = self.read_file().map_err(SaveError::ExistingFile)? else {
+        let Some(old) = self.read_file(FILE_NAME).map_err(SaveError::ExistingFile)? else {
             return Ok(());
         };
         let existing = format::decode(&old).map_err(SaveError::ExistingFile)?;
@@ -171,9 +172,9 @@ impl Store {
     }
 
     /// The folder must be pinned.
-    fn replace_file(&self, bytes: &[u8]) -> Result<(), SaveError> {
+    fn replace_file(&self, file: &str, bytes: &[u8]) -> Result<(), SaveError> {
         // Named after the process, so that another copy cannot disturb it.
-        let name = format!("{FILE_NAME}.{}.tmp", std::process::id());
+        let name = format!("{file}.{}.tmp", std::process::id());
         let temporary = self.folder.join(name);
         folder::refuse_links(&temporary)?;
         // Left by a save that was cut off.
@@ -183,8 +184,8 @@ impl Store {
             }
             _ => {}
         }
-        let written =
-            write_new(&temporary, bytes).and_then(|()| fs::rename(&temporary, self.path()));
+        let written = write_new(&temporary, bytes)
+            .and_then(|()| fs::rename(&temporary, self.folder.join(file)));
         if written.is_err() {
             // The error that matters is the one already in hand.
             let _ = fs::remove_file(&temporary);

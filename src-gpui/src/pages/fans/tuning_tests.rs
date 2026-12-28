@@ -537,7 +537,7 @@ fn a_mode_left_by_a_crash_is_said_and_put_back(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let (page, cx) = cx.add_window_view(Page::new);
     page.update(cx, |page, cx| {
-        page.custom_open = true;
+        page.open_custom(cx);
         cx.notify();
     });
     cx.run_until_parked();

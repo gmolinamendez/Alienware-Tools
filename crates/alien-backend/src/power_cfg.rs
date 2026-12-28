@@ -9,6 +9,7 @@ use alien_core::CpuBoost;
 
 use crate::cli::{Run, backend_error, run_with};
 use crate::control::{PlanAction, PlanBoost, Supply};
+use crate::process::windows_folder;
 use crate::{BackendError, ProcessLimits, ProcessRunner};
 
 /// Short, because the result of a stop for sleep waits for the CPU step, which
@@ -37,12 +38,7 @@ impl PowerCfg {
     /// there is none, and CPU boost mode is not available.
     pub(crate) fn system() -> Self {
         let root = windows_folder();
-        let environment = root
-            .iter()
-            .flat_map(|root| ["SystemRoot", "windir"].map(|name| (name, root.clone().into())))
-            .collect();
-        let runner = ProcessRunner::new(LIMITS).with_environment(environment);
-        Self::new(root.map(program_in), run_with(runner))
+        Self::new(root.map(program_in), run_with(ProcessRunner::new(LIMITS)))
     }
 
     pub(crate) fn new(program: Option<PathBuf>, run: Box<Run>) -> Self {
@@ -93,23 +89,6 @@ impl PowerCfg {
 
 fn program_in(windows: PathBuf) -> PathBuf {
     windows.join(r"System32\powercfg.exe")
-}
-
-/// From the machine's registry, which only administrators can change. The
-/// `SystemRoot` variable is not used: any program can set it for the user, and
-/// this app may run as administrator.
-#[cfg(windows)]
-fn windows_folder() -> Option<PathBuf> {
-    let root = windows_registry::LOCAL_MACHINE
-        .open(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
-        .and_then(|key| key.get_string("SystemRoot"))
-        .ok()?;
-    Some(PathBuf::from(root)).filter(|root| root.is_absolute())
-}
-
-#[cfg(not(windows))]
-fn windows_folder() -> Option<PathBuf> {
-    None
 }
 
 /// Reads numbers only: the words depend on the Windows language. The first

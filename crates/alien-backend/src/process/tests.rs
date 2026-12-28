@@ -71,6 +71,17 @@ fn helper() -> TestResult {
                 .args(args.last())
                 .spawn()?;
         }
+        "surroundings" => {
+            println!("folder:{}", std::env::current_dir()?.display());
+            for (name, value) in std::env::vars_os() {
+                println!("variable:{}={}", name.display(), value.display());
+            }
+        }
+        // Runs `surroundings` from a process whose own are planted.
+        "run" => {
+            let seen = run_helper("surroundings", &[], GENEROUS)??;
+            io::stdout().write_all(&seen.stdout)?;
+        }
         other => return Err(format!("unknown helper mode {other}").into()),
     }
     std::process::exit(0);
@@ -237,4 +248,38 @@ fn rejects_relative_paths_and_batch_files() {
         let result = ProcessRunner::new(GENEROUS).run(Path::new(&program), &[""; 0]);
         assert!(matches!(result, Err(ProcessError::ProgramNotAllowed(_))));
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_planted_path_and_current_folder_are_not_seen_by_the_program() -> TestResult {
+    let planted = std::env::temp_dir();
+    let caller = Command::new(std::env::current_exe()?)
+        .args(HELPER_ARGS)
+        .args(["--", "mode=run"])
+        .current_dir(&planted)
+        .env("PATH", &planted)
+        .env("ALIEN_TEST_PLANTED", &planted)
+        .output()?;
+    let report = String::from_utf8(caller.stdout)?.to_lowercase();
+    let lines = |prefix: &'static str| report.lines().filter_map(move |l| l.strip_prefix(prefix));
+
+    let windows = windows_folder().ok_or("no Windows folder")?;
+    let windows = windows.display().to_string().to_lowercase();
+    let drive = windows.get(..2).ok_or("no drive")?;
+    let mut expected = vec![
+        format!("path={windows}\\system32"),
+        format!("systemdrive={drive}"),
+        format!("systemroot={windows}"),
+        format!("windir={windows}"),
+    ];
+    expected.sort();
+    let mut variables: Vec<&str> = lines("variable:").filter(|v| !v.starts_with('=')).collect();
+    variables.sort_unstable();
+    assert_eq!(variables, expected, "{report}");
+
+    let own = std::env::current_exe()?;
+    let own = own.parent().ok_or("no folder")?.display().to_string();
+    assert_eq!(lines("folder:").collect::<Vec<_>>(), [own.to_lowercase()]);
+    Ok(())
 }

@@ -41,6 +41,8 @@ pub struct Page {
     drafts: HashMap<u32, ChainDraft>,
     zone: Option<u32>,
     power: PowerDraft,
+    /// Whether the steps of the chain are on screen.
+    effects_open: bool,
     controls: Controls,
     reveals: Reveals,
     _service: Subscription,
@@ -86,6 +88,7 @@ impl Page {
             drafts: HashMap::new(),
             zone: None,
             power: PowerDraft::default(),
+            effects_open: false,
             controls: Controls::new(window, cx),
             reveals: Reveals::default(),
             _service: watch,

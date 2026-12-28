@@ -538,3 +538,41 @@ fn all_four_cards_work_at_the_first_start_of_a_measured_model(cx: &mut TestAppCo
 
     assert_eq!(marked(&page, cx), Some(SimpleChoice::MaximumFans));
 }
+
+#[gpui_kit::test]
+fn unknown_modes_give_one_hint_and_no_card_repeats_it(cx: &mut TestAppContext) {
+    start(cx, crate::backend::init);
+
+    let (_, cx) = open(cx);
+
+    assert!(cx.debug_bounds("modes-hint").is_some());
+    assert!(cx.debug_bounds("card-reason").is_none());
+    assert!(cx.debug_bounds("card-note").is_none(), "no curve is saved");
+}
+
+#[gpui_kit::test]
+fn custom_says_a_curve_is_saved_until_it_is_the_one_running(cx: &mut TestAppContext) {
+    // A way back is needed before curves can run.
+    learned(cx);
+    let (_, cx) = open(cx);
+    let curve = alien_core::SavedCurve {
+        fan: 0,
+        sensor: 0,
+        sensor_name: "CPU Internal Thermistor".into(),
+        curve: alien_core::CurveData::check(vec![(0, 0), (100, 100)]),
+    };
+
+    cx.update(|_, cx| service::send(Request::ChangeCurves(vec![curve]), cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("card-note").is_some());
+
+    cx.update(|_, cx| service::send(Request::EnableControl, cx));
+    cx.run_until_parked();
+    cx.update(|_, cx| service::send(Request::ApplyPowerMode { index: 1 }, cx));
+    until(cx, |control| {
+        control.return_mode().is_some() && !control.in_flight()
+    });
+    own_curves(cx);
+    until(cx, |control| control.curves_confirmed());
+    assert!(cx.debug_bounds("card-note").is_none());
+}

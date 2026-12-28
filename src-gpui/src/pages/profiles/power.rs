@@ -22,7 +22,8 @@ const MENU_WIDTH: Pixels = px(240.);
 
 const UNCHOSEN: &str = "Nothing chosen yet. Pick one.";
 const KEPT: &str = "This is what the profile keeps. Picking changes nothing on the computer now.";
-const SHARED_CURVES: &str = "No curves of its own, so the shared curves are used.";
+const SHARED_CURVES: &str =
+    "This profile has no curves of its own. It uses your curves from the Fans page.";
 
 impl Page {
     pub(super) fn power(

@@ -1,8 +1,8 @@
 use gpui_kit::assets::IconName;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Icon};
+use gpui_kit::component::button::Button;
+use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, SharedString, div};
+use gpui_kit::{App, SharedString};
 
 use crate::theme::{self, size::*};
 
@@ -17,13 +17,21 @@ pub struct Domains {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ControlState {
     ReadOnly,
+    Starting,
     Enabled(Domains),
+    Stopping,
+    /// Manual fan mode could not be left.
+    Stuck,
 }
 
 impl ControlState {
     pub fn label(self) -> SharedString {
-        let Self::Enabled(domains) = self else {
-            return "Read-only".into();
+        let domains = match self {
+            Self::ReadOnly => return "Read-only".into(),
+            Self::Starting => return "Turning control on…".into(),
+            Self::Stopping => return "Turning control off…".into(),
+            Self::Stuck => return "Manual fan mode stuck".into(),
+            Self::Enabled(domains) => domains,
         };
         let names: Vec<&str> = [
             (domains.cooling, "cooling"),
@@ -41,10 +49,17 @@ impl ControlState {
     }
 }
 
-pub fn status_pill(state: ControlState, cx: &App) -> impl IntoElement {
+/// A button, so that it can open the control popover.
+pub fn status_pill(state: ControlState, cx: &App) -> Button {
     let label = state.label();
     let read_only = label.as_ref() == "Read-only";
-    let (icon, color, hint) = if read_only {
+    let (icon, color, hint) = if state == ControlState::Stuck {
+        (
+            IconName::TriangleAlert,
+            cx.theme().danger,
+            "The fans may be low. Open for what to do.",
+        )
+    } else if read_only {
         (
             IconName::Lock,
             cx.theme().foreground,
@@ -57,19 +72,15 @@ pub fn status_pill(state: ControlState, cx: &App) -> impl IntoElement {
             "Changes in these areas are written to hardware.",
         )
     };
-    div()
-        .id("control-state")
-        .flex()
-        .items_center()
-        .gap(SPACE_1)
-        .px(SPACE_2)
-        .rounded_full()
+    Button::new("control-state")
+        .xsmall()
+        .rounded(SPACE_6)
         .border_1()
         .border_color(cx.theme().input)
         .text_color(color)
-        .child(Icon::new(icon).size(SPACE_3))
-        .child(label)
-        .tooltip(move |window, cx| Tooltip::new(hint).build(window, cx))
+        .icon(Icon::new(icon).size(SPACE_3))
+        .label(label)
+        .tooltip(hint)
 }
 
 #[cfg(test)]

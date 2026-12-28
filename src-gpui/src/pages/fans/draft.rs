@@ -2,7 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use alien_core::{CurveEditor, CurveError, CurvePoint, FanCurve, highest_boost};
+use alien_core::{
+    CurveData, CurveEditor, CurveError, CurvePoint, FanCurve, SavedCurve, TemperatureReading,
+    highest_boost,
+};
 
 /// Boost or temperature change for an arrow key, and with `Shift`.
 const STEP: i16 = 1;
@@ -101,6 +104,22 @@ impl Draft {
             .range((self.fan, 0)..=(self.fan, usize::MAX))
             .filter(|(_, curve)| curve.active)
             .map(|(&(_, sensor), curve)| (sensor, curve.editor.curve()))
+    }
+
+    /// Every curve in use, as the fan loop is asked to follow it.
+    pub fn saved(&self, sensors: &[TemperatureReading]) -> Vec<SavedCurve> {
+        self.curves
+            .iter()
+            .filter(|(_, curve)| curve.active)
+            .filter_map(|(&(fan, sensor), curve)| {
+                Some(SavedCurve {
+                    fan,
+                    sensor,
+                    sensor_name: sensors.get(sensor)?.name.clone(),
+                    curve: CurveData::Usable(curve.editor.curve().clone()),
+                })
+            })
+            .collect()
     }
 
     pub fn curve(&self) -> Option<&FanCurve> {

@@ -98,14 +98,20 @@ impl Service {
         });
     }
 
+    /// The pause between two readings: the configured interval, held to what
+    /// the service allows.
+    pub fn reading_interval(&self) -> Duration {
+        let settings = &self.config.config().settings.monitoring;
+        let asked = Duration::from_millis(settings.polling_interval.milliseconds().into());
+        asked.clamp(SHORTEST_PAUSE, LONGEST_PAUSE)
+    }
+
     /// Reads if a read is due, and says how long to wait for the next one.
     fn poll(&mut self, cx: &mut Context<Self>) -> Duration {
         if self.window_visible {
             self.read(cx);
         }
-        let settings = &self.config.config().settings.monitoring;
-        let asked = Duration::from_millis(settings.polling_interval.milliseconds().into());
-        asked.clamp(SHORTEST_PAUSE, LONGEST_PAUSE)
+        self.reading_interval()
     }
 
     /// One read at a time. Nothing is read while the fan loop reads, or while

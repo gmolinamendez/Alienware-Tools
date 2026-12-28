@@ -285,7 +285,7 @@ Nothing loops while idle: no pulses, glows or shimmer. Spinners appear only duri
 Every interactive component has: rest, hover, pressed, focus-visible (2 px `ring`), disabled
 (45% opacity, not focusable), and where relevant selected, loading and error. A control locked
 by the read-only state is different: it **stays focusable**, ignores activation, and shows a lock
-icon and the tooltip "Read-only. Enable control to apply." on hover and on focus.
+icon and the tooltip "Control is off" on hover and on focus.
 Draft editing stays enabled in read-only state (section 6).
 
 **Explanations.** Every new control gets one: one or two short sentences in plain words that say
@@ -585,16 +585,29 @@ user enables control. This is a deliberate change of behaviour.
 - **Lighting:** every write to a light device.
 - **System:** display refresh rate, AWCC service, start with Windows.
 
-**Status pill** (status bar, always visible): "Read-only" (lock icon) or "Control: cooling,
-lighting" (`write_fg`). Clicking it opens a popover with one Enable or Disable button per domain.
-While a domain is enabled, its tab shows a slim `write_bg` banner with "Disable".
+**Power mode menu.** The modes the machine reports, without Manual: manual fan mode is reached only
+through Maximum fans and curves. While curves run nothing is preselected.
 
-**Enable dialog** states what will start (the active profile's settings, listed; never the
-guarded settings below, which it shows as skipped), what happens on
-Disable or exit ("The app leaves manual fan mode and resets fan boost, and says so if it cannot. The previous power mode
-is restored if that setting is on. CPU boost mode goes back to what it was, unless something else
-changed it."),
-and buttons "Cancel" and "Enable cooling control". Saved preference never enables a domain.
+**What the computer is doing** is written beside the mode menu: "Now: Maximum fans" while every fan
+runs the full curve, "Now: Your fan curves" while other curves run, else the power mode. A locked
+"Maximum fans" says why beside it.
+
+**Fans strip.** While control is off the Fans tab says "You can look, but not change anything yet."
+with "Turn control on", in a neutral colour, and gives the reason there when a start failed. While it
+is on it says so, with "Turn control off". While starting or stopping there is no button. A service
+banner takes its place.
+
+**Status pill** (status bar, always visible): "Read-only" (lock icon) or "Control: cooling,
+lighting" (`write_fg`). Clicking it opens a popover with "Turn control on" or "Turn control off".
+While a domain is enabled, its tab shows a slim `write_bg` banner with "Turn control off".
+
+**Turn-on dialog.** Three short lines: nothing changes until you apply something; turning control off
+or closing the app gives the fans back to the computer and says so if it cannot; choose a normal
+power mode before manual fans or curves. Buttons "Cancel" and "Turn control on". Saved
+preference never enables a domain. The promises behind the second line: the app leaves manual fan
+mode and resets fan boost, the previous power mode is restored if that setting is on, and the CPU
+boost mode goes back to what it was, unless something else changed it. Listing the active profile's
+settings, and applying them on enable, is not built.
 
 **Two-step editing.** Edits to curves, TCC, XMP, power mode and CPU boost are drafts. **Apply**
 opens a confirmation listing each change as old → new. Lighting edits preview on screen; with
@@ -641,8 +654,7 @@ power states on its own to find one.
 
 Until then, the boost inputs and curve **Apply** are locked, with this
 line above them on the Fans tab: "Before using manual fan control, choose a normal power mode. The
-app returns to it when you turn control off." and a button "Choose power mode" that moves focus to
-the mode list. This lock has its own tooltip, "Choose a normal power mode first.", not the
+app returns to it when you turn control off." This lock has its own tooltip, "Choose a normal power mode first.", not the
 read-only one. A profile applied by enabling control or by an automatic path skips its fan boost
 and reports: "Skipped: fan boost. Choose a normal power mode on the Fans tab."
 
@@ -709,6 +721,10 @@ mode chosen while the machine is in the manual mode that curves put it in. It ha
 that starts while curves run is noticed only when it changes something the curves depend on, or when
 this app next writes something new.
 
+On the R6 and R7 desktops and the Area-51 R2 the tool lists two power states and no manual state, so
+there index 0 is a normal mode, which the app neither offers nor accepts. That is safe, and none of
+them is a target machine.
+
 **After a write was sent.** The interface shows the value read back, never the value requested.
 
 | Outcome | Text |
@@ -770,9 +786,9 @@ override every other rule in this document, including the pause-when-hidden rule
   notification says why: "Cooling control was turned off before sleep." or "Cooling control was
   turned off on battery power."
 
-**Applying a curve stays locked** until the curve control loop exists. The button's tooltip reads
-"Fan curves cannot be applied yet." and enabling control reports "Skipped: fan curve." Editing and
-saving drafts still work.
+**Applying a curve** asks first and needs a normal power mode to go back to (6.1). Until the
+service writes them, the Apply buttons for CPU boost mode, TCC and XMP stay locked while control is
+on, with the tooltip "Not ready yet".
 
 **Turning off "Read temperatures and fan speeds"** (Settings) while cooling control is enabled
 first turns control off through disable. Monitoring stops only after the computer has left manual

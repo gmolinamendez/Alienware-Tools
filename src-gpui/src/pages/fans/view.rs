@@ -2,20 +2,22 @@
 
 use alien_backend::BackendError;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _};
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, Pixels, Window, div, px};
+use gpui_kit::{AnyElement, Context, Pixels, Window, div, px};
 
 use super::all_fans::missing_curves;
+use super::apply::{cooling, write_line};
 use super::draft::Command;
 use super::{Data, Page};
 use crate::components::banner::{BannerKind, banner};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
 use crate::components::empty::empty_state;
-use crate::components::locked::locked_control;
+use crate::service::{self, Request, Setting};
 use crate::theme::size::*;
 
+const MONITORING_OFF: &str = "Monitoring is off";
 const SIDE_WIDTH: Pixels = px(280.);
 const WIDE_SIDE_WIDTH: Pixels = px(360.);
 const NARROW_SIDE_WIDTH: Pixels = px(200.);
@@ -25,11 +27,12 @@ const MESSAGE_HEIGHT: Pixels = px(160.);
 /// The window height that is not the curve column: title, tabs, status bar,
 /// mode bar and padding.
 const OUTSIDE_COLUMN: Pixels = px(188.);
-const CANNOT_APPLY: &str = "Fan curves cannot be applied yet.";
+/// Design 6.1.
+const CHOOSE_A_MODE: &str = "Before using manual fan control, choose a normal power mode above and \
+                             apply it. The app returns to it when you turn control off.";
 
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.drawn = true;
         let width = window.viewport_size().width;
         let (padding, side) = if width >= WIDE_WINDOW {
             (SPACE_5, WIDE_SIDE_WIDTH)
@@ -92,14 +95,23 @@ impl Render for Page {
 }
 
 impl Page {
-    /// Shown over old values when the last read failed.
-    fn stale_banner(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let error = self.failure.as_ref()?;
-        let message = format!("Last read failed: {error}. Values shown are old.");
-        let retry = secondary_button("retry", "Retry", cx)
-            .on_click(cx.listener(|page, _, _, cx| page.read(cx)))
-            .into_any_element();
-        Some(banner(BannerKind::Error, message, Some(retry), cx))
+    /// Why the values shown are old. One banner at a time, and the service's
+    /// wins.
+    pub(super) fn stale_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if service::has_banner(cx) {
+            return None;
+        }
+        if !self.monitoring {
+            // Nothing is read, so there is nothing to retry.
+            return Some(banner(BannerKind::Info, MONITORING_OFF, None, cx).into_any_element());
+        }
+        let message = match (&self.failure, &self.age) {
+            (Some(error), _) => format!("Last read failed: {error}. Values shown are old."),
+            (None, Some(age)) => format!("The values shown are {age} old."),
+            (None, None) => return None,
+        };
+        let again = retry("retry", cx).into_any_element();
+        Some(banner(BannerKind::Error, message, Some(again), cx).into_any_element())
     }
 
     fn curve_column(
@@ -140,7 +152,7 @@ impl Page {
         let table = self.reveal.block("table", window, cx).child(table);
         column
             .child(toolbar)
-            .child(self.curve_notes(data, drops, missing, cx))
+            .child(self.curve_notes(drops, missing, cx))
             .child(plot)
             .child(table)
     }
@@ -148,7 +160,6 @@ impl Page {
     /// Warnings and the values that the plot shows only as shapes.
     fn curve_notes(
         &self,
-        data: &Data,
         drops: bool,
         missing: Option<String>,
         cx: &Context<Self>,
@@ -159,6 +170,7 @@ impl Page {
         let percent = |boost: Option<u8>| {
             boost.map_or_else(|| "--".to_string(), |boost| format!("{boost} %"))
         };
+        let cooling = cooling(cx);
         let demanded = self.draft.demanded_boost(|sensor| self.temperature(sensor));
         let readout = match self.hover {
             Some(at) => format!("{} °C, {} %", at.temperature, at.boost),
@@ -176,9 +188,13 @@ impl Page {
             .flex()
             .flex_col()
             .gap(SPACE_1)
-            .when(Self::outside_manual(data), |notes| {
-                notes.child(line("Curves apply only in Manual mode.", muted))
+            .when(cooling.on && !cooling.has_return_mode, |notes| {
+                notes.child(line(CHOOSE_A_MODE, warning))
             })
+            .when(cooling.curves_running, |notes| {
+                notes.child(line("The fans are following the curves.", muted))
+            })
+            .children(write_line(Setting::Curves, cx))
             .when(drops, |notes| {
                 notes.child(line("Boost drops as temperature rises", warning))
             })
@@ -215,7 +231,7 @@ impl Page {
             button("revert", "Revert", Command::Discard),
         ];
         let for_all = (data.snapshot.fans.len() > 1).then(|| {
-            secondary_button("all-fans", "Use this curve for all fans", cx)
+            secondary_button("all-fans", "Copy to all fans", cx)
                 .on_click(cx.listener(|page, _, window, cx| page.use_for_all_fans(window, cx)))
         });
         div()
@@ -226,16 +242,14 @@ impl Page {
             .child(div().flex_1().child(name))
             .children(buttons)
             .children(for_all)
-            .child(locked_control(
-                "apply-curve",
-                "Apply",
-                CANNOT_APPLY,
-                window,
-                cx,
-            ))
+            .child(self.apply_curves(data, window, cx))
     }
 
     fn without_data(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.monitoring && self.failure.is_none() {
+            let detail = "Turn monitoring on in Settings to read the fans.";
+            return empty_state(IconName::Fan, MONITORING_OFF, detail, cx).into_any_element();
+        }
         let Some(error) = &self.failure else {
             let loading = |title: &'static str, cx: &Context<Self>| {
                 div().flex_1().child(card(title, CardState::Loading, cx))
@@ -249,9 +263,7 @@ impl Page {
                 .into_any_element();
         };
         let (title, detail) = describe(error);
-        let retry = secondary_button("retry", "Retry", cx)
-            .disabled(self.reading.is_some())
-            .on_click(cx.listener(|page, _, _, cx| page.read(cx)));
+        let again = retry("retry", cx);
         // The message gets a fixed height so that Retry stays beside it.
         let message =
             div()
@@ -265,9 +277,14 @@ impl Page {
             .items_center()
             .justify_center()
             .child(message)
-            .child(retry)
+            .child(again)
             .into_any_element()
     }
+}
+
+fn retry(id: &'static str, cx: &mut Context<Page>) -> impl IntoElement + use<> {
+    secondary_button(id, "Retry", cx)
+        .on_click(cx.listener(|_, _, _, cx| service::send(Request::Refresh, cx)))
 }
 
 fn describe(error: &BackendError) -> (&'static str, String) {

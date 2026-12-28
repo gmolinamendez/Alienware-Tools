@@ -9,7 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use alien_backend::{LoopEvent, LoopExit, LoopReport, Restore, ThermalWriter};
-use alien_core::SavedCurve;
+use alien_core::{CurveData, SavedCurve};
 use gpui_kit::{AppContext as _, Context, Task};
 
 use super::session::{Disabled, Operation, Report, Session};
@@ -37,6 +37,10 @@ pub(in crate::service) struct Driver {
     late: Option<Receiver<Report>>,
     /// Which curves' first step has yet to say how their write went.
     curves_pending: Option<u32>,
+    /// Whether the curves last asked for run every fan at full, and the same
+    /// for those the loop was last given.
+    full_asked: bool,
+    full_given: bool,
     /// The loop has yet to leave for a power mode.
     mode_pending: bool,
     pump: Option<Task<()>>,
@@ -58,6 +62,14 @@ impl Driver {
             ..Self::default()
         }
     }
+}
+
+fn all_at_full(curves: &[SavedCurve]) -> bool {
+    let full = |curve: &SavedCurve| {
+        matches!(&curve.curve, CurveData::Usable(curve)
+            if curve.points().iter().all(|point| point.boost == 100))
+    };
+    curves.iter().all(full)
 }
 
 fn locked(session: &Mutex<Session>) -> MutexGuard<'_, Session> {
@@ -95,7 +107,10 @@ impl Service {
         cx: &mut Context<Self>,
     ) {
         match plan::plan(curves, self.telemetry.snapshot()) {
-            Ok(plan) => self.push(Operation::Curves(plan), cx),
+            Ok(plan) => {
+                self.driver.full_asked = all_at_full(curves);
+                self.push(Operation::Curves(plan), cx);
+            }
             Err(refusal) => {
                 self.control.last_write = Some(curves_write(WriteOutcome::CurvesRefused(refusal)))
             }
@@ -169,6 +184,9 @@ impl Service {
         if let Some(disabled) = report.disabled {
             control.disabled(disabled);
         }
+        if let Some((index, code)) = report.learned {
+            control.mode_codes.insert(index, code);
+        }
         if let Some(mode) = report.normal_mode {
             control.return_mode = Some(mode);
             control.stuck = None;
@@ -177,6 +195,7 @@ impl Service {
         // A new loop, or new curves for the running one.
         if report.plan.is_some() {
             self.driver.curves_pending = report.plan;
+            self.driver.full_given = self.driver.full_asked;
         }
         if report.leaving {
             self.driver.mode_pending = true;
@@ -253,6 +272,8 @@ impl Service {
                         Some(false) => WriteOutcome::Unconfirmed,
                         _ => WriteOutcome::Confirmed,
                     };
+                    self.control.full_fans =
+                        self.driver.full_given && matches!(outcome, WriteOutcome::Confirmed);
                     self.control.last_write = Some(curves_write(outcome));
                 }
                 self.telemetry.accept_step(reading);

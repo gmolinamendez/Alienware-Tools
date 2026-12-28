@@ -8,13 +8,12 @@ use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, TitleBar};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyView, App, Context, FocusHandle, KeyBinding, SharedString, Subscription, Window, actions,
-    div,
+    AnyView, App, Context, Entity, FocusHandle, KeyBinding, SharedString, Subscription, Window,
+    actions, div,
 };
 
-use crate::components::status_pill::{ControlState, Domains, status_pill};
+use crate::control_ui::ControlUi;
 use crate::pages::PageId;
-use crate::service::Phase;
 use crate::service::instance::{self, Instance};
 use crate::service::options::{Options, Tools};
 use crate::theme::size::*;
@@ -107,8 +106,10 @@ pub struct Shell {
     selected: PageId,
     /// Each page is built the first time it is shown.
     pages: [Option<AnyView>; PageId::ALL.len()],
+    control: Entity<ControlUi>,
     _restore_focus: Subscription,
     _service_changed: Subscription,
+    _control_changed: Subscription,
 }
 
 impl Shell {
@@ -121,10 +122,14 @@ impl Shell {
             cx.on_focus_lost(window, |shell, window, cx| shell.focus.focus(window, cx));
         crate::service::watch_window(window, cx);
         let service_changed = cx.observe(&crate::service::state(cx), |_, _, cx| cx.notify());
+        let control = cx.new(|cx| ControlUi::new(window, cx));
+        let control_changed = cx.observe(&control, |_, _, cx| cx.notify());
         let mut shell = Self {
             focus,
             selected: PageId::Overview,
             pages: Default::default(),
+            control,
+            _control_changed: control_changed,
             _restore_focus: restore_focus,
             _service_changed: service_changed,
         };
@@ -159,22 +164,6 @@ impl Shell {
     }
 }
 
-/// Read-only until the control session holds control, or manual mode would
-/// not go.
-fn control_state(cx: &App) -> ControlState {
-    let phase = crate::service::state(cx).read(cx).control().phase();
-    match phase {
-        Phase::Off | Phase::Starting => ControlState::ReadOnly,
-        Phase::On | Phase::Stopping | Phase::StuckInManual { .. } => {
-            ControlState::Enabled(Domains {
-                cooling: true,
-                lighting: false,
-                system: false,
-            })
-        }
-    }
-}
-
 impl Render for Shell {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let title = TitleBar::new().h(TITLE_BAR_HEIGHT).child(APP_NAME);
@@ -183,7 +172,15 @@ impl Render for Shell {
             .text_size(TYPE_LABEL)
             .text_color(cx.theme().muted_foreground)
             .left(crate::backend::description(cx))
-            .right(status_pill(control_state(cx), cx));
+            .right(
+                self.control
+                    .update(cx, |ui, cx| ui.pill(cx).into_any_element()),
+            );
+        // One strip at a time, and the service's comes first.
+        let problem = crate::service::banner(cx);
+        let strip = (self.selected == PageId::Fans && problem.is_none())
+            .then(|| self.control.update(cx, |ui, cx| ui.strip(cx)))
+            .flatten();
 
         div()
             .key_context(KEY_CONTEXT)
@@ -208,7 +205,8 @@ impl Render for Shell {
             .flex_col()
             .child(title)
             .child(self.tab_bar(cx))
-            .children(crate::service::banner(cx))
+            .children(problem)
+            .children(strip)
             .child(
                 div()
                     .id("page")
@@ -224,7 +222,7 @@ impl Render for Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui_kit::{Entity, TestAppContext, VisualTestContext};
+    use gpui_kit::{TestAppContext, VisualTestContext};
 
     /// The shell in a window, set up the way `open` does it.
     fn shell(cx: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext) {

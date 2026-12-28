@@ -50,6 +50,8 @@ pub(super) struct Report {
     pub(super) events: Option<Receiver<LoopEvent>>,
     /// The normal power mode this operation confirmed.
     pub(super) normal_mode: Option<u8>,
+    /// A power state and the normal mode code it was just seen to lead to.
+    pub(super) learned: Option<(usize, u8)>,
     pub(super) enabled: bool,
     /// A loop is held, running or waiting to be reaped.
     pub(super) curves_running: bool,
@@ -69,6 +71,8 @@ pub(super) struct Session {
     processes: Processes,
     /// The loop was asked to leave for a power mode.
     leaving: bool,
+    /// The power state it is leaving for.
+    leaving_for: usize,
     /// Raised each time the computer is about to sleep.
     sleeps: Arc<AtomicU64>,
 }
@@ -85,6 +89,7 @@ impl Session {
             fans: None,
             processes,
             leaving: false,
+            leaving_for: 0,
             sleeps,
         }
     }
@@ -195,6 +200,7 @@ impl Session {
                 // How it went is known once the loop has ended.
                 Ok(()) => {
                     self.leaving = true;
+                    self.leaving_for = index;
                     report.leaving = true;
                     return;
                 }
@@ -202,6 +208,9 @@ impl Session {
             },
             None => self.set_power_mode(index, report),
         };
+        if matches!(outcome, WriteOutcome::Confirmed) {
+            report.learned = report.normal_mode.map(|code| (index, code));
+        }
         report.write = Some(power_write(outcome));
     }
 
@@ -228,7 +237,11 @@ impl Session {
 
     fn left_curves(&mut self, ended: &LoopReport, report: &mut Report) {
         let outcome = match ended.restore {
-            Restore::StillOn(_) => WriteOutcome::Confirmed,
+            // The code is the one read back after that very write.
+            Restore::StillOn(code) => {
+                report.learned = Some((self.leaving_for, code));
+                WriteOutcome::Confirmed
+            }
             _ => WriteOutcome::Unconfirmed,
         };
         report.write = Some(power_write(outcome));

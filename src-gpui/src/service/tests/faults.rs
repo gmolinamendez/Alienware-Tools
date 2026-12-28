@@ -424,6 +424,7 @@ fn unread_after_leaving_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     })?;
     // Learned from the read-back of that write, not from a later read.
     assert_eq!(read(cx, Control::return_mode), backend.mode());
+    assert_eq!(read(cx, |control| control.mode_code(1)), backend.mode());
     backend.blind.store(false, Ordering::SeqCst);
 
     other_program(&backend, 0)?;

@@ -7,19 +7,17 @@ use gpui_kit::prelude::*;
 use gpui_kit::{App, Context, SharedString, Window, div};
 
 use super::apply::{Cooling, cooling};
-use super::maximum::flat_out;
 use super::result::held_back;
 use super::{Data, Page};
 use crate::components::button::secondary_button;
 use crate::components::confirm::{Confirmation, confirm};
+use crate::components::maximum_fans::flat_out;
 use crate::components::power_mode::PowerModeOption;
-use crate::components::simple_choices::{Blocked, Shown, SimpleChoice, simple_choices};
+use crate::components::simple_choices::{
+    BALANCED, Blocked, QUIET, Shown, SimpleChoice, simple_choices,
+};
 use crate::service::{self, Control, Phase, Request};
 use crate::theme::size::*;
-
-/// The firmware's codes for the two named choices.
-const QUIET: u8 = 163;
-const BALANCED: u8 = 160;
 
 const NOT_LEARNED: &str = "Not known yet. In Custom, use each power mode once.";
 const NEITHER_LEARNED: &str = "The app does not know yet how to switch to Quiet or Balanced. In \

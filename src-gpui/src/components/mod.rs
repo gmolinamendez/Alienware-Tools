@@ -8,6 +8,7 @@ pub mod empty;
 pub mod explain;
 pub mod explanations;
 pub mod locked;
+pub mod maximum_fans;
 pub mod meter;
 pub mod metric_tile;
 pub mod power_mode;

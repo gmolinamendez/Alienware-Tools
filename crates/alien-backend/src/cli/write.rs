@@ -18,8 +18,19 @@ const LOOP_BUSY_WAIT: Duration = Duration::from_secs(1);
 
 impl ThermalWriter for CliBackend {
     fn write(&self, command: &Command) -> Result<Written, BackendError> {
+        self.write_unless(command, &|| false)
+    }
+
+    fn write_unless(
+        &self,
+        command: &Command,
+        hurried: &dyn Fn() -> bool,
+    ) -> Result<Written, BackendError> {
         let mut cached = self.wait_for_fans();
         let capabilities = self.cached_probe(&mut cached, BUSY_WAIT)?;
+        if hurried() {
+            return Err(BackendError::Busy);
+        }
         let argument = argument(&command.0);
         let sent = patiently(BUSY_WAIT, || {
             read(&*self.run_fan, &self.fan_cli, &[&argument])
@@ -34,9 +45,14 @@ impl ThermalWriter for CliBackend {
             return Err(error);
         }
         let sent = sent.and_then(|text| fan_output::parse_write(&text));
-        let after = patiently(BUSY_WAIT, || self.snapshot(capabilities));
-        // A failed read forces a new probe.
-        *cached = after.is_ok().then_some(capabilities);
+        let after = if hurried() {
+            Err(BackendError::Busy)
+        } else {
+            let after = patiently(BUSY_WAIT, || self.snapshot(capabilities));
+            // A failed read forces a new probe.
+            *cached = after.is_ok().then_some(capabilities);
+            after
+        };
         Ok(Written { sent, after })
     }
 
@@ -48,12 +64,29 @@ impl ThermalWriter for CliBackend {
         self.power_cfg.write(&write.0)
     }
 
+    fn write_at_once(&self, command: &Command) -> Result<Written, BackendError> {
+        {
+            let mut cached = self.wait_for_fans();
+            if cached.is_none() {
+                *cached = *self.known.lock().unwrap_or_else(PoisonError::into_inner);
+            }
+        }
+        self.write(command)
+    }
+
     fn settled_snapshot(&self) -> Result<ThermalSnapshot, BackendError> {
-        self.snapshot_within(BUSY_WAIT)
+        self.snapshot_within(BUSY_WAIT, &|| false)
     }
 
     fn loop_snapshot(&self) -> Result<ThermalSnapshot, BackendError> {
-        self.snapshot_within(LOOP_BUSY_WAIT)
+        self.snapshot_within(LOOP_BUSY_WAIT, &|| false)
+    }
+
+    fn loop_snapshot_unless(
+        &self,
+        hurried: &dyn Fn() -> bool,
+    ) -> Result<ThermalSnapshot, BackendError> {
+        self.snapshot_within(LOOP_BUSY_WAIT, hurried)
     }
 
     /// A new probe and the state read, each after a full busy wait.
@@ -77,9 +110,16 @@ impl ThermalWriter for CliBackend {
 }
 
 impl CliBackend {
-    fn snapshot_within(&self, busy_wait: Duration) -> Result<ThermalSnapshot, BackendError> {
+    fn snapshot_within(
+        &self,
+        busy_wait: Duration,
+        hurried: &dyn Fn() -> bool,
+    ) -> Result<ThermalSnapshot, BackendError> {
         let mut cached = self.wait_for_fans();
         let capabilities = self.cached_probe(&mut cached, busy_wait)?;
+        if hurried() {
+            return Err(BackendError::Busy);
+        }
         patiently(busy_wait, || self.snapshot(capabilities))
     }
 
@@ -102,6 +142,7 @@ impl CliBackend {
             return Err(BackendError::NoFanDevice);
         }
         *cached = Some(capabilities);
+        *self.known.lock().unwrap_or_else(PoisonError::into_inner) = Some(capabilities);
         Ok(capabilities)
     }
 }

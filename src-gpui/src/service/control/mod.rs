@@ -82,6 +82,8 @@ impl Service {
 pub struct Control {
     phase: Phase,
     in_flight: bool,
+    /// Control is being ended for a sleep or a quit and has not reported back.
+    ending: bool,
     curves_running: bool,
     /// Set once the running curves are confirmed: whether they hold every fan
     /// at full. `None` while nothing is confirmed about them.

@@ -10,6 +10,7 @@ use alien_core::{CurveData, FanCurve, PowerMode, SavedCurve};
 use gpui_kit::{Empty, WindowHandle};
 
 use super::config::passes;
+use super::control::sleep;
 use super::*;
 use crate::service::control::messages;
 use crate::service::timing::SLEEP_WAIT;
@@ -355,7 +356,7 @@ fn stale_report_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
         }
     }
 
-    cx.update(|cx| state(cx).update(cx, |service, cx| service.end_now(SLEEP_WAIT, cx)));
+    cx.update(sleep);
     cx.run_until_parked();
 
     assert_eq!(read(cx, Control::phase), Phase::Off);

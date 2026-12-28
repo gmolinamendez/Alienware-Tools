@@ -98,8 +98,10 @@ impl Engine {
         let chosen_elsewhere = matches!(exit, LoopExit::ModeChanged | LoopExit::GModeOn);
         let restore_previous = self.restore_previous_mode && !chosen_elsewhere;
         // Windows may suspend before a slower stop has written anything.
-        let urgent =
-            exit == LoopExit::Requested(StopRequest::Sleep) && self.state.saw_manual_mode();
+        // A sleep that interrupted the start comes before any reading, but
+        // manual mode was set just now.
+        let manual = self.state.saw_manual_mode() || self.control.hurried();
+        let urgent = exit == LoopExit::Requested(StopRequest::Sleep) && manual;
         disable_session(&self.control, self.permit.session, restore_previous, urgent)
     }
 }

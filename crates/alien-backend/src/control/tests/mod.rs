@@ -13,6 +13,7 @@ mod g_mode;
 mod loop_runner;
 mod loop_step;
 mod remembered;
+mod sleep_way_back;
 mod writes;
 
 use super::*;
@@ -54,6 +55,8 @@ struct Machine {
     /// This many of the next state reads panic.
     read_panics: u8,
     panics_after_unlock: bool,
+    /// Announces a sleep while the run with this number (from 1) is going.
+    sleep_during_run: Option<(usize, Arc<CoolingControl>)>,
     /// Every run of the tool, as its arguments.
     launches: Vec<String>,
     writes: Vec<String>,
@@ -129,6 +132,11 @@ impl Machine {
 
     fn run(&mut self, args: &[&str]) -> Result<ProcessOutput, ProcessError> {
         self.launches.push(args.join(" "));
+        if let Some((run, control)) = &self.sleep_during_run
+            && *run == self.launches.len()
+        {
+            control.sleep_is_coming();
+        }
         if self.tool_missing {
             return Err(ProcessError::Spawn {
                 program: "fan".into(),

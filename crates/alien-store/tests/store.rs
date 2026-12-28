@@ -265,7 +265,7 @@ fn a_damaged_file_is_kept_until_it_is_set_aside() -> TestResult {
 fn a_file_from_another_version_is_refused_and_not_changed() -> TestResult {
     let folder = Folder::new()?;
     for (version, text) in [
-        (3, "{\"version\": 3, \"something_new\": true}"),
+        (4, "{\"version\": 4, \"something_new\": true}"),
         (0, "{\"version\": 0}"),
     ] {
         folder.write(text)?;

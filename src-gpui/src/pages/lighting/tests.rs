@@ -149,6 +149,24 @@ fn selected_row(state: &Entity<SelectState<Vec<SharedString>>>, cx: &App) -> Opt
 }
 
 #[gpui_kit::test]
+fn the_power_button_light_says_where_its_colours_are_set(cx: &mut TestAppContext) {
+    let (_page, cx) = page(cx);
+    let light = cx.debug_bounds("power-light").map(|bounds| bounds.center());
+    assert!(light.is_some(), "no power button light");
+    assert!(cx.debug_bounds("explanation").is_none());
+
+    if let Some(light) = light {
+        cx.simulate_mouse_move(light, None, Modifiers::none());
+        cx.run_until_parked();
+        cx.executor()
+            .advance_clock(crate::components::explain::HOVER_DELAY);
+        cx.run_until_parked();
+    }
+
+    assert!(cx.debug_bounds("explanation").is_some());
+}
+
+#[gpui_kit::test]
 fn tab_keeps_each_zone_row_in_view_when_the_page_is_stacked(cx: &mut TestAppContext) {
     let (page, cx) = page(cx);
     cx.simulate_resize(gpui_kit::size(gpui_kit::px(800.), gpui_kit::px(480.)));

@@ -6,6 +6,7 @@ use alien_store::Store;
 use gpui_kit::{Entity, TestAppContext, VisualTestContext, px, size};
 
 use super::choice::marked;
+use super::edit;
 use super::hardware::Hardware;
 use super::menus::stored as stored_mode;
 use super::{Page, Source};
@@ -323,6 +324,37 @@ fn custom_opens_its_settings_and_keeps_the_choice_when_a_mode_changes(cx: &mut T
         page.pick_choice(SimpleChoice::Custom, cx);
         assert!(!page.custom_open);
         assert_eq!(kept(page), (Some(SimpleChoice::Custom), Some(161), 0));
+    });
+}
+
+#[gpui_kit::test]
+fn a_closed_custom_stays_closed_while_the_profile_is_edited(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    page.update_in(cx, |page, window, cx| {
+        page.select("Gaming".into(), window, cx);
+        page.pick_choice(SimpleChoice::Custom, cx);
+        assert!(!page.custom_open);
+        page.change(|profile| profile.priority = false, cx);
+    });
+    cx.run_until_parked();
+    page.update(cx, |page, _| assert!(!page.custom_open));
+
+    // A change from elsewhere, as after closing applies a typed name.
+    cx.update(|_, cx| {
+        let mut config = super::sample::config();
+        config.profiles = edit::update(&config.profiles, "Gaming", |profile| {
+            profile.dim_lights = true;
+        })
+        .unwrap_or_else(|error| panic!("{error}"));
+        service::send(Request::ChangeProfiles(Box::new(config.profiles)), cx);
+    });
+    cx.run_until_parked();
+    page.update(cx, |page, _| assert!(!page.custom_open));
+
+    page.update_in(cx, |page, window, cx| {
+        page.select("Default".into(), window, cx);
+        page.select("Gaming".into(), window, cx);
+        assert!(page.custom_open);
     });
 }
 

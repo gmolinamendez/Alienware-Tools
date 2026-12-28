@@ -117,6 +117,7 @@ impl Page {
                         profiles.list().iter().any(|profile| profile.name == typed)
                     });
                     self.selected = if renamed { typed } else { default };
+                    self.open_if_custom();
                 }
                 self.show_selected(window, cx);
             }
@@ -156,15 +157,20 @@ impl Page {
         self.name
             .update(cx, |input, cx| input.set_value(name, window, cx));
         self.notice = None;
-        let fans = self.profile().and_then(|profile| profile.fans.as_ref());
-        self.custom_open = choice::marked(fans) == Some(SimpleChoice::Custom);
         service::send(Request::NameDraft(None), cx);
         cx.notify();
     }
 
     fn select(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
         self.selected = name;
+        self.open_if_custom();
         self.show_selected(window, cx);
+    }
+
+    /// For a newly shown profile. Editing it leaves "Custom" as the user has it.
+    fn open_if_custom(&mut self) {
+        let fans = self.profile().and_then(|profile| profile.fans.as_ref());
+        self.custom_open = choice::marked(fans) == Some(SimpleChoice::Custom);
     }
 
     /// Hands a changed list to the service, or says why it was refused.

@@ -4,7 +4,7 @@ use std::sync::{MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use alien_core::{Capabilities, ThermalSnapshot};
+use alien_core::{Capabilities, Machine, ThermalSnapshot};
 
 use super::{CliBackend, fan_output, read};
 use crate::BackendError;
@@ -62,6 +62,13 @@ impl ThermalWriter for CliBackend {
             .saturating_add(BUSY_RETRY)
             .saturating_add(self.process_timeout)
             .saturating_mul(2)
+    }
+
+    fn machine(&self) -> Option<Machine> {
+        Some(Machine {
+            model: (self.system_model)()?,
+            bios: (self.bios_version)()?,
+        })
     }
 
     fn g_mode_return_index(&self) -> u8 {

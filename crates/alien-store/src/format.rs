@@ -6,6 +6,7 @@
 //! refuses the newer file and leaves it alone.
 
 mod lights;
+mod modes;
 
 use alien_core::{
     AppConfig, AppSettings, CurveData, FanSettings, PowerModes, Profile, ProfileError, Profiles,
@@ -15,9 +16,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::LoadError;
 use lights::LightFile;
+use modes::ModesFile;
 
 const FIRST_VERSION: u64 = 1;
-const VERSION: u64 = 1;
+const VERSION: u64 = 2;
 
 /// Read first, so that a newer file is not reported as damaged.
 #[derive(Deserialize)]
@@ -33,6 +35,9 @@ struct ConfigFile {
     shared_fans: FansFile,
     default_profile: String,
     profiles: Vec<ProfileFile>,
+    /// Since version 2.
+    #[serde(default)]
+    remembered_modes: Option<ModesFile>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -90,6 +95,7 @@ pub(crate) fn encode(config: &AppConfig) -> Result<Vec<u8>, serde_json::Error> {
         shared_fans: FansFile::from(&config.shared_fans),
         default_profile: profiles.default_name().to_owned(),
         profiles: profiles.list().iter().map(ProfileFile::from).collect(),
+        remembered_modes: config.remembered_modes.as_ref().map(ModesFile::from),
     })
 }
 
@@ -107,6 +113,7 @@ fn config(file: ConfigFile) -> Result<AppConfig, Box<dyn std::error::Error>> {
         settings: file.settings,
         shared_fans: fans(file.shared_fans)?,
         profiles: Profiles::new(profiles, file.default_profile)?,
+        remembered_modes: file.remembered_modes.and_then(ModesFile::checked),
     })
 }
 

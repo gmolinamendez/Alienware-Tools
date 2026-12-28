@@ -5,6 +5,7 @@ mod control;
 mod faults;
 mod old_apps;
 mod problems;
+mod remembered;
 
 use std::path::PathBuf;
 use std::sync::Arc;

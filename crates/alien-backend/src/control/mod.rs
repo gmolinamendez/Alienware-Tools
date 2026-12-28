@@ -4,7 +4,9 @@
 mod cpu_boost;
 mod fan_loop;
 mod g_mode;
+mod known_modes;
 mod lighting;
+mod measured_modes;
 mod permit;
 mod restore;
 mod session;
@@ -13,7 +15,7 @@ mod tests;
 
 use std::time::Duration;
 
-use alien_core::{ThermalSnapshot, XmpProfile};
+use alien_core::{Machine, ThermalSnapshot, XmpProfile};
 
 use crate::{BackendError, ReadBackend};
 
@@ -29,9 +31,10 @@ pub use lighting::{
     LightingState, LightingWriter, LightsSent, effect_refusal, power_button_refusal,
     power_button_warning,
 };
+pub use measured_modes::codes_on_start;
 pub use permit::{CoolingPermit, OverclockingConfirmer, TccConfirmation, XmpConfirmation};
 pub use restore::{DisableError, DisableReport, ModeSource};
-pub use session::{CoolingControl, EnableError};
+pub use session::{CoolingControl, EnableError, KnownState};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Action {
@@ -85,4 +88,10 @@ pub trait ThermalWriter: ReadBackend {
 
     /// Index of the power mode the tool applies when G-mode is turned off.
     fn g_mode_return_index(&self) -> u8;
+
+    /// What the saved power modes are kept for. `None` means they are
+    /// neither used nor saved.
+    fn machine(&self) -> Option<Machine> {
+        None
+    }
 }

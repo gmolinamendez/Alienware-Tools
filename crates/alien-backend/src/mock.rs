@@ -3,7 +3,8 @@ use std::time::Duration;
 
 use alien_core::{
     Capabilities, Celsius, CpuBoost, DetectedDevice, DetectedLight, DetectedZone, FanReading,
-    FanRole, LightingInventory, PowerMode, Rpm, TccReading, TemperatureReading, ThermalSnapshot,
+    FanRole, LightingInventory, Machine, PowerMode, Rpm, TccReading, TemperatureReading,
+    ThermalSnapshot,
 };
 
 use crate::control::{
@@ -40,6 +41,9 @@ pub enum MockScenario {
 pub struct MockBackend {
     scenario: MockScenario,
     state: Mutex<MockState>,
+    /// `None` unless a test names one, so that a mock run never touches the
+    /// power modes saved for the real computer.
+    machine: Option<Machine>,
 }
 
 #[derive(Debug)]
@@ -71,6 +75,15 @@ impl MockBackend {
         Self {
             scenario,
             state: Mutex::default(),
+            machine: None,
+        }
+    }
+
+    /// For tests of what is kept from one run to the next.
+    pub fn on_machine(machine: Machine) -> Self {
+        Self {
+            machine: Some(machine),
+            ..Self::default()
         }
     }
 
@@ -220,6 +233,10 @@ impl ThermalWriter for MockBackend {
 
     fn max_read_time(&self) -> Duration {
         Duration::ZERO
+    }
+
+    fn machine(&self) -> Option<Machine> {
+        self.machine.clone()
     }
 
     fn g_mode_return_index(&self) -> u8 {

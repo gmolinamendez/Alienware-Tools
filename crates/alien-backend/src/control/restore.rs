@@ -124,16 +124,17 @@ impl CoolingControl {
     /// machine last seen in manual mode. A mode chosen since then is lost.
     pub(super) fn restore_urgently(
         &self,
-        state: MutexGuard<'_, State>,
+        mut state: MutexGuard<'_, State>,
         restore_previous_mode: bool,
     ) -> Result<DisableReport, DisableError> {
         let sent = first_target(&state, restore_previous_mode);
-        if let Some((_, _, index)) = sent {
-            // A failure shows in the reads that follow.
-            let _ = self.send(Action::Power(index));
-        }
+        // The machine was last seen in manual mode.
+        let before = Some(PowerMode::MANUAL_RAW);
+        let applied = sent.and_then(|(mode, source, index)| {
+            let after = self.send_power(&mut state, index, mode, before);
+            (after == Some(mode)).then_some((mode, source))
+        });
         let mut report = self.restore(state, restore_previous_mode)?;
-        let applied = sent.map(|(mode, source, _)| (mode, source));
         report.applied_mode = report.applied_mode.or(applied);
         Ok(report)
     }
@@ -153,7 +154,7 @@ impl CoolingControl {
     }
 
     /// Changes the power mode if it has to.
-    fn restore_mode(&self, state: &State, restore_previous: bool) -> ModeOutcome {
+    fn restore_mode(&self, state: &mut State, restore_previous: bool) -> ModeOutcome {
         let Some(changes) = &state.changes else {
             return ModeOutcome::Restored(None);
         };
@@ -162,7 +163,8 @@ impl CoolingControl {
         let mut current = self.current_mode();
         let mut applied = None;
         if restores && current == Some(PowerMode::G_MODE_RAW) && previous != PowerMode::G_MODE_RAW {
-            if !self.can_leave_g_mode(state, changes.capabilities) {
+            let capabilities = changes.capabilities;
+            if !self.can_leave_g_mode(state, capabilities) {
                 return ModeOutcome::NeedsKeyboard;
             }
             // A failure shows in the read-back.
@@ -209,18 +211,44 @@ impl CoolingControl {
     }
 
     /// Applies a BIOS mode and confirms it by reading back.
-    pub(super) fn apply_mode(&self, state: &State, current: Option<u8>, mode: u8) -> bool {
+    pub(super) fn apply_mode(&self, state: &mut State, current: Option<u8>, mode: u8) -> bool {
         if mode == PowerMode::G_MODE_RAW {
             // A failure shows in the read-back below.
             let _ = self.send(Action::GMode(true));
         } else if current != Some(PowerMode::G_MODE_RAW) {
             // Selecting another mode would not switch G-mode fully off.
-            let index = state.known_modes.get(&mode);
-            if let Some(&index) = index.filter(|_| current != Some(mode)) {
-                let _ = self.send(Action::Power(index));
+            let index = state.known_modes.index_of(mode);
+            if let Some(index) = index.filter(|_| current != Some(mode)) {
+                self.send_power(state, index, mode, current);
             }
         }
         self.current_mode() == Some(mode)
+    }
+
+    /// Sends the power state thought to lead to `mode`, and returns the mode
+    /// read after it. The index is forgotten if the machine shows that it
+    /// leads elsewhere: the tool announces another code, or the machine moved
+    /// to another normal mode. A write that did not land says nothing, and
+    /// forgetting then could lose the only way out of manual mode.
+    fn send_power(
+        &self,
+        state: &mut State,
+        index: usize,
+        mode: u8,
+        before: Option<u8>,
+    ) -> Option<u8> {
+        // A failure shows in the reads that follow.
+        let written = self.send(Action::Power(index)).ok()?;
+        let announced = written.sent.ok().flatten();
+        let after = written.after.ok().and_then(|after| after.power_mode);
+        let after = after.map(|mode| mode.raw);
+        let moved = after.is_some_and(|after| {
+            after != mode && PowerMode::is_normal(after) && Some(after) != before
+        });
+        if moved || announced.is_some_and(|announced| announced != mode) {
+            state.forget(mode);
+        }
+        after
     }
 
     fn set_every_fan(&self, fan_count: usize, boost: u8) -> FanWrite {
@@ -246,9 +274,10 @@ fn is_manual(mode: Option<u8>) -> bool {
 }
 
 /// The BIOS mode to return to. Manual mode is never a target, and an index is
-/// only used if the user's own choice revealed it.
+/// only used if it is known: see [`State::known_modes`].
 fn target(state: &State, previous: u8, restore_previous: bool) -> Option<(u8, ModeSource)> {
-    let reachable = previous == PowerMode::G_MODE_RAW || state.known_modes.contains_key(&previous);
+    let reachable =
+        previous == PowerMode::G_MODE_RAW || state.known_modes.index_of(previous).is_some();
     let previous = (previous != PowerMode::MANUAL_RAW && reachable)
         .then_some((previous, ModeSource::Previous));
     let chosen = state.return_mode.map(|mode| (mode, ModeSource::ReturnMode));
@@ -264,7 +293,7 @@ fn target(state: &State, previous: u8, restore_previous: bool) -> Option<(u8, Mo
 fn first_target(state: &State, restore_previous: bool) -> Option<(u8, ModeSource, usize)> {
     let changes = state.changes.as_ref().filter(|changes| changes.mode)?;
     let (mode, source) = target(state, changes.previous, restore_previous)?;
-    let index = state.known_modes.get(&mode).copied();
+    let index = state.known_modes.index_of(mode);
     let index = index.filter(|_| mode != PowerMode::G_MODE_RAW)?;
     Some((mode, source, index))
 }

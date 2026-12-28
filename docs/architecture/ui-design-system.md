@@ -652,10 +652,21 @@ as written; `{...}` is filled from what the machine reports.
 The user cannot choose Manual as a power mode: the service refuses it, because nothing would watch
 the fans. Manual mode is reached only through fan curves, which the fan loop watches.
 
-Curves and fan boost are refused until the app knows a normal power mode to go back to. The
-user supplies it by applying a power mode that is neither manual nor G-Mode, and it counts only
-once the machine confirms it. It is asked for once each time the app runs. The app never tries
-power states on its own to find one.
+Curves and fan boost are refused until the app knows a normal power mode to go back to, that is
+one that is neither manual nor G-Mode, with a known index. There are two ways to one:
+
+- The user applies such a mode and the machine confirms it.
+- The reading made when control is turned on shows such a mode, and its index is already known.
+  It then counts at once.
+
+The app learns which index leads to which mode from confirmed writes, and saves that in the
+settings file with the model name, BIOS version and number of power states. It is used only if all
+three are the same, and only entries that can be true are read back. A table of measured modes per
+model can give the same from the first start; it is empty until one has been measured. The app
+never tries power states on its own to find one.
+
+An entry is dropped when the tool announces another mode for its index, or when a restore moves the
+machine to another normal mode. A write that did not land drops nothing.
 
 Until then, the boost inputs and curve **Apply** are locked, with this
 line above them on the Fans tab: "Before using manual fan control, choose a normal power mode. The

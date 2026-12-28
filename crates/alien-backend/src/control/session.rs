@@ -3,9 +3,13 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use alien_core::{Capabilities, Percent, PowerMode, Readback, ThermalSnapshot};
+use alien_core::{
+    Capabilities, Machine, Percent, PowerMode, Readback, RememberedModes, ThermalSnapshot,
+};
 
 use super::cpu_boost::BoostMemory;
+use super::known_modes::KnownModes;
+use super::measured_modes::codes_on_start;
 use super::permit::new_session;
 use super::{
     Action, Command, CoolingPermit, OverclockingConfirmer, TccConfirmation, ThermalWriter, Written,
@@ -37,9 +41,15 @@ pub(super) struct Changes {
 pub(super) struct State {
     active: Option<u64>,
     pub(super) changes: Option<Changes>,
-    /// Power mode code to index, learned only from the user's own choices.
-    pub(super) known_modes: BTreeMap<u8, usize>,
-    /// The last BIOS mode the user chose and the machine confirmed.
+    /// Learned from confirmed writes, in this run or an earlier one, or
+    /// measured for this model. Modes are never tried to learn them.
+    pub(super) known_modes: KnownModes,
+    /// What an earlier run saved, until the first enable has looked at it.
+    recalled: Option<RememberedModes>,
+    /// Set by the first enable: the machine, if it can be told, and how many
+    /// power states it has.
+    seeded: Option<(Option<Machine>, usize)>,
+    /// The normal BIOS mode to go back to. Always one with a known index.
     pub(super) return_mode: Option<u8>,
     /// The session whose fan loop is running.
     pub(super) looping: Option<u64>,
@@ -53,9 +63,55 @@ impl State {
         self.changes.as_mut().ok_or(BackendError::ControlOff)
     }
 
+    /// A confirmed write: the power state at `index` leads to `code`.
+    fn learn(&mut self, index: usize, code: u8) {
+        self.known_modes.learn(index, code);
+        self.keep_return_mode_reachable();
+    }
+
+    /// The index saved for `code` was seen to lead elsewhere.
+    pub(super) fn forget(&mut self, code: u8) {
+        self.known_modes.forget(code);
+        self.keep_return_mode_reachable();
+    }
+
+    fn keep_return_mode_reachable(&mut self) {
+        let known = &self.known_modes;
+        self.return_mode = self
+            .return_mode
+            .filter(|&code| known.index_of(code).is_some());
+    }
+
+    /// Takes up what was saved or measured for `machine`. Only once, so that
+    /// an entry forgotten since does not come back.
+    fn seed(&mut self, machine: Option<Machine>, power_states: usize) {
+        if self.seeded.is_some() {
+            return;
+        }
+        if let Some(machine) = &machine {
+            let saved = self.recalled.take();
+            let codes = codes_on_start(machine, power_states, saved.as_ref());
+            self.known_modes.fill(&codes);
+        }
+        self.seeded = Some((machine, power_states));
+    }
+
     fn require_return_mode(&self) -> Result<(), BackendError> {
         self.return_mode.map(drop).ok_or(BackendError::NoReturnMode)
     }
+}
+
+/// The power modes the app knows, for the pages and the settings file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnownState {
+    /// Normal mode code by the index of the power state.
+    pub codes: BTreeMap<usize, u8>,
+    pub return_mode: Option<u8>,
+    /// Control was enabled before, so `codes` holds all that is known.
+    pub seeded: bool,
+    /// What to save. `None` before the first enable, or if the machine cannot
+    /// be told.
+    pub remembered: Option<RememberedModes>,
 }
 
 /// The only way to write thermal and power settings.
@@ -81,6 +137,36 @@ impl CoolingControl {
         }
     }
 
+    /// Gives what an earlier run saved. It is used from the first
+    /// [`enable`](Self::enable) on, and only on the same model, BIOS and
+    /// number of power states. Writes nothing.
+    pub fn recall(&self, modes: Option<RememberedModes>) {
+        self.state().recalled = modes;
+    }
+
+    /// Waits for a running write.
+    pub fn known_state(&self) -> KnownState {
+        let state = self.state();
+        let seeded = state.seeded.as_ref();
+        let power_states = seeded.map_or(0, |&(_, count)| count);
+        let codes = state.known_modes.normal();
+        let remembered = seeded.and_then(|(machine, count)| {
+            let machine = machine.clone()?;
+            Some(RememberedModes::new(machine, *count, codes.clone()))
+        });
+        // Entries the settings file would refuse are not shown either.
+        let codes = codes
+            .into_iter()
+            .filter(|&(index, _)| index < power_states)
+            .collect();
+        KnownState {
+            codes,
+            return_mode: state.return_mode,
+            seeded: seeded.is_some(),
+            remembered,
+        }
+    }
+
     /// Call only for an explicit user action. `overclocking` is the "Enable
     /// overclocking controls" setting: without it no confirmer exists, so TCC
     /// and XMP cannot be written.
@@ -103,6 +189,16 @@ impl CoolingControl {
             .raw;
         // Unfinished changes keep the mode from before them.
         let unfinished = state.changes.take().filter(|old| old.mode || old.boost);
+        state.seed(self.backend.machine(), capabilities.power_state_count);
+        // A normal mode with a known index is a way back from the start.
+        let present = PowerMode::is_normal(previous)
+            && state
+                .known_modes
+                .index_of(previous)
+                .is_some_and(|at| at != 0);
+        if present {
+            state.return_mode = Some(previous);
+        }
         state.changes = Some(unfinished.unwrap_or(Changes {
             capabilities,
             tcc_max: snapshot.tcc.map(|tcc| tcc.max),
@@ -149,13 +245,19 @@ impl CoolingControl {
         if index == 0 {
             state.require_return_mode()?;
         }
+        let expected = state.known_modes.code_at(index);
         let written = self.send(Action::Power(index))?;
         state.changes(permit)?.mode = true;
         let announced = written.sent.as_ref().ok().copied().flatten();
+        if let Some(expected) = expected
+            && announced.is_some_and(|announced| announced != expected)
+        {
+            state.forget(expected);
+        }
         let result = judge(written, power_mode, |mode| Some(mode.raw) == announced)?;
         if let Readback::Confirmed(mode) = &result {
-            state.known_modes.insert(mode.raw, index);
-            if mode.raw != PowerMode::MANUAL_RAW && mode.raw != PowerMode::G_MODE_RAW {
+            state.learn(index, mode.raw);
+            if PowerMode::is_normal(mode.raw) {
                 state.return_mode = Some(mode.raw);
             }
         }

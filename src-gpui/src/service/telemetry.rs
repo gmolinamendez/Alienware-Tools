@@ -12,6 +12,15 @@ use super::{Phase, Service};
 /// The file may ask for any interval, so it is held to these.
 const SHORTEST_PAUSE: Duration = Duration::from_millis(500);
 const LONGEST_PAUSE: Duration = Duration::from_secs(60);
+/// A reading may always be this old, however short the interval.
+const SHORTEST_LIMIT: Duration = Duration::from_secs(10);
+/// Reads that may be missed before the reading counts as old.
+const MISSED_READS: u32 = 3;
+
+/// How old a reading may be before it counts as old.
+fn old_after(interval: Duration) -> Duration {
+    (interval * MISSED_READS).max(SHORTEST_LIMIT)
+}
 
 /// The latest reading, with its age and the latest error. A failed read keeps
 /// the reading before it, so check the error and the age before trusting it.
@@ -106,6 +115,16 @@ impl Service {
         asked.clamp(SHORTEST_PAUSE, LONGEST_PAUSE)
     }
 
+    /// The age of the reading, if it is old: the latest read failed,
+    /// monitoring is off, or none has arrived for several intervals.
+    pub fn old_reading_age(&self) -> Option<Duration> {
+        let age = self.telemetry.age()?;
+        let monitoring = &self.config.config().settings.monitoring;
+        let limit = old_after(self.reading_interval());
+        let old = self.telemetry.error().is_some() || !monitoring.enabled || age > limit;
+        old.then_some(age)
+    }
+
     /// Reads if a read is due, and says how long to wait for the next one.
     fn poll(&mut self, cx: &mut Context<Self>) -> Duration {
         if self.window_visible {
@@ -154,5 +173,16 @@ impl Service {
         if shown && !self.config.loading() {
             self.restart_polling(cx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reading_is_old_after_three_missed_reads_but_never_within_ten_seconds() {
+        let after = |seconds| old_after(Duration::from_secs(seconds)).as_secs();
+        assert_eq!([after(1), after(5), after(60)], [10, 15, 180]);
     }
 }

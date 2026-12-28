@@ -4,6 +4,7 @@ mod control;
 mod error;
 mod fan_curve;
 mod lighting;
+mod power_modes;
 mod profile;
 mod sensors;
 mod settings;
@@ -19,6 +20,7 @@ pub use lighting::{
     DeviceId, Effect, EffectAction, EffectChain, EffectLength, EffectSpeed, LightAddress,
     LightWrite, LightingError, PowerButtonConfirmation, Rgb,
 };
+pub use power_modes::{Machine, RememberedModes};
 pub use profile::{
     AppConfig, ApplicationPath, Applications, CurveData, FanSettings, LightSetting,
     MAX_APPLICATIONS, MAX_PATH_CHARACTERS, PowerModes, Profile, ProfileError, ProfileLights,

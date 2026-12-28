@@ -10,7 +10,7 @@ use super::{NameDraft, renamed};
 use std::sync::Arc;
 use std::time::Duration;
 
-use alien_core::{AppConfig, AppSettings, FanSettings, Profiles};
+use alien_core::{AppConfig, AppSettings, FanSettings, Profiles, RememberedModes};
 use alien_store::{LoadError, SaveError, Store};
 use gpui_kit::{AppContext as _, Context, Task};
 
@@ -164,6 +164,7 @@ impl ConfigState {
             Scope::All => self.config.clone(),
             Scope::Settings => AppConfig {
                 settings: self.config.settings.clone(),
+                remembered_modes: self.config.remembered_modes.clone(),
                 ..self.saved.clone()
             },
         }
@@ -171,7 +172,9 @@ impl ConfigState {
 
     /// What has been asked for, or is due, and is not yet known to be done.
     fn outstanding(&self) -> Option<Scope> {
-        let due = (self.config.settings != self.saved.settings).then_some(Scope::Settings);
+        let changed = self.config.settings != self.saved.settings
+            || self.config.remembered_modes != self.saved.remembered_modes;
+        let due = changed.then_some(Scope::Settings);
         due.max(self.saving).max(self.save_next)
     }
 }
@@ -238,12 +241,36 @@ impl Service {
         self.change_config(config, cx);
     }
 
+    /// Keeps what was learned about the power modes. It is saved like a
+    /// setting.
+    pub(super) fn remember_modes(
+        &mut self,
+        modes: Option<RememberedModes>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(modes) = modes else {
+            return;
+        };
+        let saved = self.config.config.remembered_modes.as_ref();
+        // Nothing learned does not replace what another BIOS or model saved.
+        let same_machine = saved.is_some_and(|s| s.fits(modes.machine(), modes.power_states()));
+        if modes.codes().is_empty() && !same_machine {
+            return;
+        }
+        let config = AppConfig {
+            remembered_modes: Some(modes),
+            ..self.config.config.clone()
+        };
+        self.change_config(config, cx);
+    }
+
     fn change_config(&mut self, config: AppConfig, cx: &mut Context<Self>) {
         // What is loading would replace the change.
         if self.config.loading || self.config.config == config {
             return;
         }
-        let settings_changed = self.config.config.settings != config.settings;
+        let settings_changed = self.config.config.settings != config.settings
+            || self.config.config.remembered_modes != config.remembered_modes;
         let monitoring_changed =
             self.config.config.settings.monitoring != config.settings.monitoring;
         self.config.config = config;

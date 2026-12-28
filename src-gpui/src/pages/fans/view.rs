@@ -61,6 +61,8 @@ impl Render for Page {
             .child(lists)
             .child(self.curve_column(&data, window, cx))
             .child(self.tuning_column(&data, window, cx));
+        // Curves that are running are never out of sight.
+        let open = self.custom_open || self.curves_ran;
         // Grows to fill a tall window and keeps its height in a short one.
         let content = div()
             .flex_grow(1.)
@@ -70,10 +72,15 @@ impl Render for Page {
             .gap(SPACE_3)
             .p(padding)
             .child({
-                let bar = self.mode_bar(&data, window, cx);
-                self.reveal.block("mode-bar", window, cx).child(bar)
+                let top = self.simple_top(&data, cx);
+                self.reveal.block("choices", window, cx).child(top)
             })
-            .child(columns);
+            .when(open, |content| {
+                let bar = self.mode_bar(&data, window, cx);
+                content
+                    .child(self.reveal.block("mode-bar", window, cx).child(bar))
+                    .child(columns)
+            });
         let scrolled = div()
             .id("fans-page")
             .track_scroll(&self.reveal.scroll)

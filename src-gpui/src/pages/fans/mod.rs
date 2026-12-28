@@ -3,6 +3,7 @@
 
 mod all_fans;
 mod apply;
+mod choices;
 #[cfg(test)]
 mod control_tests;
 mod draft;
@@ -79,6 +80,8 @@ pub struct Page {
     chosen_state: Option<usize>,
     mode_menu: Option<ModeMenu>,
     curves_ran: bool,
+    /// Whether the rest of the page, under "Custom", is shown.
+    custom_open: bool,
     columns: Vec<Column>,
     /// Why the last edit did nothing.
     notice: Option<Refusal>,
@@ -125,6 +128,7 @@ impl Page {
             chosen_state: None,
             mode_menu: None,
             curves_ran: false,
+            custom_open: false,
             columns: Vec::new(),
             notice: None,
             plot_focus: cx.focus_handle().tab_stop(true),

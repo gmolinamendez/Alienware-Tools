@@ -136,10 +136,7 @@ fn a_write_that_did_not_land_keeps_the_way_out_of_manual_mode() -> TestResult {
 #[test]
 fn an_urgent_restore_claims_a_mode_only_when_it_reads_back() -> TestResult {
     let right = [(1, 0xa0), (2, 0xa1)];
-    for (entries, claimed) in [
-        (right, Some((0xa0, ModeSource::ReturnMode))),
-        (SWAPPED, None),
-    ] {
+    for (entries, claimed) in [(right, Some((0xa0, ModeSource::Previous))), (SWAPPED, None)] {
         let rig = rig(|_| {});
         rig.control.recall(saved(&entries));
         let (permit, _) = rig.control.enable(false)?;

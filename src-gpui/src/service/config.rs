@@ -81,7 +81,8 @@ impl ConfigState {
 
     /// Anything, settings too, differs from the file.
     pub(super) fn unsaved_at_all(&self) -> bool {
-        self.name_draft.is_some() || self.config != self.saved
+        // What the app learned is not an edit of the user's.
+        self.unsaved() || self.config.settings != self.saved.settings
     }
 
     pub(super) fn set_name_draft(&mut self, draft: Option<NameDraft>) {

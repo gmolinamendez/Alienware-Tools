@@ -12,7 +12,8 @@ use super::{Action, CoolingControl};
 pub enum ModeSource {
     /// The mode from before control was enabled.
     Previous,
-    /// The last BIOS mode the user chose.
+    /// Another BIOS mode than that one: the return mode, which the user
+    /// picked.
     ReturnMode,
 }
 
@@ -276,11 +277,21 @@ fn is_manual(mode: Option<u8>) -> bool {
 /// The BIOS mode to return to. Manual mode is never a target, and an index is
 /// only used if it is known: see [`State::known_modes`].
 fn target(state: &State, previous: u8, restore_previous: bool) -> Option<(u8, ModeSource)> {
+    let before = previous;
     let reachable =
         previous == PowerMode::G_MODE_RAW || state.known_modes.index_of(previous).is_some();
     let previous = (previous != PowerMode::MANUAL_RAW && reachable)
         .then_some((previous, ModeSource::Previous));
-    let chosen = state.return_mode.map(|mode| (mode, ModeSource::ReturnMode));
+    // The return mode may be the one read when control was turned on, which
+    // the user did not pick.
+    let chosen = state.return_mode.map(|mode| {
+        let source = if mode == before {
+            ModeSource::Previous
+        } else {
+            ModeSource::ReturnMode
+        };
+        (mode, source)
+    });
     if restore_previous {
         previous.or(chosen)
     } else {

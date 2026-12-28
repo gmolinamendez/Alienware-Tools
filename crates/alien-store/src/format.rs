@@ -1,4 +1,4 @@
-//! The file, at version 1. Every value goes through the `alien-core` types, so
+//! The file, at version 2. Every value goes through the `alien-core` types, so
 //! a loaded file is held to the same rules as the app.
 //!
 //! To add to the file later, raise `VERSION` and give each new field

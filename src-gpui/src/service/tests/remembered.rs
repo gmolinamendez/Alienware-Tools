@@ -1,9 +1,9 @@
 //! Power modes kept from one run of the app to the next.
 
-use alien_core::{Machine, Profile, Profiles};
+use alien_core::{Machine, Profile, Profiles, RememberedModes};
 
 use super::config::passes;
-use super::control::{Mock, ask, mode, read};
+use super::control::{Mock, ask, curves, mode, read, until};
 use super::*;
 use crate::service::config::AUTOSAVE_DELAY;
 
@@ -67,5 +67,37 @@ fn a_learned_mode_is_saved_and_used_case(cx: &mut TestAppContext) -> Result<(), 
 
     let known = read(cx, |control| (control.return_mode(), control.mode_code(1)));
     assert_eq!(known, (mode(&backend)?, mode(&backend)?));
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_saved_mode_seen_to_be_wrong_is_removed_from_the_file(cx: &mut TestAppContext) {
+    passes(a_saved_mode_seen_to_be_wrong_case(cx));
+}
+
+fn a_saved_mode_seen_to_be_wrong_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let folder = Folder::new()?;
+    // The mock starts in `a0`, and its third power state leads to `a1`.
+    let machine = Machine {
+        model: "Test model".to_owned(),
+        bios: "1.0".to_owned(),
+    };
+    let stale = AppConfig {
+        remembered_modes: Some(RememberedModes::new(machine, 4, [(2, 0xa0)])),
+        ..AppConfig::default()
+    };
+    folder.store().save(&stale)?;
+    let backend = started(folder.store(), cx);
+
+    ask(Request::EnableControl, cx);
+    ask(Request::ApplyCurves(curves(&backend, &[0, 1])?), cx);
+    until(cx, |control| control.curves_running())?;
+    ask(Request::DisableControl, cx);
+    until(cx, |control| control.disable_result().is_some())?;
+    pass(AUTOSAVE_DELAY, cx);
+
+    let saved = folder.store().load()?.ok_or("nothing saved")?;
+    let kept = saved.remembered_modes.ok_or("no modes saved")?;
+    assert_eq!(kept.codes().len(), 0);
     Ok(())
 }

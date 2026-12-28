@@ -9,6 +9,7 @@
 //! let readings = service.read(cx).telemetry();
 //! ```
 
+mod apply_profile;
 mod banner;
 mod closing;
 mod config;
@@ -31,6 +32,7 @@ use alien_core::{AppSettings, CpuBoostMode, Profiles, SavedCurve, XmpProfile};
 use alien_store::Store;
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task, Window};
 
+pub use apply_profile::{Forecast, PartForecast, PartResult, ProfileApply};
 pub use banner::{banner, has_banner};
 pub use config::ConfigState;
 pub use control::{Control, CurveRefusal, LastWrite, Phase, Setting, WriteOutcome};
@@ -98,6 +100,10 @@ pub enum Request {
     },
     /// Read the CPU boost mode. It is never polled.
     ReadCpuBoost,
+    /// Use the profile of this name, as it is in memory.
+    ApplyProfile {
+        name: String,
+    },
 }
 
 pub struct Service {
@@ -252,6 +258,8 @@ impl Service {
             Request::ApplyTcc { celsius } => self.apply_tuning(Tuning::Tcc(celsius), cx),
             Request::ApplyXmp { profile } => self.apply_tuning(Tuning::Xmp(profile), cx),
             Request::ReadCpuBoost => self.read_cpu_boost(cx),
+            // Refused until it is carried out: see `profile_forecast`.
+            Request::ApplyProfile { .. } => {}
         }
     }
 }

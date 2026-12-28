@@ -18,6 +18,8 @@ use gpui_kit::{AnyElement, Context, Pixels, Subscription, Window, div};
 use crate::components::banner::{BannerKind, banner};
 use crate::components::button::secondary_button;
 use crate::components::empty::empty_state;
+use crate::components::explain::explain;
+use crate::components::explanations::lighting as texts;
 use crate::components::reveal::Reveal;
 use crate::service::Request;
 use crate::theme::size::*;
@@ -136,17 +138,21 @@ impl Page {
 
     fn header(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let loading = self.lights.status == Status::Loading;
+        let refresh = secondary_button("lighting-refresh", "Refresh", cx)
+            .loading(loading)
+            .on_click(cx.listener(|page, _, _, cx| page.refresh(cx)));
         div()
             .h(sizes::HEADER_HEIGHT)
             .flex_none()
             .flex()
             .items_center()
             .justify_end()
-            .child(
-                secondary_button("lighting-refresh", "Refresh", cx)
-                    .loading(loading)
-                    .on_click(cx.listener(|page, _, _, cx| page.refresh(cx))),
-            )
+            .child(explain(
+                "explain-refresh",
+                "Refresh",
+                texts::REFRESH,
+                refresh,
+            ))
     }
 
     fn banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -156,8 +162,8 @@ impl Page {
             _ => return None,
         };
         let retry = secondary_button("lighting-retry", "Retry", cx)
-            .on_click(cx.listener(|page, _, _, cx| page.refresh(cx)))
-            .into_any_element();
+            .on_click(cx.listener(|page, _, _, cx| page.refresh(cx)));
+        let retry = explain("explain-retry", "Retry", texts::RETRY, retry).into_any_element();
         Some(banner(BannerKind::Error, message, Some(retry), cx).into_any_element())
     }
 
@@ -178,10 +184,13 @@ impl Page {
                         "Connect a supported light device, then detect again.",
                         cx,
                     )))
-                    .child(
+                    .child(explain(
+                        "explain-detect",
+                        "Detect",
+                        texts::DETECT,
                         secondary_button("lighting-detect", "Detect", cx)
                             .on_click(cx.listener(|page, _, _, cx| page.refresh(cx))),
-                    )
+                    ))
                     .into_any_element(),
             ),
             Status::Unsafe => Some(

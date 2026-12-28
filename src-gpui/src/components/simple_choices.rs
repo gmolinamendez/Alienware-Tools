@@ -14,7 +14,7 @@ use crate::theme::size::*;
 
 const CARD_WIDTH: Pixels = px(220.);
 /// Room for the name, two lines of text and three of a reason.
-const CARD_HEIGHT: Pixels = px(160.);
+const CARD_HEIGHT: Pixels = px(132.);
 const NAME_SIZE: Pixels = px(18.);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

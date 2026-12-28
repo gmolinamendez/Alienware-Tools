@@ -7,6 +7,14 @@ publish.workspace = true
 # Version pinned in rust-toolchain.toml; GPUI does not build with 1.98.
 rust-version = "1.101"
 
+[features]
+# The build that goes into the release package. It never runs in tests.
+packaged = []
+
+[build-dependencies]
+# Icon and version details of the package. GPUI already builds with it.
+embed-resource = "=3.0.12"
+
 [dependencies]
 alien-backend = { path = "../crates/alien-backend" }
 alien-core = { path = "../crates/alien-core" }
@@ -15,6 +23,8 @@ gpui-kit = "=1.0.0"
 
 [target.'cfg(windows)'.dependencies]
 gpui_platform_windows = { version = "=0.3.0", default-features = false, features = ["d3d11"] }
+# Where Program Files is. Same version as GPUI's platform crate. Read only.
+windows-registry = "=0.6.1"
 # The list of running programs, to refuse control while the old app runs.
 sysinfo = { version = "=0.31.4", default-features = false, features = ["system"] }
 # Reads the Windows animation setting. Same version as GPUI's platform crate.

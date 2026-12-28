@@ -1,0 +1,61 @@
+name: Release
+
+# Publishes the preview package as a GitHub pre-release. Started by hand only, only from master,
+# only on this fork. It never replaces a release that exists.
+on:
+  workflow_dispatch:
+    inputs:
+      preview:
+        description: Preview number, for v0.1.0-preview.1
+        required: true
+        default: "1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    name: Only master of this fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Refuse any other branch or repository
+        run: |
+          if [ "$GITHUB_REPOSITORY" != "gmolinamendez/Alienware-Tools" ] || [ "$GITHUB_REF" != "refs/heads/master" ]; then
+            echo "::error::A release is published only from master of gmolinamendez/Alienware-Tools."
+            exit 1
+          fi
+
+  build:
+    needs: guard
+    uses: ./.github/workflows/package.yml
+
+  publish:
+    name: Publish the pre-release
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    # The only job that may write. It runs no build and none of the packaged programs.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: alienware-tools-preview
+          path: dist
+      - name: Create the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Passed as data, never pasted into the command.
+          PREVIEW: ${{ inputs.preview }}
+        run: >
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package/publish.ps1
+          -Zip dist/alienware-tools-preview.zip -PreviewNumber "$env:PREVIEW"
+          -Repository "$env:GITHUB_REPOSITORY" -Ref "$env:GITHUB_REF" -Commit "$env:GITHUB_SHA"

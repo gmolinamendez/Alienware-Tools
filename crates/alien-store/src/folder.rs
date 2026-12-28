@@ -45,7 +45,7 @@ pub fn pin_folder(folder: &Path) -> Result<FolderPin, FolderError> {
 
 /// Refuses `path` if it, or anything above it, is a link or junction. A part
 /// that does not exist yet is not one.
-pub(crate) fn refuse_links(path: &Path) -> Result<(), FolderError> {
+pub fn refuse_links(path: &Path) -> Result<(), FolderError> {
     for part in path.ancestors().filter(|part| !part.as_os_str().is_empty()) {
         match fs::symlink_metadata(part) {
             Ok(found) if windows::is_link(&found) => {

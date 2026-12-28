@@ -27,6 +27,9 @@ on this app, because that ends the helper too.
 - Reading temperatures, fan speeds and the current power mode.
 - After you turn control on: Quiet, Balanced, Maximum fans, the other power modes, and your own
   fan curves.
+- After you turn control on: the processor boost mode, and, with Overclocking controls on in
+  Settings, the temperature limit and the memory profile. The last two stay when control is turned
+  off.
 - Saving settings and keeping profiles. A profile can be kept, but not used.
 
 It has been tested with made-up data. Only reading the values was tried on one Alienware m16 R1,
@@ -34,8 +37,6 @@ with the old tool, not with this app.
 
 ## What does not work yet
 
-- Changing the processor boost mode. Its Apply is locked.
-- The temperature limit and the memory profile. They are not shown.
 - Changing the lights.
 - Using a profile.
 - Starting with Windows, hotkeys and most other settings of the old app.

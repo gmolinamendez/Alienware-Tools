@@ -7,7 +7,8 @@ use gpui_kit::{App, Context, IntoElement, Window, div};
 use super::ChoicePanel;
 use super::request::{NOT_LEARNED, in_force, request_for};
 use crate::components::button::secondary_button;
-use crate::components::power_mode::PowerModeOption;
+use crate::components::explain::explain;
+use crate::components::power_mode::{PowerModeOption, compact_ratings, mode_explanation};
 use crate::components::simple_choices::{Blocked, Shown, SimpleChoice, simple_choices};
 use crate::service;
 use crate::theme::size::*;
@@ -57,6 +58,42 @@ impl ChoicePanel {
     }
 }
 
+/// The mode of a reading that can still be trusted.
+fn present_mode(cx: &App) -> Option<PowerModeOption> {
+    mode_code(cx)
+        .filter(|_| !reading_is_old(cx))
+        .map(PowerModeOption::from_raw)
+}
+
+/// The "Now:" line, which explains the mode, and the ratings of that mode.
+/// Curves have no estimate, whatever the last reading says.
+fn mode_lines(now: String, cx: &App) -> impl IntoElement + use<> {
+    let mode = present_mode(cx);
+    let curves_run = service::state(cx).read(cx).control().curves_running();
+    let ratings = mode
+        .as_ref()
+        .filter(|_| !curves_run)
+        .and_then(|mode| compact_ratings(mode, cx));
+    let line = match &mode {
+        Some(mode) => explain(
+            "explain-mode",
+            now.clone(),
+            mode_explanation(mode),
+            div().child(now),
+        )
+        .tab_stop()
+        .above()
+        .into_any_element(),
+        None => div().child(now).into_any_element(),
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap(SPACE_2)
+        .child(line)
+        .children(ratings)
+}
+
 impl Render for ChoicePanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let reasons = SimpleChoice::ALL.map(|choice| request_for(choice, cx).and_then(Result::err));
@@ -83,9 +120,11 @@ impl Render for ChoicePanel {
             cx,
         );
         let open = secondary_button("open-custom", "Open Custom", cx).on_click(cx.listener(
-            |panel, _, _, cx| {
-                panel.pressed = None;
-                panel.show_custom(cx);
+            |panel, _, window, cx| {
+                // Here the card closes it again; the button only opens.
+                if !panel.custom_open {
+                    panel.pick_custom(window, cx);
+                }
             },
         ));
         let explanation = neither.then(|| {
@@ -109,7 +148,7 @@ impl Render for ChoicePanel {
             .gap(SPACE_3)
             .child(cards)
             .children(explanation)
-            .child(self.now(cx))
+            .child(mode_lines(self.now(cx), cx))
             .children(result)
     }
 }

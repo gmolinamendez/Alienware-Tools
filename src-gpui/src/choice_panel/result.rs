@@ -42,7 +42,8 @@ impl ChoicePanel {
         }
         let service = service::state(cx);
         let control = service.read(cx).control();
-        let line = match self.pressed {
+        let pressed = self.presses.read(cx).pressed;
+        let line = match pressed {
             Some(choice) => self.card_result(choice, control, cx),
             None => control
                 .last_write()
@@ -79,7 +80,7 @@ impl ChoicePanel {
         // Curves answer with their first step, and leaving them takes one too.
         let curves_busy = control.curves_running()
             && (choice != SimpleChoice::MaximumFans || !control.curves_confirmed());
-        if self.pending.is_some() || control.in_flight() || curves_busy {
+        if self.presses.read(cx).pending.is_some() || control.in_flight() || curves_busy {
             // Shown in the plain colour; `worth_saying` needs control on or a
             // failure, and control may still be coming on.
             return Some((format!("Applying {name}…"), control.phase() != Phase::On));

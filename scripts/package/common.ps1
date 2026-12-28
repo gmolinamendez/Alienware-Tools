@@ -46,10 +46,77 @@ function Assert-Administrator {
     }
 }
 
+# The app and the tools it runs: while one of them runs, its file cannot be replaced or removed.
+$AppProcesses = @('alienware-tools', 'alienfan-cli', 'alienrgb-cli')
+
 function Assert-NotRunning {
-    if (Get-Process -Name 'alienware-tools' -ErrorAction SilentlyContinue) {
-        throw 'Alienware Tools is running. Close it and run this again.'
+    foreach ($name in $AppProcesses) {
+        if (Get-Process -Name $name -ErrorAction SilentlyContinue) {
+            throw "$name.exe is running. Close Alienware Tools, or the program that started $name, and run this again."
+        }
     }
+}
+
+# A 32-bit shell is sent to "Program Files (x86)", from where the app refuses to start.
+function Assert-SixtyFourBit {
+    if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+        throw 'This is a 32-bit PowerShell. Open "Terminal (Admin)" and run this again.'
+    }
+}
+
+# The path as the folders are really called: without a device prefix and without short names.
+function Get-LongPath([string]$path) {
+    if (-not ('AlienTools.Paths' -as [type])) {
+        Add-Type -Namespace AlienTools -Name Paths -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern int GetLongPathName(string path, System.Text.StringBuilder longPath, int size);'
+    }
+    $full = [IO.Path]::GetFullPath(($path -replace '^\\\\[?.]\\', ''))
+    # Only what exists can be looked up; the rest is kept as written.
+    $rest = @()
+    while ($full -and -not (Test-Path -LiteralPath $full)) {
+        $rest = @(Split-Path -Leaf $full) + $rest
+        $full = Split-Path -Parent $full
+    }
+    $found = New-Object System.Text.StringBuilder 32767
+    if ($full -and [AlienTools.Paths]::GetLongPathName($full, $found, $found.Capacity)) { $full = $found.ToString() }
+    foreach ($part in $rest) { $full = [IO.Path]::Combine($full, $part) }
+    return $full
+}
+
+# Moves a folder, which fails as a whole if anything in it is in use.
+function Move-Aside([string]$from, [string]$to) {
+    try { [IO.Directory]::Move($from, $to) }
+    catch {
+        throw "$from is in use, so nothing was changed. Close Alienware Tools and every window or terminal opened in that folder, then run this again."
+    }
+}
+
+# Removes a folder without ever following a link or junction, which it leaves and names.
+# The scripts go last, so that a run that could not remove everything can be run again.
+function Remove-Tree([string]$folder) {
+    $items = @(Get-ChildItem -LiteralPath $folder -Force | Sort-Object { $_.Name -in 'uninstall.ps1', 'common.ps1' })
+    $left = $false
+    foreach ($item in $items) {
+        if ($left -and $item.Name -in 'uninstall.ps1', 'common.ps1') { continue }
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            Write-Host "Left alone, because it is a link or junction: $($item.FullName)"
+            $left = $true
+        }
+        elseif ($item.PSIsContainer) {
+            if (-not (Remove-Tree $item.FullName)) { $left = $true }
+        }
+        else {
+            try { [IO.File]::Delete($item.FullName) }
+            catch {
+                Write-Host "Could not remove: $($item.FullName)"
+                $left = $true
+            }
+        }
+    }
+    if (-not $left) {
+        try { [IO.Directory]::Delete($folder) }
+        catch { $left = $true }
+    }
+    return -not $left
 }
 
 function Test-Link([string]$path) {

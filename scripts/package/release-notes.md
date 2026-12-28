@@ -24,7 +24,7 @@ It has been tested with made-up data. It has not been tried on real hardware yet
 
 ## Install
 
-1. Download `alienware-tools-preview.zip` and check it (see below).
+1. Download `alienware-tools-preview.zip` and compare its SHA-256 with the one below, before unzipping.
 2. Unzip the whole folder.
 3. Right-click Start, open "Terminal (Admin)", go into the folder and run
    `powershell -ExecutionPolicy Bypass -File .\install.ps1`
@@ -47,6 +47,8 @@ SHA-256 of `alienware-tools-preview.zip`:
 {SHA256}
 ```
 
-In PowerShell: `Get-FileHash .\alienware-tools-preview.zip`
+**Compare it before you unzip.** In PowerShell, in the folder of the download:
+`Get-FileHash .\alienware-tools-preview.zip`
+If the result differs, delete the file and download it again.
 
 The licences of everything in the package are in `LICENSE` and `THIRD-PARTY-NOTICES.txt`.

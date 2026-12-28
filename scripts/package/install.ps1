@@ -11,33 +11,49 @@ Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
+Assert-SixtyFourBit
 $programFiles = [Environment]::GetFolderPath('ProgramFiles')
 if ($RehearsalFolder) {
-    if ($RehearsalFolder.StartsWith($programFiles, [StringComparison]::OrdinalIgnoreCase)) {
+    $destination = Get-LongPath $RehearsalFolder
+    if ($destination.StartsWith($programFiles, [StringComparison]::OrdinalIgnoreCase)) {
         throw 'a rehearsal never installs into Program Files.'
     }
-    $destination = $RehearsalFolder
 }
 else {
     Assert-Administrator
-    Assert-NotRunning
     $destination = Join-Path $programFiles 'Alienware Tools'
 }
+Assert-NotRunning
 
 Assert-Folder $PSScriptRoot
 $new = "$destination.new"
-foreach ($folder in $destination, $new) {
+$old = "$destination.old"
+foreach ($folder in $destination, $new, $old) {
     if (Test-Link $folder) { throw "$folder is a link or junction. Remove it first." }
 }
-if (Test-Path -LiteralPath $new) { [IO.Directory]::Delete($new, $true) }
+foreach ($leftover in $new, $old) {
+    if ((Test-Path -LiteralPath $leftover) -and -not (Remove-Tree $leftover)) {
+        throw "$leftover is left from an earlier run and could not be removed. Close what uses it and run this again."
+    }
+}
 New-Item -ItemType Directory -Path $new | Out-Null
 foreach ($name in @($PackageFiles) + 'SHA256SUMS') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $new
 }
 # Checked again where only administrators can write: the source could have changed meanwhile.
 Assert-Folder $new
-if (Test-Path -LiteralPath $destination) { [IO.Directory]::Delete($destination, $true) }
-Move-Item -LiteralPath $new -Destination $destination
+
+# The old copy stays whole until the new one is in its place.
+$replacing = Test-Path -LiteralPath $destination
+if ($replacing) { Move-Aside $destination $old }
+try { [IO.Directory]::Move($new, $destination) }
+catch {
+    if ($replacing) { [IO.Directory]::Move($old, $destination) }
+    throw "the new version could not be moved in, so the old one was kept. $($_.Exception.Message)"
+}
+if ($replacing -and -not (Remove-Tree $old)) {
+    Write-Host "The old version could not be removed completely. Delete $old when you like."
+}
 
 if (-not $RehearsalFolder) {
     $menu = [Environment]::GetFolderPath('CommonPrograms')

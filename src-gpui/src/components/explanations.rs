@@ -126,6 +126,18 @@ pub mod lighting {
     pub const SPEED: &str = "Sets how fast the effect moves.";
     pub const LENGTH: &str = "Sets the length of each step of the effect.";
     pub const APPLY_TO_ZONE: &str = "Uses these settings on every light in the zone.";
+    pub const DETECT: &str = super::overview::DETECT_LIGHTS;
+    pub const RETRY: &str = super::overview::RETRY;
+    pub const ZONE_COLOUR: &str = "Picks the colour for the selected zone. With several effect \
+                                   steps, it changes the one shown.";
+    pub const EFFECTS_TOGGLE: &str = "Shows or hides the effect steps of this zone.";
+    pub const STEP: &str = "Picks which step of the effect you are editing.";
+    pub const ADD_STEP: &str = "Adds a copy of this step after it.";
+    pub const REMOVE_STEP: &str = "Removes the step shown.";
+    pub const POWER_PLUGGED_IN: &str =
+        "Picks the power button colour for when the computer is plugged in.";
+    pub const POWER_ON_BATTERY: &str = "Picks the power button colour for battery power.";
+    pub const APPLY_TO_POWER: &str = "Sets these two colours on the power button.";
 }
 
 /// For the Profiles page, design sections 1.3 and 4.4.

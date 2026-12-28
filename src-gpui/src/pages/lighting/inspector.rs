@@ -11,7 +11,9 @@ use super::canvas::{heading, note};
 use super::draft::{power_button_devices, power_buttons, power_refusal};
 use super::editor::NO_WRITES;
 use super::{Layout, Page};
-use crate::components::locked::locked_control;
+use crate::components::explain::explain;
+use crate::components::explanations::lighting as texts;
+use crate::components::locked::explained_locked_control;
 use crate::theme::size::*;
 
 impl Page {
@@ -57,9 +59,10 @@ impl Page {
     }
 
     fn power_section(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let apply = locked_control(
+        let apply = explained_locked_control(
             "apply-power",
             "Apply to power button",
+            texts::APPLY_TO_POWER,
             NO_WRITES,
             window,
             cx,
@@ -82,13 +85,29 @@ impl Page {
             .chain()
             .and_then(|chain| power_button_warning(&chain, version).ok());
         let refusal = power_refusal(&devices);
+        let plugged = ColorPicker::new(&self.controls.power_ac).label("Plugged in");
+        let plugged = explain(
+            "explain-power-ac",
+            "Plugged in",
+            texts::POWER_PLUGGED_IN,
+            plugged,
+        )
+        .above();
+        let battery = ColorPicker::new(&self.controls.power_battery).label("On battery");
+        let battery = explain(
+            "explain-power-battery",
+            "On battery",
+            texts::POWER_ON_BATTERY,
+            battery,
+        )
+        .above();
         div()
             .flex()
             .flex_col()
             .gap(SPACE_2)
             .child(heading("Power button"))
-            .child(ColorPicker::new(&self.controls.power_ac).label("Plugged in"))
-            .child(ColorPicker::new(&self.controls.power_battery).label("On battery"))
+            .child(plugged)
+            .child(battery)
             .children(warning.map(|text| note(text, cx)))
             .children(refusal.map(|text| note(text, cx)))
             .child(note(NO_WRITES, cx))

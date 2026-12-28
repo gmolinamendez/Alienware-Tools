@@ -48,7 +48,7 @@ use gpui_kit::{
     Window,
 };
 
-use crate::choice_panel::ChoicePanel;
+use crate::choice_panel::{ChoicePanel, Custom};
 use crate::components::confirm::{Confirmation, confirm};
 use crate::components::reveal::Reveal;
 use crate::service::{self, Request};
@@ -140,7 +140,7 @@ impl Page {
             mode_menu: None,
             curves_ran: false,
             own_curves_shown: false,
-            choices: cx.new(ChoicePanel::new),
+            choices: cx.new(|cx| ChoicePanel::new(Custom::Here, cx)),
             columns: Vec::new(),
             notice: None,
             plot_focus: cx.focus_handle().tab_stop(true),

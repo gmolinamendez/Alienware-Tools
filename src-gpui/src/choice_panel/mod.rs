@@ -3,40 +3,50 @@
 //! confirmation.
 
 mod press;
+mod presses;
 mod request;
 mod result;
+#[cfg(test)]
+mod tests;
 mod view;
 
-use gpui_kit::{Context, Subscription};
+use gpui_kit::{Context, Entity, Subscription};
 
-use crate::components::simple_choices::SimpleChoice;
-use crate::service;
+use self::presses::Presses;
 
 pub(crate) use request::request_for;
 
+/// Where "Custom" leads from the panel's page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Custom {
+    /// The page draws it under the panel.
+    Here,
+    /// It is on the Fans page.
+    OnFans,
+}
+
 pub(crate) struct ChoicePanel {
-    /// A choice waiting for control to be on.
-    pending: Option<SimpleChoice>,
-    /// The card behind the latest write, so that its result carries its name.
-    pressed: Option<SimpleChoice>,
-    was_on: bool,
+    presses: Entity<Presses>,
+    custom: Custom,
     /// Whether what "Custom" opens is shown. The page draws that part.
     custom_open: bool,
-    _service_changed: Subscription,
+    _presses_changed: Subscription,
 }
 
 impl ChoicePanel {
-    pub(crate) fn new(cx: &mut Context<Self>) -> Self {
-        let service = service::state(cx);
-        let service_changed = cx.observe(&service, |panel: &mut Self, _, cx| panel.follow(cx));
+    pub(crate) fn new(custom: Custom, cx: &mut Context<Self>) -> Self {
+        let presses = presses::shared(cx);
+        let presses_changed = cx.observe(&presses, |panel: &mut Self, _, cx| {
+            panel.open_if_asked(cx);
+            cx.notify();
+        });
         let mut panel = Self {
-            pending: None,
-            pressed: None,
-            was_on: false,
+            presses,
+            custom,
             custom_open: false,
-            _service_changed: service_changed,
+            _presses_changed: presses_changed,
         };
-        panel.follow(cx);
+        panel.open_if_asked(cx);
         panel
     }
 
@@ -49,9 +59,13 @@ impl ChoicePanel {
         cx.notify();
     }
 
-    fn follow(&mut self, cx: &mut Context<Self>) {
-        self.forget_press_when_off(cx);
-        self.apply_pending(cx);
-        cx.notify();
+    fn open_if_asked(&mut self, cx: &mut Context<Self>) {
+        if self.custom == Custom::Here
+            && self
+                .presses
+                .update(cx, |presses, _| std::mem::take(&mut presses.wants_custom))
+        {
+            self.show_custom(cx);
+        }
     }
 }

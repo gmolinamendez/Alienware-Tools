@@ -8,7 +8,6 @@ use alien_core::{
     featured_sensors,
 };
 
-use crate::components::power_mode::PowerModeOption;
 use crate::service::{Lighting, Telemetry};
 
 /// Samples kept per series for the history chart.
@@ -64,12 +63,6 @@ pub fn lighting(lighting: &Lighting) -> Option<Result<LightingInventory, Problem
 
 /// Temperature tiles and chart series, one per featured sensor.
 pub const SENSOR_SLOTS: usize = 3;
-
-/// The mode the computer is in. `None` if the reading did not say.
-pub fn present_mode(snapshot: &ThermalSnapshot) -> Option<PowerModeOption> {
-    let mode = snapshot.power_mode.as_ref()?;
-    Some(PowerModeOption::from_raw(mode.raw))
-}
 
 /// The line under the fan tile. More than two fans do not fit as a list; the
 /// cooling card names each one.
@@ -198,18 +191,6 @@ mod tests {
         assert_eq!(cpu.session_max, max);
         assert_eq!(cpu.samples().last(), Some(None));
         assert_eq!(cpu.known().len(), 1);
-    }
-
-    #[test]
-    fn only_the_mode_of_the_reading_is_shown() {
-        let Some(mut snapshot) = read(MockScenario::Normal) else {
-            unreachable!("the mock has fans");
-        };
-        let raw = snapshot.power_mode.as_ref().map(|mode| mode.raw);
-        assert_eq!(present_mode(&snapshot).map(|mode| mode.raw), raw);
-
-        snapshot.power_mode = None;
-        assert_eq!(present_mode(&snapshot), None);
     }
 
     #[test]

@@ -161,13 +161,16 @@ impl Guardian {
     /// Takes the control lock, waits for a helper that is giving the fans back
     /// and sees that one helper runs. Blocks.
     pub(crate) fn control_begins(&mut self) -> Result<(), &'static str> {
+        // In the helper's order, work before control, so that neither waits
+        // for a lock while holding the one the other wants.
+        let work = once_free(|| instance::claim_work(&self.folder), thread::sleep);
+        let work = work.map_err(|_| NOT_STARTED)?.ok_or(GIVING_BACK)?;
         if self.lock.is_none() {
             let claimed = instance::claim_control(&self.folder).map_err(|_| NOT_STARTED)?;
             self.lock = Some(claimed.ok_or(GIVING_BACK)?);
         }
-        let work = once_free(|| instance::claim_work(&self.folder), thread::sleep);
-        // Only looked at: the helper needs it, the app never does.
-        drop(work.map_err(|_| NOT_STARTED)?.ok_or(GIVING_BACK)?);
+        // The helper needs it from here on, the app never does.
+        drop(work);
         let running = self.helper.as_mut();
         if running.is_some_and(|helper| matches!(helper.try_wait(), Ok(None))) {
             return Ok(());
@@ -245,6 +248,9 @@ mod tests {
         // A helper at work, with the control lock free or this copy's own.
         let work = instance::claim_work(&alone.folder)?.ok_or("taken")?;
         assert_eq!(alone.control_begins(), Err(GIVING_BACK));
+        // Not held while waiting: the helper at work may want it next.
+        assert!(alone.lock.is_none());
+        assert!(instance::claim_control(&alone.folder)?.is_some());
         drop(work);
         assert_eq!(alone.control_begins(), Err(NOT_STARTED));
         alone.control_ended();

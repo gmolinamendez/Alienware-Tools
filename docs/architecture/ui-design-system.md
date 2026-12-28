@@ -842,7 +842,8 @@ refused with a reason. A second lock, held by a copy while control is on, keeps 
 app away from a new copy's fans.
 
 After a hang the helper stays. It watches again as soon as the app speaks, and leaves only when the
-app's pipe closes. Without a helper that has said it watches, control stays off. One that died is
+app's pipe closes. If the way back fails while the app hangs, it tries again after the same silence.
+Without a helper that has said it watches, control stays off. One that died is
 replaced when curves next start or change, or control is next turned on, and is told what is held.
 A helper that dies while curves run steadily is not noticed until then.
 

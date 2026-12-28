@@ -138,6 +138,16 @@ impl Paused {
     }
 }
 
+/// The report comes a moment before the lock is let go.
+fn at_rest(folder: &Path) -> TestResult {
+    let asked = Instant::now();
+    while instance::claim_work(folder)?.is_none() {
+        assert!(asked.elapsed() < Duration::from_secs(20), "never at rest");
+        thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}
+
 /// Waits until the helper holds its work lock, then says it is held for the
 /// whole pause.
 fn at_work(folder: &Path) -> TestResult {
@@ -178,6 +188,7 @@ fn after_a_hang_it_is_at_work_and_then_watches_again() -> TestResult {
         helper.say(HELD)?;
         at_work(&folder)?;
         helper.reports("Gave back")?;
+        at_rest(&folder)?;
         assert!(helper.process.try_wait()?.is_none(), "it left");
     }
     helper.say("released\n")?;

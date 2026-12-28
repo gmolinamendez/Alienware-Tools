@@ -80,6 +80,11 @@ impl Watching {
             *timed = false;
         }
     }
+
+    /// The way back did not work: a hung app gets another after the same wait.
+    fn try_later(&mut self) {
+        self.silence = Duration::ZERO;
+    }
 }
 
 /// Why the helper stops watching.
@@ -183,7 +188,7 @@ impl Helper<'_> {
         let work = once_free(|| instance::claim_work(self.folder), thread::sleep);
         if matches!(work, Ok(None)) {
             eprintln!("Another helper is at work. Nothing written.");
-            watching.stand_down();
+            watching.try_later();
             return ended == Ended::AppHung;
         }
         // The app may have spoken or died while that was awaited.
@@ -197,14 +202,18 @@ impl Helper<'_> {
             Err(TryRecvError::Disconnected) => true,
             Err(TryRecvError::Empty) => ended == Ended::AppGone,
         };
-        self.give_back(app_gone, watching);
-        watching.stand_down();
+        if self.give_back(app_gone, watching) {
+            watching.stand_down();
+        } else {
+            watching.try_later();
+        }
         !app_gone
     }
 
-    fn give_back(&self, app_gone: bool, watching: &Watching) {
+    /// Whether nothing is left to try.
+    fn give_back(&self, app_gone: bool, watching: &Watching) -> bool {
         let Some((hold, restore_previous, _)) = &watching.held else {
-            return;
+            return true;
         };
         // A hung app holds the lock itself. After a death, another holder is a
         // new copy with control on: it is its turn.
@@ -212,13 +221,14 @@ impl Helper<'_> {
         let lock = app_gone.then(|| once_free(claim, thread::sleep));
         if matches!(lock, Some(Ok(None))) {
             eprintln!("Another copy has control. Nothing written.");
-            return;
+            return true;
         }
         thread::sleep(self.pause);
         let control = CoolingControl::new(Arc::clone(&self.backend));
         let attempt = || control.give_back(hold, *restore_previous);
         let given = see_through(attempt, app_gone, thread::sleep);
         eprintln!("Gave back: {given:?}");
+        !failed(&given)
     }
 }
 
@@ -237,18 +247,22 @@ fn see_through(
     tried(&mut attempt, &mut pause)
 }
 
+/// Whether the machine could not be read or stayed in manual mode.
+fn failed(given: &GivenBack) -> bool {
+    matches!(
+        given,
+        GivenBack::Unreadable
+            | GivenBack::Restored(Err(
+                DisableError::StillInManualMode { .. } | DisableError::Incomplete { .. }
+            ))
+    )
+}
+
 /// Tries again while the machine cannot be read or stays in manual mode.
 fn tried(attempt: &mut impl FnMut() -> GivenBack, pause: &mut impl FnMut(Duration)) -> GivenBack {
     let mut given = attempt();
     for _ in 1..TRIES {
-        let failed = matches!(
-            given,
-            GivenBack::Unreadable
-                | GivenBack::Restored(Err(
-                    DisableError::StillInManualMode { .. } | DisableError::Incomplete { .. }
-                ))
-        );
-        if !failed {
+        if !failed(&given) {
             break;
         }
         pause(TICK);
@@ -320,6 +334,20 @@ mod tests {
 
         watching.heard(held(true));
         assert!(hangs(&mut watching, 30));
+    }
+
+    #[test]
+    fn a_way_back_that_failed_is_tried_again_after_the_same_wait() {
+        let mut watching = Watching::default();
+        watching.heard(held(true));
+        assert!(hangs(&mut watching, 30));
+
+        watching.try_later();
+
+        assert!(!hangs(&mut watching, 29));
+        assert!(hangs(&mut watching, 1));
+        assert!(failed(&GivenBack::Unreadable));
+        assert!(!failed(&GivenBack::NotManual));
     }
 
     #[test]

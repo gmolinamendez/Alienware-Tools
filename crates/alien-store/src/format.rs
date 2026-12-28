@@ -36,7 +36,7 @@ struct ConfigFile {
     default_profile: String,
     profiles: Vec<ProfileFile>,
     /// Since version 2.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "modes::readable")]
     remembered_modes: Option<ModesFile>,
 }
 

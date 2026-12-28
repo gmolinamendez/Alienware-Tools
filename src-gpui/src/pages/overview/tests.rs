@@ -9,7 +9,7 @@ use gpui_kit::{Entity, TestAppContext, VisualTestContext, px, size};
 use super::*;
 
 /// Past the tiles and the power mode.
-const TAB_STOPS_TO_THE_HISTORY: usize = 12;
+const TAB_STOPS_TO_THE_HISTORY: usize = 14;
 
 fn page(scenario: MockScenario, cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
     cx.update(|cx| {

@@ -1,6 +1,6 @@
-//! Overview page: temperature and fan tiles, the present power mode, temperature
-//! history, and the cooling and lighting summaries. It shows the service's
-//! readings and changes no mode.
+//! Overview page: temperature and fan tiles, the four choices with the mode the
+//! computer is in, temperature history, and the cooling and lighting summaries.
+//! Only a confirmed choice writes anything.
 
 mod cards;
 mod chart;
@@ -12,10 +12,12 @@ mod view;
 use std::time::{Duration, Instant};
 
 use alien_core::LightingInventory;
-use gpui_kit::{Context, Subscription, Task, Window};
+use gpui_kit::prelude::*;
+use gpui_kit::{Context, Entity, Subscription, Task, Window};
 
 use self::data::{History, Problem, Thermal};
 use super::age;
+use crate::choice_panel::{ChoicePanel, Custom};
 use crate::components::reveal::Reveal;
 use crate::service::{self, Request};
 
@@ -44,6 +46,7 @@ pub struct Page {
     age: Option<String>,
     monitoring: bool,
     reveal: Reveal,
+    choices: Entity<ChoicePanel>,
     _age_check: Task<()>,
     _service: Subscription,
 }
@@ -72,6 +75,7 @@ impl Page {
             age: None,
             monitoring: true,
             reveal: Reveal::default(),
+            choices: cx.new(|cx| ChoicePanel::new(Custom::OnFans, cx)),
             _age_check: age_check,
             _service: changed,
         };

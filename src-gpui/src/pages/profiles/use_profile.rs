@@ -109,7 +109,7 @@ impl Page {
     }
 
     /// Asks again, because things may have changed while the question was open.
-    fn confirmed_use(&mut self, name: String, cx: &mut Context<Self>) {
+    pub(super) fn confirmed_use(&mut self, name: String, cx: &mut Context<Self>) {
         let Some((_, on)) = ready(&name, cx) else {
             return;
         };

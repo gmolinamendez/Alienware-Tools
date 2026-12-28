@@ -13,7 +13,7 @@ use super::hardware::Hardware;
 use super::menus::stored as stored_mode;
 use super::{Page, Source};
 use crate::components::simple_choices::SimpleChoice;
-use crate::service::{self, Request};
+use crate::service::{self, PartResult, Request};
 
 /// The library, the theme and a service that saves nowhere unless given a
 /// store.
@@ -412,6 +412,37 @@ fn a_locked_profile_asks_and_sends_nothing(cx: &mut TestAppContext) {
     cx.run_until_parked();
 
     assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+}
+
+#[gpui_kit::test]
+fn a_confirmed_profile_turns_control_on_and_is_used(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    cx.update(|_, cx| service::single_copy_held(cx));
+    // A named mode can be kept once each power mode has been used.
+    let learn = [
+        Request::EnableControl,
+        Request::ApplyPowerMode { index: 3 },
+        Request::ApplyPowerMode { index: 1 },
+        Request::DisableControl,
+    ];
+    for request in learn {
+        cx.update(|_, cx| service::send(request, cx));
+        cx.run_until_parked();
+    }
+
+    page.update(cx, |page, cx| {
+        page.pick_choice(SimpleChoice::Quiet, cx);
+    });
+    cx.run_until_parked();
+    page.update(cx, |page, cx| page.confirmed_use("Default".into(), cx));
+    cx.run_until_parked();
+
+    let used = cx.update(|_, cx| {
+        let service = service::state(cx);
+        let last = service.read(cx).last_profile_apply();
+        last.map(|last| (last.name.clone(), last.power_mode.clone()))
+    });
+    assert_eq!(used, Some(("Default".into(), PartResult::Done)));
 }
 
 #[gpui_kit::test]

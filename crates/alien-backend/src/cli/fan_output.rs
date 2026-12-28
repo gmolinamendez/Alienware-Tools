@@ -1,6 +1,7 @@
 //! Parsers for what `alienfan-cli` prints.
 
 use std::iter::Peekable;
+use std::ops::RangeInclusive;
 use std::str::Lines;
 
 use alien_core::{
@@ -11,6 +12,17 @@ use alien_core::{
 use crate::BackendError;
 
 const SUPPORTED: &str = "Supported hardware (";
+
+// A number outside its range is no reading. The tool passes on whatever the
+// firmware and the drivers report, which can be nonsense for one sensor.
+/// Degrees Celsius. The vendor's library drops values above 150 for its own
+/// sensors only; the fan loop already treats 0 and below as unread.
+const TEMPERATURES: RangeInclusive<i64> = 1..=150;
+const FAN_SPEEDS: RangeInclusive<i64> = 0..=20_000;
+/// Percent, or the raw byte. Both can exceed 100.
+const BOOSTS: RangeInclusive<i64> = 0..=255;
+const HIGHEST_TCC: u8 = 150;
+const XMP_PROFILES: RangeInclusive<i64> = 0..=2;
 
 /// Reads the probe line. Everything after it (the usage text) is ignored.
 pub(super) fn parse_probe(text: &str) -> Result<Capabilities, BackendError> {
@@ -124,7 +136,8 @@ type Cursor<'a> = Peekable<Lines<'a>>;
 struct FanLine {
     role: FanRole,
     index: usize,
-    /// `None` when the tool printed a negative number, meaning a failed read.
+    /// `None` for a failed read, printed as a negative number, and for a
+    /// number outside its range.
     value: Option<u32>,
 }
 
@@ -133,10 +146,10 @@ fn next<'a>(lines: &mut Cursor<'a>) -> Result<&'a str, BackendError> {
 }
 
 fn parse_fans(lines: &mut Cursor, count: usize) -> Result<Vec<FanReading>, BackendError> {
-    let rpm = fan_block(lines, "RPM", count)?;
-    let max_rpm = fan_block(lines, "Max. RPM", count)?;
-    let boost = fan_block(lines, "boost", count)?;
-    let raw_boost = fan_block(lines, "boost", count)?;
+    let rpm = fan_block(lines, "RPM", count, FAN_SPEEDS)?;
+    let max_rpm = fan_block(lines, "Max. RPM", count, FAN_SPEEDS)?;
+    let boost = fan_block(lines, "boost", count, BOOSTS)?;
+    let raw_boost = fan_block(lines, "boost", count, BOOSTS)?;
 
     let readings = rpm.iter().zip(max_rpm).zip(boost.iter().zip(raw_boost));
     Ok(readings
@@ -153,10 +166,15 @@ fn parse_fans(lines: &mut Cursor, count: usize) -> Result<Vec<FanReading>, Backe
 }
 
 /// One line per fan, in index order.
-fn fan_block(lines: &mut Cursor, kind: &str, count: usize) -> Result<Vec<FanLine>, BackendError> {
+fn fan_block(
+    lines: &mut Cursor,
+    kind: &str,
+    count: usize,
+    range: RangeInclusive<i64>,
+) -> Result<Vec<FanLine>, BackendError> {
     let mut block = Vec::new();
     for index in 0..count {
-        let fan = parse_fan_line(next(lines)?, kind)
+        let fan = parse_fan_line(next(lines)?, kind, &range)
             .filter(|fan| fan.index == index)
             .ok_or(unexpected("fan line"))?;
         block.push(fan);
@@ -164,7 +182,7 @@ fn fan_block(lines: &mut Cursor, kind: &str, count: usize) -> Result<Vec<FanLine
     Ok(block)
 }
 
-fn parse_fan_line(line: &str, kind: &str) -> Option<FanLine> {
+fn parse_fan_line(line: &str, kind: &str, range: &RangeInclusive<i64>) -> Option<FanLine> {
     let rest = line.strip_prefix("Fan")?;
     let (role, rest) = if let Some(rest) = rest.strip_prefix(" CPU ") {
         (FanRole::Cpu, rest)
@@ -174,11 +192,11 @@ fn parse_fan_line(line: &str, kind: &str) -> Option<FanLine> {
         (FanRole::Other, rest.strip_prefix(' ')?)
     };
     let (index, rest) = rest.split_once(' ')?;
-    let value: i64 = rest.strip_prefix(kind)?.strip_prefix(": ")?.parse().ok()?;
+    let value = reading(rest.strip_prefix(kind)?.strip_prefix(": ")?, range)?;
     Some(FanLine {
         role,
         index: index.parse().ok()?,
-        value: u32::try_from(value).ok(),
+        value: value.and_then(|value| u32::try_from(value).ok()),
     })
 }
 
@@ -191,15 +209,12 @@ fn parse_temperatures(
         let (name, degrees) = next(lines)?
             .rsplit_once(": ")
             .ok_or(unexpected("temperature line"))?;
-        let degrees: i16 = degrees
-            .parse()
-            .map_err(|_| unexpected("temperature value"))?;
+        let degrees = reading(degrees, &TEMPERATURES).ok_or(unexpected("temperature value"))?;
         temperatures.push(TemperatureReading {
             name: name.to_owned(),
-            // -1 is how the tool reports a failed read.
-            temperature: (degrees != -1)
-                .then(|| Celsius::new(f32::from(degrees)).ok())
-                .flatten(),
+            temperature: degrees
+                .and_then(|degrees| u8::try_from(degrees).ok())
+                .and_then(|degrees| Celsius::new(f32::from(degrees)).ok()),
         });
     }
     Ok(temperatures)
@@ -239,16 +254,24 @@ fn parse_tcc(line: &str) -> Result<Option<TccReading>, BackendError> {
         .parse()
         .ok()
         .zip(max.parse().ok())
-        .filter(|&(current, max): &(u8, u8)| current <= max && max < u8::MAX)
+        .filter(|&(current, max): &(u8, u8)| current <= max && max <= HIGHEST_TCC)
         .map(|(current, max)| TccReading { current, max }))
 }
 
 fn parse_xmp(line: &str) -> Result<Option<u8>, BackendError> {
-    let value: i64 = line
+    let value = line
         .strip_prefix("Current XMP profile is ")
-        .and_then(|value| value.parse().ok())
+        .and_then(|value| reading(value, &XMP_PROFILES))
         .ok_or(unexpected("XMP line"))?;
-    Ok(u8::try_from(value).ok())
+    Ok(value.and_then(|value| u8::try_from(value).ok()))
+}
+
+/// `None` if the text is not a whole number, which means the line is not what
+/// it should be. `Some(None)` if the number is outside `range`, however large.
+fn reading(text: &str, range: &RangeInclusive<i64>) -> Option<Option<i64>> {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    let is_number = !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit());
+    is_number.then(|| text.parse().ok().filter(|value| range.contains(value)))
 }
 
 fn unexpected(what: &'static str) -> BackendError {

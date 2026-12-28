@@ -2,7 +2,9 @@
 
 use alien_core::AppSettings;
 use gpui_kit::component::IndexPath;
-use gpui_kit::component::input::{InputEvent, InputState, NumberInputEvent, StepAction};
+use gpui_kit::component::input::{
+    InputEvent, InputState, MaskPattern, NumberInputEvent, StepAction,
+};
 use gpui_kit::component::select::{SearchableVec, SelectEvent, SelectState};
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, Entity, SharedString, Subscription, Window};
@@ -73,11 +75,18 @@ fn number_input(
     window: &mut Window,
     cx: &mut Context<Page>,
 ) -> Entity<InputState> {
-    let value = number.get(settings);
-    let input = cx.new(|cx| InputState::new(window, cx).default_value(value.to_string()));
+    let value = number.text(number.get(settings));
+    let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
     // With its default step the input rewrites its text without telling
     // anyone. Without one it reports the key press and we apply it.
     input.update(cx, |input, cx| input.set_step(None, window, cx));
+    // The number mask drops a comma as a thousands mark, so "2,5" seconds
+    // would become 25. This field takes the text as typed.
+    if number == Number::PollingInterval {
+        input.update(cx, |input, cx| {
+            input.set_mask_pattern(MaskPattern::None, window, cx);
+        });
+    }
     // Typed text is read when the user leaves the field or presses Enter, so
     // a half-typed number is not clamped.
     subscriptions.push(
@@ -93,10 +102,11 @@ fn number_input(
             let NumberInputEvent::Step(action) = event;
             let current = number.get(super::settings(cx));
             let next = match action {
-                StepAction::Increment => current.saturating_add(1),
-                StepAction::Decrement => current.saturating_sub(1),
+                StepAction::Increment => current.saturating_add(number.step()),
+                StepAction::Decrement => current.saturating_sub(number.step()),
             };
-            page.set_number(number, number.parse(&next.to_string()), window, cx);
+            let (min, max) = number.range();
+            page.set_number(number, Some(next.clamp(min, max)), window, cx);
         }),
     );
     input
@@ -143,7 +153,7 @@ impl Page {
     }
 
     fn write_input(&self, number: Number, value: u32, window: &mut Window, cx: &mut Context<Self>) {
-        let text = value.to_string();
+        let text = number.text(value);
         self.fields.input(number).update(cx, |input, cx| {
             if input.value().as_ref() != text {
                 input.set_value(text, window, cx);

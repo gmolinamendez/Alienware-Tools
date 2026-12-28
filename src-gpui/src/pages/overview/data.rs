@@ -144,6 +144,11 @@ pub struct Slot {
 }
 
 impl Slot {
+    /// Whether a value was ever read here, however long ago.
+    pub fn has_reading(&self) -> bool {
+        self.series.session_max.is_some()
+    }
+
     pub fn name(&self) -> &str {
         self.name.as_deref().unwrap_or("Temperature")
     }
@@ -247,6 +252,19 @@ mod tests {
         let fans = snapshot.fans;
         assert_eq!(fans[1].speed_text(), "0 RPM · Not spinning");
         assert_eq!(fan_summary(&fans), "4 fans · 2 not spinning");
+    }
+
+    #[test]
+    fn a_sensor_that_stops_answering_still_counts_as_read() {
+        let mut history = History::default();
+        history.record(read(MockScenario::Normal).as_ref());
+        for _ in 0..HISTORY_SAMPLES {
+            history.record(None);
+        }
+
+        let slot = &history.slots[0];
+        assert!(slot.series.known().is_empty() && slot.has_reading());
+        assert!(!history.slots[2].has_reading());
     }
 
     #[test]

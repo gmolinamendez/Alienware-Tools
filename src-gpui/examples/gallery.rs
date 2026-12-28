@@ -67,6 +67,7 @@ impl Gallery {
             value: Some("62".into()),
             unit: "°C".into(),
             detail: "Sample".into(),
+            level: Level::Normal,
             history: wave.collect(),
         };
         let unknown = Metric {
@@ -75,6 +76,7 @@ impl Gallery {
             value: None,
             unit: "°C".into(),
             detail: "Sensor not available".into(),
+            level: Level::Normal,
             history: Vec::new(),
         };
         row()

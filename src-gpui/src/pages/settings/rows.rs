@@ -61,12 +61,11 @@ pub(super) const MONITORING: &[Row] = &[
         Toggle::Monitoring,
     ),
     row(
-        "Polling interval",
-        "Milliseconds, 500 to 60000. How often temperatures and fan speeds refresh. \
-         1000 is once a second. A lower number uses a little more CPU. It does not change how often \
-         manual fan control runs.",
+        "Update every",
+        "How often temperatures and fan speeds are read, from 0.5 to 60 seconds. A shorter time \
+         uses a little more CPU. It does not change how often manual fan control runs.",
         Need::Nothing,
-        Control::Input(Number::PollingMilliseconds),
+        Control::Input(Number::PollingInterval),
     ),
     switch(
         "Disk sensors",

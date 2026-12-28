@@ -160,6 +160,7 @@ impl Service {
                     service.control.notice_mode(mode.raw);
                 }
                 service.telemetry.accept(reading);
+                service.expect_codes();
                 cx.notify();
             });
         })

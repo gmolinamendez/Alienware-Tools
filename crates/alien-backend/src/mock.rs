@@ -19,6 +19,15 @@ const POWER_MODES: [(u8, &str); 4] = [
     (0xa1, "Level 161"),
     (0xa3, "Level 163"),
 ];
+/// The same as measured on an Alienware m16 R1.
+const M16_R1_MODES: [(u8, &str); 6] = [
+    (PowerMode::MANUAL_RAW, "Manual"),
+    (0xa0, "Level 160"),
+    (0xa1, "Level 161"),
+    (0xa2, "Level 162"),
+    (0xa3, "Level 163"),
+    (0xa4, "Level 164"),
+];
 /// Where turning G-mode off leads.
 const G_MODE_RETURN_INDEX: u8 = 1;
 
@@ -44,6 +53,8 @@ pub struct MockBackend {
     /// `None` unless a test names one, so that a mock run never touches the
     /// power modes saved for the real computer.
     machine: Option<Machine>,
+    /// Power modes by index, if not [`POWER_MODES`].
+    modes: Option<&'static [(u8, &'static str)]>,
 }
 
 #[derive(Debug)]
@@ -76,6 +87,33 @@ impl MockBackend {
             scenario,
             state: Mutex::default(),
             machine: None,
+            modes: None,
+        }
+    }
+
+    /// The owner's PC as measured: model, BIOS, four fans and six power
+    /// states. For tests of a first start there.
+    pub fn like_the_m16_r1() -> Self {
+        let machine = Machine {
+            model: "Alienware m16 R1".to_owned(),
+            bios: "1.37.0".to_owned(),
+        };
+        Self {
+            modes: Some(&M16_R1_MODES),
+            machine: Some(machine),
+            ..Self::new(MockScenario::FourFans)
+        }
+    }
+
+    fn modes(&self) -> &'static [(u8, &'static str)] {
+        self.modes.unwrap_or(&POWER_MODES)
+    }
+
+    fn power_mode(&self, raw: u8) -> PowerMode {
+        let known = self.modes().iter().find(|&&(code, _)| code == raw);
+        PowerMode {
+            name: known.map_or("G-Mode", |&(_, name)| name).to_owned(),
+            raw,
         }
     }
 
@@ -111,7 +149,7 @@ impl ReadBackend for MockBackend {
         Ok(Capabilities {
             fan_count,
             sensor_count,
-            power_state_count: 4,
+            power_state_count: self.modes().len(),
             g_mode: true,
             tcc: true,
             xmp: true,
@@ -129,7 +167,7 @@ impl ReadBackend for MockBackend {
         Ok(ThermalSnapshot {
             fans,
             temperatures,
-            power_mode: Some(power_mode(state.power_mode)),
+            power_mode: Some(self.power_mode(state.power_mode)),
             g_mode: Some(state.power_mode == PowerMode::G_MODE_RAW),
             tcc: Some(TccReading {
                 current: state.tcc,
@@ -180,14 +218,14 @@ impl ThermalWriter for MockBackend {
         match &command.0 {
             Action::Manual => state.power_mode = PowerMode::MANUAL_RAW,
             Action::Power(index) => {
-                if let Some(&(raw, _)) = POWER_MODES.get(*index) {
+                if let Some(&(raw, _)) = self.modes().get(*index) {
                     state.power_mode = raw;
                     announced = Some(raw);
                 }
             }
             Action::GMode(true) => state.power_mode = PowerMode::G_MODE_RAW,
             Action::GMode(false) => {
-                let (raw, _) = POWER_MODES[usize::from(G_MODE_RETURN_INDEX)];
+                let (raw, _) = self.modes()[usize::from(G_MODE_RETURN_INDEX)];
                 state.power_mode = raw;
             }
             Action::FanBoost(boosts) => {
@@ -241,14 +279,6 @@ impl ThermalWriter for MockBackend {
 
     fn g_mode_return_index(&self) -> u8 {
         G_MODE_RETURN_INDEX
-    }
-}
-
-fn power_mode(raw: u8) -> PowerMode {
-    let known = POWER_MODES.iter().find(|&&(code, _)| code == raw);
-    PowerMode {
-        name: known.map_or("G-Mode", |&(_, name)| name).to_owned(),
-        raw,
     }
 }
 

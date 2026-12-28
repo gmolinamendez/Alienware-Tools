@@ -662,7 +662,7 @@ one that is neither manual nor G-Mode, with a known index. There are two ways to
 The app learns which index leads to which mode from confirmed writes, and saves that in the
 settings file with the model name, BIOS version and number of power states. It is used only if all
 three are the same, and only entries that can be true are read back. A table of measured modes per
-model can give the same from the first start; it is empty until one has been measured. The app
+model gives the same from the first start; so far it holds the m16 R1 with BIOS 1.37.0. The app
 never tries power states on its own to find one.
 
 An entry is dropped when the tool announces another mode for its index, or when a restore moves the

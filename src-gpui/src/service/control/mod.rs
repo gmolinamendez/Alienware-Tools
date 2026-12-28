@@ -56,20 +56,25 @@ impl Service {
         if !PowerMode::is_normal(present) {
             return false;
         }
-        let known = |codes: &BTreeMap<usize, u8>| codes.values().any(|&code| code == present);
+        self.control
+            .mode_codes
+            .values()
+            .any(|&code| code == present)
+    }
+
+    /// Until control was on once, the codes are those saved for this machine
+    /// or measured for its model. It needs the number of power states, which
+    /// the first reading brings.
+    pub(super) fn expect_codes(&mut self) {
         if self.control.modes_seeded {
-            return known(&self.control.mode_codes);
+            return;
         }
         let capabilities = self.telemetry.capabilities();
         let Some((machine, capabilities)) = self.driver.machine().zip(capabilities) else {
-            return false;
+            return;
         };
         let saved = self.config.config().remembered_modes.as_ref();
-        known(&codes_on_start(
-            machine,
-            capabilities.power_state_count,
-            saved,
-        ))
+        self.control.mode_codes = codes_on_start(machine, capabilities.power_state_count, saved);
     }
 }
 
@@ -119,8 +124,8 @@ impl Control {
         self.curves_running
     }
 
-    /// The mode code the power state at `index` leads to, once it has been
-    /// applied and read back on this machine. Nothing is guessed.
+    /// The mode code the power state at `index` leads to, as read back on this
+    /// machine or measured for its model. Nothing is guessed.
     pub fn mode_code(&self, index: usize) -> Option<u8> {
         self.mode_codes.get(&index).copied()
     }

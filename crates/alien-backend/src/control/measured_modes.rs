@@ -15,8 +15,16 @@ pub(super) struct Measured {
     codes: &'static [(usize, u8)],
 }
 
-/// Empty until the owner's check of the m16 R1 has printed its table.
-pub(super) const MEASURED: &[Measured] = &[];
+pub(super) const MEASURED: &[Measured] = &[
+    // Read from the firmware (`Thermal_Information`) on the owner's PC, without
+    // setting a mode. Index 0 is manual mode.
+    Measured {
+        model: "Alienware m16 R1",
+        bios: "1.37.0",
+        power_states: 6,
+        codes: &[(1, 0xa0), (2, 0xa1), (3, 0xa2), (4, 0xa3), (5, 0xa4)],
+    },
+];
 
 /// The codes by index that are known on `machine` before anything is learned:
 /// what was saved for it, filled up with what was measured for its model.

@@ -1,6 +1,6 @@
-//! The four big choices: Quiet, Balanced, Maximum fans and Custom. It shows
-//! which one is in force and reports presses. It sends nothing, so any page
-//! can use it.
+//! The four big choices: Quiet, Balanced, Maximum fans and Custom. They show
+//! which one is in force, or which one a profile keeps, and report presses.
+//! Nothing here sends anything, so any page can use them.
 
 use std::rc::Rc;
 
@@ -8,7 +8,7 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Pixels, SharedString, Window, div, px};
+use gpui_kit::{App, Div, Pixels, SharedString, Window, div, px};
 
 use crate::theme::size::*;
 
@@ -16,6 +16,19 @@ const CARD_WIDTH: Pixels = px(220.);
 /// Room for the name, two lines of text and three of a reason.
 const CARD_HEIGHT: Pixels = px(132.);
 const NAME_SIZE: Pixels = px(18.);
+
+/// The firmware's codes for the two named power modes.
+pub const QUIET: u8 = 163;
+pub const BALANCED: u8 = 160;
+
+/// What the marked card means.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Marks {
+    /// The choice in force on the computer.
+    InForce,
+    /// The choice a profile keeps. Nothing on the computer changes.
+    Kept,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SimpleChoice {
@@ -46,12 +59,30 @@ impl SimpleChoice {
         }
     }
 
+    /// A profile's Custom holds no curve editor, so it promises less.
+    fn sentence_for(self, marks: Marks) -> &'static str {
+        match (self, marks) {
+            (Self::Custom, Marks::Kept) => "A power mode you pick, and fan curves.",
+            _ => self.sentence(),
+        }
+    }
+
     fn icon(self) -> IconName {
         match self {
             Self::Quiet => IconName::Leaf,
             Self::Balanced => IconName::Scale,
             Self::MaximumFans => IconName::Fan,
             Self::Custom => IconName::SlidersHorizontal,
+        }
+    }
+}
+
+impl Marks {
+    /// What a screen reader adds to the marked card.
+    fn said(self) -> &'static str {
+        match self {
+            Self::InForce => "in use",
+            Self::Kept => "kept in this profile",
         }
     }
 }
@@ -65,8 +96,8 @@ pub enum Blocked {
     SaidElsewhere,
 }
 
-/// What to show. `selected` is the choice in force on the computer, not the
-/// one last pressed.
+/// What to show. `selected` is what [`Marks`] says it is, never just the card
+/// last pressed.
 #[derive(Clone, Copy, Debug)]
 pub struct Shown {
     pub selected: Option<SimpleChoice>,
@@ -80,19 +111,45 @@ pub fn simple_choices(
     on_pick: impl Fn(SimpleChoice, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> impl IntoElement {
+    let cards = choice_cards(Marks::InForce, shown, blocked, on_pick, cx);
+    choice_row(cards.map(|(_, card)| card))
+}
+
+/// The four cards, for a page that wraps each one before laying them out.
+pub fn choice_cards(
+    marks: Marks,
+    shown: Shown,
+    blocked: impl Fn(SimpleChoice) -> Option<Blocked>,
+    on_pick: impl Fn(SimpleChoice, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> [(SimpleChoice, Button); 4] {
     let on_pick = Rc::new(on_pick);
-    let cards = SimpleChoice::ALL.map(|choice| {
+    SimpleChoice::ALL.map(|choice| {
         let why = blocked(choice);
         let on_pick = on_pick.clone();
-        card(choice, shown, why, cx).on_click(move |_, window, cx| on_pick(choice, window, cx))
-    });
-    let slots = cards.map(|card| div().w(CARD_WIDTH).flex_grow(1.).child(card));
+        let card = card(choice, marks, shown, why, cx)
+            .on_click(move |_, window, cx| on_pick(choice, window, cx));
+        (choice, card)
+    })
+}
+
+/// Cards side by side, wrapping where there is no room.
+pub fn choice_row<E: IntoElement>(cards: impl IntoIterator<Item = E>) -> Div {
+    let slots = cards
+        .into_iter()
+        .map(|card| div().w(CARD_WIDTH).flex_grow(1.).child(card));
     div().flex().flex_wrap().gap(SPACE_3).children(slots)
 }
 
 /// A blocked card stays in the tab order, so that its reason can be reached.
 /// The one in force is never greyed, also when it cannot be pressed.
-fn card(choice: SimpleChoice, shown: Shown, why: Option<Blocked>, cx: &App) -> Button {
+fn card(
+    choice: SimpleChoice,
+    marks: Marks,
+    shown: Shown,
+    why: Option<Blocked>,
+    cx: &App,
+) -> Button {
     let theme = cx.theme();
     let muted = theme.muted_foreground;
     let chosen = shown.selected == Some(choice);
@@ -100,7 +157,7 @@ fn card(choice: SimpleChoice, shown: Shown, why: Option<Blocked>, cx: &App) -> B
     let sentence = if open {
         "Shown below. Press again to close."
     } else {
-        choice.sentence()
+        choice.sentence_for(marks)
     };
     let name = div()
         .flex()
@@ -118,7 +175,7 @@ fn card(choice: SimpleChoice, shown: Shown, why: Option<Blocked>, cx: &App) -> B
     };
     let spoken = [
         Some(choice.name().to_owned()),
-        chosen.then(|| "in use".to_owned()),
+        chosen.then(|| marks.said().to_owned()),
         reason.as_ref().map(ToString::to_string),
     ];
     let small = |text: SharedString| div().text_size(TYPE_LABEL).child(text);

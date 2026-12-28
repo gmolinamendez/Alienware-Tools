@@ -27,7 +27,7 @@ pub(crate) mod timing;
 use std::sync::Arc;
 
 use alien_backend::{ReadBackend, ThermalWriter};
-use alien_core::{AppSettings, CpuBoostMode, FanSettings, Profiles, SavedCurve, XmpProfile};
+use alien_core::{AppSettings, CpuBoostMode, Profiles, SavedCurve, XmpProfile};
 use alien_store::Store;
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task, Window};
 
@@ -51,13 +51,13 @@ pub enum Request {
     /// Replace the settings in memory. They are saved by themselves. Ignored
     /// while loading, as is the next request.
     ChangeSettings(Box<AppSettings>),
-    /// Replace the profiles and shared fan settings in memory, which wait for
+    /// Replace the profiles in memory, which wait for
     /// [`SaveConfig`](Self::SaveConfig). Apart from the settings, so that a
     /// page with an old copy of one cannot undo a change to the other.
-    ChangeProfiles {
-        profiles: Box<Profiles>,
-        shared_fans: Box<FanSettings>,
-    },
+    ChangeProfiles(Box<Profiles>),
+    /// Replace the user's own fan curves. They are saved by themselves, and
+    /// nothing is applied.
+    ChangeCurves(Vec<SavedCurve>),
     SaveConfig,
     /// A profile name still being typed, or `None` once it is applied or
     /// dropped. It counts as unsaved, and saving on close applies it.
@@ -221,10 +221,8 @@ impl Service {
             }
             Request::ReadLighting => self.read_lighting(cx),
             Request::ChangeSettings(settings) => self.change_settings(*settings, cx),
-            Request::ChangeProfiles {
-                profiles,
-                shared_fans,
-            } => self.change_profiles(*profiles, *shared_fans, cx),
+            Request::ChangeProfiles(profiles) => self.change_profiles(*profiles, cx),
+            Request::ChangeCurves(curves) => self.change_curves(curves, cx),
             Request::SaveConfig => self.save_config(cx),
             Request::NameDraft(draft) => {
                 self.config.set_name_draft(draft);

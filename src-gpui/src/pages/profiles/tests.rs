@@ -24,11 +24,9 @@ fn start(store: Option<Store>, cx: &mut gpui_kit::App) {
 /// Puts the sample profiles in the service, as if the file held them.
 fn load_sample(cx: &mut gpui_kit::App) {
     let config = super::sample::config();
-    let request = Request::ChangeProfiles {
-        profiles: Box::new(config.profiles),
-        shared_fans: Box::new(config.shared_fans),
-    };
-    service::send(request, cx);
+    service::send(Request::ChangeProfiles(Box::new(config.profiles)), cx);
+    let curves = config.shared_fans.curves().to_vec();
+    service::send(Request::ChangeCurves(curves), cx);
 }
 
 fn page(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {

@@ -2,7 +2,9 @@
 
 use alien_core::AppSettings;
 use gpui_kit::component::IndexPath;
-use gpui_kit::component::input::{InputEvent, InputState, NumberInputEvent, StepAction};
+use gpui_kit::component::input::{
+    InputEvent, InputState, MaskPattern, NumberInputEvent, StepAction,
+};
 use gpui_kit::component::select::{SearchableVec, SelectEvent, SelectState};
 use gpui_kit::prelude::*;
 use gpui_kit::{Context, Entity, SharedString, Subscription, Window};
@@ -78,6 +80,13 @@ fn number_input(
     // With its default step the input rewrites its text without telling
     // anyone. Without one it reports the key press and we apply it.
     input.update(cx, |input, cx| input.set_step(None, window, cx));
+    // The number mask drops a comma as a thousands mark, so "2,5" seconds
+    // would become 25. This field takes the text as typed.
+    if number == Number::PollingInterval {
+        input.update(cx, |input, cx| {
+            input.set_mask_pattern(MaskPattern::None, window, cx);
+        });
+    }
     // Typed text is read when the user leaves the field or presses Enter, so
     // a half-typed number is not clamped.
     subscriptions.push(

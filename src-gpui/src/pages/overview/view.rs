@@ -232,7 +232,7 @@ impl Page {
         }
         // A place that never had a reading gets no tile.
         let sensors = (0..SENSOR_SLOTS)
-            .filter(|&slot| !self.history.slots[slot].series.known().is_empty())
+            .filter(|&slot| self.history.slots[slot].has_reading())
             .map(|slot| {
                 let name = self.history.slots[slot].name();
                 let metric = self.temperature_metric(slot, cx);

@@ -371,3 +371,20 @@ fn seconds_with_a_point_can_be_typed(cx: &mut TestAppContext) {
         assert_eq!(interval.milliseconds(), 2500);
     });
 }
+
+#[gpui_kit::test]
+fn a_comma_typed_into_the_interval_is_not_dropped(cx: &mut TestAppContext) {
+    for (typed, milliseconds) in [("2,5", 2500), ("1,000", 1000)] {
+        let (page, cx) = page(MockScenario::Normal, cx);
+        focus_polling_interval(&page, cx, Some(""));
+
+        cx.simulate_input(typed);
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+
+        cx.update(|_, cx| {
+            let interval = saved(cx).monitoring.polling_interval;
+            assert_eq!(interval.milliseconds(), milliseconds, "{typed}");
+        });
+    }
+}

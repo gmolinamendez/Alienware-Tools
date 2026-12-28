@@ -161,7 +161,11 @@ impl Page {
             .gap(SPACE_3)
             .child(self.processor_card(window, cx))
             .when(offers_overclocking(data, cx), |column| {
-                column.child(self.overclocking_card(data, window, cx))
+                column.child(
+                    div()
+                        .debug_selector(|| "overclocking-card".into())
+                        .child(self.overclocking_card(data, window, cx)),
+                )
             })
     }
 

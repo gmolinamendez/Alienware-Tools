@@ -68,7 +68,7 @@ fn page(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
     let Some(page) = page else {
         panic!("no page");
     };
-    page.update(cx, |page, _| page.custom_open = true);
+    page.update(cx, |page, cx| page.open_custom(cx));
     cx.run_until_parked();
     (page, cx)
 }

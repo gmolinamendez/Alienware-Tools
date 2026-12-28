@@ -9,11 +9,14 @@ use gpui_kit::{AnyElement, Context, Pixels, Window, div, px};
 use super::all_fans::missing_curves;
 use super::apply::{cooling, write_line};
 use super::draft::Command;
+use super::summary::summary;
 use super::{Data, Page};
 use crate::components::banner::{BannerKind, banner};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
 use crate::components::empty::empty_state;
+use crate::components::explain::explain;
+use crate::components::explanations::fans as texts;
 use crate::service::{self, Request, Setting};
 use crate::theme::size::*;
 
@@ -62,7 +65,7 @@ impl Render for Page {
             .child(lists)
             .child(self.curve_column(&data, window, cx))
             .child(self.tuning_column(&data, window, cx));
-        let open = self.custom_open;
+        let open = self.choices.read(cx).custom_open();
         // Grows to fill a tall window and keeps its height in a short one.
         let content = div()
             .flex_grow(1.)
@@ -72,7 +75,12 @@ impl Render for Page {
             .gap(SPACE_3)
             .p(padding)
             .child({
-                let top = self.simple_top(&data, cx);
+                let top = div()
+                    .flex()
+                    .flex_col()
+                    .gap(SPACE_3)
+                    .child(summary(&data))
+                    .child(self.choices.clone());
                 self.reveal.block("choices", window, cx).child(top)
             })
             .children(self.restore_problems(cx))
@@ -80,7 +88,7 @@ impl Render for Page {
                 let bar = self.mode_bar(&data, window, cx);
                 content
                     .child(self.reveal.block("mode-bar", window, cx).child(bar))
-                    .child(columns)
+                    .child(columns.debug_selector(|| "custom-part".into()))
             });
         let scrolled = div()
             .id("fans-page")
@@ -239,22 +247,36 @@ impl Page {
                 }
             }))
         };
+        let explained = |id, label, text, command| {
+            explain((id, 0usize), label, text, button(id, label, command))
+        };
         let buttons = [
-            button("undo", "Undo", Command::Undo),
-            button("redo", "Redo", Command::Redo),
-            button("add-point", "Add point", Command::Insert),
-            button("revert", "Revert", Command::Discard),
+            explained("undo", "Undo", texts::UNDO, Command::Undo),
+            explained("redo", "Redo", texts::REDO, Command::Redo),
+            explained("add-point", "Add point", texts::ADD_POINT, Command::Insert),
+            explained("revert", "Revert", texts::REVERT, Command::Discard),
         ];
         let for_all = (data.snapshot.fans.len() > 1).then(|| {
-            secondary_button("all-fans", "Copy to all fans", cx)
-                .on_click(cx.listener(|page, _, window, cx| page.use_for_all_fans(window, cx)))
+            let copy = secondary_button("all-fans", "Copy to all fans", cx)
+                .on_click(cx.listener(|page, _, window, cx| page.use_for_all_fans(window, cx)));
+            explain("explain-all", "Copy to all fans", texts::COPY_TO_ALL, copy)
         });
         div()
             .flex()
             .flex_wrap()
             .items_center()
             .gap(SPACE_2)
-            .child(div().flex_1().child(name))
+            .child(
+                div().flex_1().child(
+                    explain(
+                        "explain-curve",
+                        name.clone(),
+                        texts::CURVE,
+                        div().child(name),
+                    )
+                    .tab_stop(),
+                ),
+            )
             .children(buttons)
             .children(for_all)
             .child(self.apply_curves(data, window, cx))

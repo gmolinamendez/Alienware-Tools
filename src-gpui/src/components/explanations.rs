@@ -88,9 +88,13 @@ pub mod fans {
         "The fan boost at this temperature. Higher usually means louder and cooler.";
     pub const ADD_POINT: &str = "Adds a point to the curve.";
     pub const REMOVE_POINT: &str = "Removes this point from the curve.";
+    pub const APPLY_MODE: &str = "Uses the power mode you picked, after you confirm.";
+    pub const EDIT_CURVE: &str = "Shows this sensor's curve, so that you can change it.";
+    pub const COPY_TO_ALL: &str = "Gives every other fan the same sensors and curves as this one.";
     pub const UNDO: &str = "Takes back your last change to the curve.";
     pub const REDO: &str = "Puts back the change you took back.";
-    pub const REVERT: &str = "Drops your unapplied changes to the curve.";
+    pub const REVERT: &str =
+        "Puts this curve back to how it was when you opened the app. You are asked first.";
     pub const APPLY_CURVE: &str =
         "Sends the curve to the computer after you confirm. Fan noise and temperature can change.";
     pub const CLEAR_CURVES: &str = "Removes every curve of this fan after you confirm.";

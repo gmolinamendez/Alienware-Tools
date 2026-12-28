@@ -18,7 +18,7 @@ fn page(scenario: MockScenario, cx: &mut TestAppContext) -> (Entity<Page>, &mut 
     });
     let (page, cx) = cx.add_window_view(Page::new);
     // What the tests drive is under "Custom".
-    page.update(cx, |page, _| page.custom_open = true);
+    page.update(cx, |page, cx| page.open_custom(cx));
     cx.run_until_parked();
     (page, cx)
 }

@@ -822,13 +822,15 @@ watches. It gets its orders from the pipe it was started with and nothing else. 
 the window, tells it before manual mode is set and then at every step.
 
 It leaves manual mode, the same way turning control off does, if the app dies while manual mode is
-held or the loop says nothing for 30 seconds. A sleep starts that count again. It writes only if
+held or the app says nothing for 30 seconds. A sleep starts that count again. It writes only if
 the machine is in manual mode at that moment, and after the
 app's death leaves the machine to a new copy that has control on. When control ends normally it
 writes nothing and ends.
 
 A lock that a copy holds while control is on keeps a new copy from turning control on while the
-helper is still at work. Without a helper, control stays off.
+helper is still at work. Without a helper that has said it watches, control stays
+off. One that died is replaced when curves next start or change, or control is next turned on, and
+is told what is held.
 
 ## 7. Accessibility
 

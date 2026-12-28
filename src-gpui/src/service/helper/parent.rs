@@ -51,7 +51,7 @@ impl Link {
 
     fn connect(&self, mut stdin: ChildStdin) {
         let (lines, received) = mpsc::sync_channel::<String>(UNREAD_LINES);
-        *self.pipe() = Some(lines);
+        self.open(lines);
         thread::spawn(move || {
             for line in received {
                 if stdin.write_all(line.as_bytes()).is_err() || stdin.flush().is_err() {
@@ -59,6 +59,13 @@ impl Link {
                 }
             }
         });
+    }
+
+    /// A helper new to the pipe knows nothing, and after a failed restore
+    /// nothing else would tell it what is held.
+    fn open(&self, lines: SyncSender<String>) {
+        *self.pipe() = Some(lines);
+        self.working();
     }
 
     fn held(&self, hold: &ManualHold, timed: bool) {
@@ -251,6 +258,22 @@ mod tests {
         guardian.control_ended();
         std::fs::remove_dir_all(&guardian.folder)?;
         Ok(())
+    }
+
+    #[test]
+    fn a_new_helper_is_told_what_is_held() {
+        let link = Link::default();
+        link.waiting(&ManualHold {
+            previous: 160,
+            return_mode: None,
+            codes: Default::default(),
+        });
+        let (lines, received) = mpsc::sync_channel(UNREAD_LINES);
+
+        link.open(lines);
+
+        let said: Vec<String> = received.try_iter().collect();
+        assert_eq!(said, ["keep 160 - 0 \n"]);
     }
 
     #[test]

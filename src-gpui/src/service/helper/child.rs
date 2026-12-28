@@ -161,19 +161,24 @@ fn once_free(
     claim()
 }
 
-/// Tries again where one look is not enough. A run of the tool that the app
-/// started can outlive it, so after its death a machine not yet in manual
-/// mode is looked at once more when that run is over.
+/// A run of the tool that the app started can outlive it, so after its death a
+/// machine not in manual mode is looked at once more when that run is over.
 fn see_through(
     mut attempt: impl FnMut() -> GivenBack,
     app_gone: bool,
     mut pause: impl FnMut(Duration),
 ) -> GivenBack {
-    let mut given = attempt();
-    if app_gone && given == GivenBack::NotManual {
-        pause(TOOL_TIMEOUT);
-        given = attempt();
+    let given = tried(&mut attempt, &mut pause);
+    if !app_gone || given != GivenBack::NotManual {
+        return given;
     }
+    pause(TOOL_TIMEOUT);
+    tried(&mut attempt, &mut pause)
+}
+
+/// Tries again while the machine cannot be read or stays in manual mode.
+fn tried(attempt: &mut impl FnMut() -> GivenBack, pause: &mut impl FnMut(Duration)) -> GivenBack {
+    let mut given = attempt();
     for _ in 1..TRIES {
         let failed = matches!(
             given,
@@ -273,6 +278,25 @@ mod tests {
 
             assert_eq!(2 - left, looks, "app gone: {app_gone}");
         }
+    }
+
+    #[test]
+    fn a_failed_first_read_does_not_skip_the_second_look() {
+        let restored = GivenBack::Restored(Ok(Default::default()));
+        let mut seen = vec![
+            GivenBack::Unreadable,
+            GivenBack::NotManual,
+            restored.clone(),
+        ];
+        let mut looks = 0;
+        let attempt = || {
+            looks += 1;
+            seen.remove(0)
+        };
+
+        let given = see_through(attempt, true, |_| {});
+
+        assert_eq!((given, looks), (restored, 3));
     }
 
     #[test]

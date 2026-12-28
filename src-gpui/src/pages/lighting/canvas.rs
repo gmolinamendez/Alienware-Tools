@@ -9,6 +9,8 @@ use gpui_kit::prelude::*;
 use gpui_kit::{App, Context, SharedString, Window, div};
 
 use super::{Layout, Page, sizes};
+use crate::components::explain::explain;
+use crate::components::explanations::lighting as texts;
 use crate::theme::size::*;
 
 pub fn loading(layout: Layout) -> impl IntoElement {
@@ -87,7 +89,12 @@ impl Page {
                             .h(CONTROL_HEIGHT)
                             .when(selected, |bar| bar.bg(cx.theme().primary)),
                     )
-                    .child(div().flex_1().child(row));
+                    .child(div().flex_1().child(explain(
+                        ("explain-zone", u64::from(id)),
+                        zone.name.clone(),
+                        texts::ZONES,
+                        row,
+                    )));
                 if !layout.stacked {
                     return line.into_any_element();
                 }

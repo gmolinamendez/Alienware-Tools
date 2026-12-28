@@ -209,7 +209,8 @@ fn row(content: impl IntoElement) -> impl IntoElement {
         .w_full()
         .flex()
         .items_center()
-        .child(content)
+        // An explanation around an input must not shrink it.
+        .child(div().flex_1().min_w_0().child(content))
 }
 
 fn set_text(input: &Entity<InputState>, value: u8, window: &mut Window, cx: &mut Context<Page>) {

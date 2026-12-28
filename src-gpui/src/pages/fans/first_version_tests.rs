@@ -33,7 +33,7 @@ fn page(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
 }
 
 #[gpui_kit::test]
-fn a_curve_on_one_fan_says_what_is_missing_and_that_it_is_not_saved(cx: &mut TestAppContext) {
+fn a_curve_on_one_fan_says_what_is_missing(cx: &mut TestAppContext) {
     let (page, cx) = page(cx);
 
     page.update_in(cx, |page, window, cx| {
@@ -42,6 +42,7 @@ fn a_curve_on_one_fan_says_what_is_missing_and_that_it_is_not_saved(cx: &mut Tes
     });
     cx.run_until_parked();
 
-    assert!(cx.debug_bounds("curves-not-saved").is_some());
+    // A curve in use is saved, so nothing says otherwise.
+    assert!(cx.debug_bounds("curves-not-saved").is_none());
     assert!(cx.debug_bounds("curves-missing").is_some());
 }

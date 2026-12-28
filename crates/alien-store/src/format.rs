@@ -57,7 +57,15 @@ struct ProfileFile {
 #[serde(deny_unknown_fields)]
 struct FansFile {
     power_modes: Option<PowerModesFile>,
-    curves: Vec<CurveFile>,
+    curves: Vec<CurveEntry>,
+}
+
+/// One entry of the list. What cannot be read as a curve costs only itself.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum CurveEntry {
+    Curve(CurveFile),
+    Unreadable(serde_json::Value),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -78,7 +86,14 @@ struct CurveFile {
     points: Vec<(i64, i64)>,
 }
 
-pub(crate) fn decode(bytes: &[u8]) -> Result<AppConfig, LoadError> {
+/// A configuration as read, and how many saved curves had to be left out.
+#[derive(Debug)]
+pub struct Loaded {
+    pub config: AppConfig,
+    pub lost_curves: usize,
+}
+
+pub(crate) fn decode(bytes: &[u8]) -> Result<Loaded, LoadError> {
     let header: Header = serde_json::from_slice(bytes).map_err(damaged)?;
     if !(FIRST_VERSION..=VERSION).contains(&header.version) {
         return Err(LoadError::UnknownVersion(header.version));
@@ -103,45 +118,69 @@ fn damaged(error: impl std::fmt::Display) -> LoadError {
     LoadError::Damaged(error.to_string())
 }
 
-fn config(file: ConfigFile) -> Result<AppConfig, Box<dyn std::error::Error>> {
+fn config(file: ConfigFile) -> Result<Loaded, Box<dyn std::error::Error>> {
+    let mut lost_curves = 0;
     let profiles = file
         .profiles
         .into_iter()
-        .map(profile)
+        .map(|file| profile(file, &mut lost_curves))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(AppConfig {
+    let config = AppConfig {
         settings: file.settings,
-        shared_fans: fans(file.shared_fans)?,
+        shared_fans: fans(file.shared_fans, &mut lost_curves)?,
         profiles: Profiles::new(profiles, file.default_profile)?,
         remembered_modes: file.remembered_modes.and_then(ModesFile::checked),
+    };
+    Ok(Loaded {
+        config,
+        lost_curves,
     })
 }
 
-fn profile(file: ProfileFile) -> Result<Profile, Box<dyn std::error::Error>> {
+fn profile(
+    file: ProfileFile,
+    lost_curves: &mut usize,
+) -> Result<Profile, Box<dyn std::error::Error>> {
     Ok(Profile {
         name: file.name,
         priority: file.priority,
         dim_lights: file.dim_lights,
         software_effects: file.software_effects,
         refresh_rate: file.refresh_rate,
-        fans: file.fans.map(fans).transpose()?,
+        fans: file.fans.map(|file| fans(file, lost_curves)).transpose()?,
         lights: lights::decode(file.lights)?,
         triggers: file.triggers,
     })
 }
 
-fn fans(file: FansFile) -> Result<FanSettings, ProfileError> {
-    let curves = file.curves.into_iter().map(|curve| SavedCurve {
-        fan: curve.fan,
-        sensor: curve.sensor,
-        sensor_name: curve.sensor_name,
-        curve: CurveData::check(curve.points),
-    });
+/// Of two curves for one fan and sensor, the first is taken.
+fn fans(file: FansFile, lost_curves: &mut usize) -> Result<FanSettings, ProfileError> {
+    let mut curves: Vec<SavedCurve> = Vec::new();
+    for entry in file.curves {
+        let CurveEntry::Curve(curve) = entry else {
+            *lost_curves += 1;
+            continue;
+        };
+        let place = (curve.fan, curve.sensor);
+        if curves
+            .iter()
+            .any(|taken| (taken.fan, taken.sensor) == place)
+        {
+            *lost_curves += 1;
+            continue;
+        }
+        curves.push(SavedCurve {
+            fan: curve.fan,
+            sensor: curve.sensor,
+            sensor_name: curve.sensor_name,
+            curve: CurveData::check(curve.points),
+        });
+    }
     let power_modes = file.power_modes.map(|modes| PowerModes {
         ac: modes.ac,
         battery: modes.battery,
     });
-    FanSettings::new(power_modes, curves.collect())
+    FanSettings::new(power_modes, curves)
 }
 
 impl From<&Profile> for ProfileFile {
@@ -161,11 +200,13 @@ impl From<&Profile> for ProfileFile {
 
 impl From<&FanSettings> for FansFile {
     fn from(fans: &FanSettings) -> Self {
-        let curves = fans.curves().iter().map(|saved| CurveFile {
-            fan: saved.fan,
-            sensor: saved.sensor,
-            sensor_name: saved.sensor_name.clone(),
-            points: saved.curve.points(),
+        let curves = fans.curves().iter().map(|saved| {
+            CurveEntry::Curve(CurveFile {
+                fan: saved.fan,
+                sensor: saved.sensor,
+                sensor_name: saved.sensor_name.clone(),
+                points: saved.curve.points(),
+            })
         });
         Self {
             power_modes: fans.power_modes().map(|modes| PowerModesFile {

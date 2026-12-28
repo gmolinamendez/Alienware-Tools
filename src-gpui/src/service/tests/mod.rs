@@ -2,6 +2,7 @@
 
 mod config;
 mod control;
+mod curves;
 mod faults;
 mod old_apps;
 mod problems;
@@ -109,11 +110,12 @@ fn change_settings(config: &AppConfig, cx: &mut gpui_kit::App) {
 }
 
 fn change_profiles(config: &AppConfig, cx: &mut gpui_kit::App) {
-    let request = Request::ChangeProfiles {
-        profiles: Box::new(config.profiles.clone()),
-        shared_fans: Box::new(config.shared_fans.clone()),
-    };
-    send(request, cx);
+    send(
+        Request::ChangeProfiles(Box::new(config.profiles.clone())),
+        cx,
+    );
+    let curves = config.shared_fans.curves().to_vec();
+    send(Request::ChangeCurves(curves), cx);
 }
 
 const INTERVAL: Duration = Duration::from_secs(5);

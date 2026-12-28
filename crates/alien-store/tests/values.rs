@@ -139,10 +139,6 @@ fn repeated_entries_are_refused() -> TestResult {
         file["profiles"] = json!([profile, profile]);
     })?);
     assert!(refused(|file| {
-        let one = curve(0, json!([[0, 0], [100, 100]]));
-        file["shared_fans"]["curves"] = json!([one, one]);
-    })?);
-    assert!(refused(|file| {
         let action = json!({ "effect": "color", "colour": [0, 0, 0], "speed": 0, "length": 0 });
         let one = json!({ "vendor_id": 1, "product_id": 2, "light": 3, "actions": [action] });
         file["profiles"][0]["lights"] = json!([one, one]);

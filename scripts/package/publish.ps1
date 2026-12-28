@@ -2,6 +2,7 @@
 
 [CmdletBinding()]
 param(
+    [Parameter(Mandatory)][string]$Setup,
     [Parameter(Mandatory)][string]$Zip,
     [Parameter(Mandatory)][string]$PreviewNumber,
     [Parameter(Mandatory)][string]$Repository,
@@ -38,13 +39,14 @@ if ($releases -ccontains $tag) { throw "the release $tag exists. It is not repla
 $tags = Invoke-Gh @('api', "repos/$fork/git/matching-refs/tags/$tag", '--jq', '.[].ref')
 if (($tags -split "`r?`n") -ccontains "refs/tags/$tag") { throw "the tag $tag exists. It is not reused." }
 
-$hash = Get-Sha256 (Resolve-Path -LiteralPath $Zip).ProviderPath
+$setupHash = Get-Sha256 (Resolve-Path -LiteralPath $Setup).ProviderPath
+$zipHash = Get-Sha256 (Resolve-Path -LiteralPath $Zip).ProviderPath
 $text = (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'release-notes.md')).
-    Replace('{TAG}', $tag).Replace('{COMMIT}', $Commit).Replace('{SHA256}', $hash)
+    Replace('{TAG}', $tag).Replace('{COMMIT}', $Commit).Replace('{SETUP_SHA256}', $setupHash).Replace('{ZIP_SHA256}', $zipHash)
 $notes = Join-Path ([IO.Path]::GetTempPath()) "release-notes-$([guid]::NewGuid().ToString('N')).md"
 [IO.File]::WriteAllText($notes, $text)
 try {
-    $null = Invoke-Gh @('release', 'create', $tag, $Zip, '--repo', $fork, '--target', $Commit,
+    $null = Invoke-Gh @('release', 'create', $tag, $Setup, $Zip, '--repo', $fork, '--target', $Commit,
         '--prerelease', '--title', "Alienware Tools (preview) $tag", '--notes-file', $notes)
 }
 finally { Remove-Item -LiteralPath $notes -ErrorAction SilentlyContinue }

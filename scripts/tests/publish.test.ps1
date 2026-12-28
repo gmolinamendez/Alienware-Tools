@@ -8,6 +8,8 @@ $folder = Join-Path ([IO.Path]::GetTempPath()) ('publish-test-' + [guid]::NewGui
 New-Item -ItemType Directory -Path $folder | Out-Null
 $zip = Join-Path $folder 'package.zip'
 Set-Content -LiteralPath $zip -Value 'made-up'
+$setup = Join-Path $folder 'setup.exe'
+Set-Content -LiteralPath $setup -Value 'made-up too'
 
 # The stand-in notes what it was asked, and answers as the variables say.
 $standIn = Join-Path $folder 'gh.cmd'
@@ -30,7 +32,7 @@ function Test-Case([string]$name, [bool]$publishes, [string]$repository = $fork,
     $calls = Join-Path $folder 'calls.txt'
     Remove-Item -LiteralPath $calls -ErrorAction SilentlyContinue
     $ErrorActionPreference = 'Continue'
-    & $shell -NoProfile -ExecutionPolicy Bypass -File $publish -Zip $zip -PreviewNumber $number -Repository $repository `
+    & $shell -NoProfile -ExecutionPolicy Bypass -File $publish -Setup $setup -Zip $zip -PreviewNumber $number -Repository $repository `
         -Ref $ref -Commit $commit -Gh $standIn *> $null
     $exit = $LASTEXITCODE
     $sent = @()
@@ -38,7 +40,8 @@ function Test-Case([string]$name, [bool]$publishes, [string]$repository = $fork,
     $created = @($sent | Where-Object { $_ -like 'release create*' })
     $elsewhere = @($sent | Where-Object { $_ -notmatch [regex]::Escape($fork) })
     $passed = $elsewhere.Count -eq 0 -and $(if ($publishes) {
-            $exit -eq 0 -and $created.Count -eq 1 -and $created[0] -match '--prerelease' -and $created[0] -match 'v0\.[0-9.]+-preview\.'
+            $exit -eq 0 -and $created.Count -eq 1 -and $created[0] -match '--prerelease' -and $created[0] -match 'v0\.[0-9.]+-preview\.' -and
+            $created[0] -match 'setup\.exe' -and $created[0] -match 'package\.zip'
         }
         else { $exit -ne 0 -and $created.Count -eq 0 })
     if ($passed) { Write-Host "ok   $name" }

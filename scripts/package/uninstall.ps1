@@ -25,6 +25,7 @@ if ($RehearsalFolder) {
 }
 else {
     Assert-Administrator
+    Assert-NotFromSetup
     $destination = Join-Path $programFiles 'Alienware Tools'
     $settings = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Alienware Tools'
 }

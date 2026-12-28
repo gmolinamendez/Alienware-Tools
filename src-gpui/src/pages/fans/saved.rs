@@ -13,9 +13,24 @@ use crate::theme::size::*;
 
 /// Something saved that the page could not put back.
 pub(super) struct Problem {
-    /// Fan and sensor, where the file says.
-    place: Option<(usize, usize)>,
+    /// The curve as saved, where the file says which it is.
+    entry: Option<SavedCurve>,
     pub(super) line: String,
+}
+
+/// Where the sensor of a saved curve is now: at its old position, or wherever
+/// else the one sensor of that name is.
+fn position_of(entry: &SavedCurve, sensors: &[TemperatureReading]) -> Option<usize> {
+    let named = |sensor: &TemperatureReading| sensor.name == entry.sensor_name;
+    if sensors.get(entry.sensor).is_some_and(named) {
+        return Some(entry.sensor);
+    }
+    let mut found = sensors
+        .iter()
+        .enumerate()
+        .filter(|(_, sensor)| named(sensor));
+    let (position, _) = found.next()?;
+    found.next().is_none().then_some(position)
 }
 
 impl Draft {
@@ -28,20 +43,25 @@ impl Draft {
         sensors: &[TemperatureReading],
     ) -> Vec<Problem> {
         let mut problems = Vec::new();
-        for entry in saved {
+        // Those still in their place go first, so that a moved one cannot take it.
+        let moved = |entry: &&SavedCurve| position_of(entry, sensors) != Some(entry.sensor);
+        let ordered = saved.iter().filter(|entry| !moved(entry));
+        for entry in ordered.chain(saved.iter().filter(moved)) {
             let fan = fans.get(entry.fan).map(FanReading::name);
-            let sensor = sensors.get(entry.sensor);
-            let same_sensor = sensor.is_some_and(|sensor| sensor.name == entry.sensor_name);
-            let problem = match (&entry.curve, fan) {
-                (CurveData::Usable(curve), Some(_)) if same_sensor => {
-                    let target = self.curves.entry((entry.fan, entry.sensor)).or_default();
+            let free = position_of(entry, sensors).filter(|&sensor| {
+                let taken = self.curves.get(&(entry.fan, sensor));
+                !taken.is_some_and(|curve| curve.active)
+            });
+            let problem = match (&entry.curve, fan, free) {
+                (CurveData::Usable(curve), Some(_), Some(sensor)) => {
+                    let target = self.curves.entry((entry.fan, sensor)).or_default();
                     target.editor = CurveEditor::new(curve.clone());
                     target.start = curve.clone();
                     target.name.clone_from(&entry.sensor_name);
                     target.active = true;
                     continue;
                 }
-                (CurveData::Refused { .. }, Some(fan)) => format!(
+                (CurveData::Refused { .. }, Some(fan), _) => format!(
                     "The saved curve for {fan} and {} is damaged and was not loaded.",
                     entry.sensor_name
                 ),
@@ -51,7 +71,7 @@ impl Draft {
                 ),
             };
             problems.push(Problem {
-                place: Some((entry.fan, entry.sensor)),
+                entry: Some(entry.clone()),
                 line: problem,
             });
             self.kept.push(entry.clone());
@@ -76,22 +96,43 @@ impl Draft {
                 curve: CurveData::Usable(curve.editor.curve().clone()),
             })
             .collect();
-        let replaced = |kept: &SavedCurve| {
-            self.curves
-                .get(&(kept.fan, kept.sensor))
-                .is_some_and(|curve| curve.active)
-        };
-        let kept = self.kept.iter().filter(|kept| !replaced(kept));
-        curves.extend(kept.cloned());
+        for kept in &self.kept {
+            if self.replaced(kept, sensors) {
+                continue;
+            }
+            let mut kept = kept.clone();
+            let taken = |sensor| {
+                curves
+                    .iter()
+                    .any(|other: &SavedCurve| (other.fan, other.sensor) == (kept.fan, sensor))
+            };
+            // Another sensor has its place now. It is found again by its name,
+            // so it moves past the sensors rather than be lost.
+            if taken(kept.sensor) {
+                let mut free = sensors.len();
+                while taken(free) {
+                    free += 1;
+                }
+                kept.sensor = free;
+            }
+            curves.push(kept);
+        }
         curves
     }
-}
 
-impl Draft {
+    /// Whether a curve in use is for the same fan and sensor as this one.
+    fn replaced(&self, kept: &SavedCurve, sensors: &[TemperatureReading]) -> bool {
+        let place = position_of(kept, sensors);
+        place.is_some_and(|sensor| {
+            let curve = self.curves.get(&(kept.fan, sensor));
+            curve.is_some_and(|curve| curve.active)
+        })
+    }
+
     /// Whether a new curve has not yet taken this one's place.
-    pub(super) fn still_stands(&self, problem: &Problem) -> bool {
-        let curve = problem.place.and_then(|place| self.curves.get(&place));
-        !curve.is_some_and(|curve| curve.active)
+    pub(super) fn still_stands(&self, problem: &Problem, sensors: &[TemperatureReading]) -> bool {
+        let entry = problem.entry.as_ref();
+        !entry.is_some_and(|entry| self.replaced(entry, sensors))
     }
 
     /// Whether an edited curve is switched off, and so will not be saved.
@@ -119,7 +160,7 @@ impl Page {
         let saved = config.config().shared_fans.curves().to_vec();
         let lost = config.lost_curves();
         self.not_restored = self.draft.restore(&saved, fans, sensors);
-        let lost = lost_line(lost).map(|line| Problem { place: None, line });
+        let lost = lost_line(lost).map(|line| Problem { entry: None, line });
         self.not_restored.extend(lost);
         self.restored = true;
         self.sync_table(window, cx);
@@ -138,9 +179,13 @@ impl Page {
     /// What was saved and could not be loaded. In view with Custom closed too.
     pub(super) fn restore_problems(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
         let warning = cx.theme().warning;
+        let sensors = self
+            .data
+            .as_ref()
+            .map_or(&[][..], |data| &data.snapshot.temperatures);
         let lines = self.not_restored.iter();
         let lines: Vec<_> = lines
-            .filter(|problem| self.draft.still_stands(problem))
+            .filter(|problem| self.draft.still_stands(problem, sensors))
             .map(|problem| div().text_color(warning).child(problem.line.clone()))
             .collect();
         (!lines.is_empty()).then(|| {

@@ -259,11 +259,12 @@ impl Service {
 
     /// The power modes beside the curves stay as they were.
     pub(super) fn change_curves(&mut self, curves: Vec<SavedCurve>, cx: &mut Context<Self>) {
-        let power_modes = self.config.config.shared_fans.power_modes();
+        let old = &self.config.config.shared_fans;
         // Refused only for two curves in one place, which the page cannot make.
-        let Ok(shared_fans) = FanSettings::new(power_modes, curves) else {
+        let Ok(shared_fans) = FanSettings::new(old.power_modes(), curves) else {
             return;
         };
+        let shared_fans = shared_fans.with_cooling(old.cooling());
         let config = AppConfig {
             shared_fans,
             ..self.config.config.clone()

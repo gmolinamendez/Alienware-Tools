@@ -100,6 +100,22 @@ Test-That 'a junction in the settings is skipped' ((Invoke-Script $root 'uninsta
     (Test-Path -LiteralPath (Join-Path $elsewhere 'keep.txt')) -and -not (Test-Path -LiteralPath (Join-Path $settings 'settings.json')))
 [IO.Directory]::Delete((Join-Path $settings 'link'))
 
+# A junction inside an old copy must not block the next reinstall, and nothing behind it is touched.
+Test-That 'it installs before the junction case' ((Invoke-Script $package 'install.ps1' $into) -eq 0)
+New-Item -ItemType Directory -Path $elsewhere -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $elsewhere 'keep.txt') -Value 'keep'
+& (Join-Path $env:SystemRoot 'System32\cmd.exe') /c mklink /J (Join-Path $installed 'link') $elsewhere | Out-Null
+Test-That 'a reinstall over a junction works' ((Invoke-Script $package 'install.ps1' $into) -eq 0)
+Test-That 'the next reinstall is not blocked' ((Invoke-Script $package 'install.ps1' $into) -eq 0)
+Test-That 'what the junction points to is kept' (Test-Path -LiteralPath (Join-Path $elsewhere 'keep.txt'))
+Test-That 'uninstall says that something is left' ((Invoke-Script $root 'uninstall.ps1' @('-RehearsalFolder', $installed)) -ne 0)
+foreach ($copy in @(Get-ChildItem -LiteralPath $root -Directory -Filter 'installed.*')) {
+    $link = Join-Path $copy.FullName 'link'
+    if (Test-Path -LiteralPath $link) { [IO.Directory]::Delete($link) }
+}
+Test-That 'uninstall removes the rest once the link is gone' ((Invoke-Script $root 'uninstall.ps1' @('-RehearsalFolder', $installed)) -eq 0 -and
+    @(Get-ChildItem -LiteralPath $root -Directory -Filter 'installed*').Count -eq 0)
+
 $wrongShell = Join-Path $env:SystemRoot 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'
 if (Test-Path -LiteralPath $wrongShell) {
     $ErrorActionPreference = 'Continue'

@@ -38,15 +38,23 @@ foreach ($folder in $destination, $old, $new) {
 Set-Location -LiteralPath $env:SystemRoot
 # Moved aside first: if anything is in use, this fails and nothing has been removed.
 if (Test-Path -LiteralPath $destination) {
-    if ((Test-Path -LiteralPath $old) -and -not (Remove-Tree $old)) {
-        throw "$old is left from an earlier run and could not be removed. Close what uses it and run this again."
-    }
+    Clear-Leftover $old
     Move-Aside $destination $old
 }
 $complete = $true
-foreach ($leftover in $new, $old) {
-    if ((Test-Path -LiteralPath $leftover) -and -not (Remove-Tree $leftover)) {
-        Write-Host "Some files stay in $leftover. Close what uses them and run uninstall.ps1 again, from there or from the package."
+$movedAside = @()
+$parent = Split-Path -Parent $destination
+if (Test-Path -LiteralPath $parent) {
+    $names = "$(Split-Path -Leaf $destination).*.left-*"
+    $movedAside = @(Get-ChildItem -LiteralPath $parent -Force -Filter $names | ForEach-Object { $_.FullName })
+}
+foreach ($leftover in @($new, $old) + $movedAside) {
+    if (Test-Link $leftover) {
+        Write-Host "$leftover is a link or junction. It was left alone."
+        $complete = $false
+    }
+    elseif ((Test-Path -LiteralPath $leftover) -and -not (Remove-Tree $leftover)) {
+        Write-Host "Some files stay in $leftover. Delete any link named above, close what uses the rest, and run uninstall.ps1 again, from there or from the package."
         $complete = $false
     }
 }
@@ -64,3 +72,4 @@ if ($settings -and (Test-Path -LiteralPath $settings)) {
 }
 if (-not $complete) { exit 1 }
 Write-Host 'Alienware Tools was removed.'
+Write-Host 'DONE. Type nothing else. You can close this window.'

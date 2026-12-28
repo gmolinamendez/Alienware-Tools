@@ -31,11 +31,7 @@ $old = "$destination.old"
 foreach ($folder in $destination, $new, $old) {
     if (Test-Link $folder) { throw "$folder is a link or junction. Remove it first." }
 }
-foreach ($leftover in $new, $old) {
-    if ((Test-Path -LiteralPath $leftover) -and -not (Remove-Tree $leftover)) {
-        throw "$leftover is left from an earlier run and could not be removed. Close what uses it and run this again."
-    }
-}
+foreach ($leftover in $new, $old) { Clear-Leftover $leftover }
 New-Item -ItemType Directory -Path $new | Out-Null
 foreach ($name in @($PackageFiles) + 'SHA256SUMS') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $new
@@ -64,3 +60,4 @@ if (-not $RehearsalFolder) {
     $shortcut.Save()
 }
 Write-Host "Installed to $destination"
+Write-Host 'DONE. Type nothing else. You can close this window.'

@@ -119,6 +119,15 @@ function Remove-Tree([string]$folder) {
     return -not $left
 }
 
+# Removes what an earlier run left. What cannot be removed, such as a junction, is moved to a free
+# name, so that it blocks nothing.
+function Clear-Leftover([string]$folder) {
+    if (-not (Test-Path -LiteralPath $folder) -or (Remove-Tree $folder)) { return }
+    $aside = "$folder.left-$([guid]::NewGuid().ToString('N').Substring(0, 8))"
+    Move-Aside $folder $aside
+    Write-Host "Not everything could be removed. Delete this folder yourself: $aside"
+}
+
 function Test-Link([string]$path) {
     return (Test-Path -LiteralPath $path) -and
         ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)

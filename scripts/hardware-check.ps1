@@ -360,5 +360,6 @@ finally {
         Write-Host 'The result file could not be written. The results follow:'
         Write-Host $text
     }
+    if (-not $failed) { Write-Host 'DONE. Type nothing else. You can close this window.' }
 }
 if ($failed) { exit 1 }

@@ -28,8 +28,6 @@ pub mod overview {
         "The speed of the fastest fan, in turns per minute. Faster fans are usually louder.";
     pub const TEMPERATURE_HISTORY: &str =
         "Recent temperatures of each sensor. Use it to see if heat is rising or falling.";
-    pub const POWER_MODE: &str =
-        "The setting that balances speed, heat and fan noise. This page only shows it.";
     pub const G_MODE: &str =
         "The computer's maximum setting: fans at full speed and faster performance. It is loud.";
     pub const FAN: &str = "How fast this fan spins. A percentage compares it with the highest \
@@ -170,7 +168,8 @@ pub mod profiles {
     pub const PRIORITY: &str = "Marks this as the priority profile.";
     pub const DIM_LIGHTS: &str = "Makes the lights darker while this profile is used.";
     pub const SOFTWARE_EFFECTS: &str = "Allows effects run by the app while this profile is used.";
-    pub const KEEP_FAN_SETTINGS: &str = "Saves fan settings as part of this profile.";
+    pub const KEEP_CHOICE: &str =
+        "Keeps this choice in the profile. The computer does not change now.";
     pub const REFRESH_RATE: &str = "The screen refresh rate used with this profile.";
     pub const TRIGGERS: &str =
         "Chooses when this profile turns on, for example on battery or with an app.";
@@ -182,7 +181,6 @@ pub mod profiles {
     pub const NAME: &str = "The name of this profile. Press Enter or leave the field to rename it.";
     pub const PLUGGED_IN: &str =
         "The power mode this profile keeps for when the computer is plugged in.";
-    pub const ON_BATTERY: &str = "The power mode this profile keeps for battery power.";
     pub const RESET_LIGHTS: &str =
         "Removes the light colours this profile keeps. You are asked first.";
     pub const SAVE: &str = "Writes your changes to the settings file, so they are there next time.";

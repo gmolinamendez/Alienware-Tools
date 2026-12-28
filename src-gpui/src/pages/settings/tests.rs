@@ -74,15 +74,20 @@ fn labels_needing(needs: &[Need]) -> Vec<&'static str> {
 #[gpui_kit::test]
 fn each_scenario_locks_the_rows_it_takes_away(cx: &mut TestAppContext) {
     use MockScenario as S;
-    let administrator = [Need::Administrator];
+    let administrator = [Need::Administrator, Need::Overclocking];
     let cases: [(S, &[Need]); 5] = [
         (S::Normal, &[]),
-        (S::NoFanDevice, &[Need::Fans]),
+        (S::NoFanDevice, &[Need::Fans, Need::Overclocking]),
         (S::NoLightDevice, &[Need::Lights]),
         (S::NotAdministrator, &administrator),
         (
             S::Unavailable,
-            &[Need::Fans, Need::Lights, Need::Administrator],
+            &[
+                Need::Fans,
+                Need::Lights,
+                Need::Administrator,
+                Need::Overclocking,
+            ],
         ),
     ];
     for (scenario, lost) in cases {
@@ -103,7 +108,12 @@ fn each_scenario_locks_the_rows_it_takes_away(cx: &mut TestAppContext) {
 fn every_row_that_needs_hardware_is_locked_while_checking() {
     assert_eq!(
         locked_rows(Hardware::default()),
-        labels_needing(&[Need::Fans, Need::Lights, Need::Administrator])
+        labels_needing(&[
+            Need::Fans,
+            Need::Lights,
+            Need::Administrator,
+            Need::Overclocking,
+        ])
     );
 }
 
@@ -113,6 +123,7 @@ fn unsafe_lighting_is_its_own_state_without_a_retry() {
     let hardware = Hardware {
         fans: FanSide::Ready,
         lights,
+        ..Hardware::default()
     };
 
     assert_eq!(lights, LightSide::Unsafe);
@@ -129,6 +140,7 @@ fn a_failed_read_locks_its_rows_and_offers_a_retry() {
     let hardware = Hardware {
         fans: FanSide::from_probe(Err(&BackendError::Busy)),
         lights: LightSide::Ready,
+        ..Hardware::default()
     };
 
     assert!(hardware.lock_reason(Need::Fans).is_some());
@@ -202,9 +214,9 @@ fn arrows_move_through_the_sections_and_stop_at_the_ends(cx: &mut TestAppContext
     });
     cx.run_until_parked();
 
-    cx.simulate_keystrokes("up down down");
+    cx.simulate_keystrokes("up down down down");
 
-    // Only Monitoring and About have rows to show, so two presses reach the end.
+    // Monitoring, Cooling and About have rows to show: the end is three rows down.
     page.update(cx, |page, _| assert_eq!(page.section, Section::About));
 }
 
@@ -301,6 +313,20 @@ fn monitoring_that_is_off_can_be_turned_on_again(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_page_says_it_saves_by_itself_only_when_it_can(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::Normal, cx);
+    page.update(cx, |page, cx| assert_eq!(page.about_saving(cx), None));
+
+    let folder = std::env::temp_dir().join(format!("alien-saves-{}", std::process::id()));
+    cx.executor().allow_parking();
+    cx.update(|_, cx| service::init(Some(Store::new(folder.clone())), cx));
+    cx.run_until_parked();
+
+    page.update(cx, |page, cx| assert!(page.about_saving(cx).is_some()));
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[gpui_kit::test]
 fn a_file_that_cannot_be_used_blocks_changes(cx: &mut TestAppContext) {
     let folder = std::env::temp_dir().join(format!("alien-settings-{}", std::process::id()));
     assert!(std::fs::create_dir_all(&folder).is_ok());
@@ -350,6 +376,7 @@ fn only_rows_with_an_effect_are_listed() {
         [
             "Read temperatures and fan speeds",
             "Update every",
+            "Overclocking controls",
             "About this app",
             "Version",
             "License",
@@ -388,4 +415,46 @@ fn a_comma_typed_into_the_interval_is_not_dropped(cx: &mut TestAppContext) {
             assert_eq!(interval.milliseconds(), milliseconds, "{typed}");
         });
     }
+}
+
+fn fans_page(cx: &mut TestAppContext) -> &mut VisualTestContext {
+    let (fans, cx) = cx.add_window_view(crate::pages::fans::Page::new);
+    fans.update(cx, |fans, cx| fans.open_custom(cx));
+    cx.run_until_parked();
+    cx
+}
+
+#[gpui_kit::test]
+fn the_switch_brings_the_overclocking_card_and_takes_it_away(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(cx);
+        crate::backend::init_with_writer(Arc::new(MockBackend::default()), cx);
+        service::init(None, cx);
+    });
+    cx.run_until_parked();
+    let (settings, _) = cx.add_window_view(Page::new);
+    // Control is on before the switch is.
+    cx.update(|cx| {
+        service::single_copy_held(cx);
+        service::send(Request::EnableControl, cx);
+    });
+    cx.run_until_parked();
+    let toggle = |on: bool, cx: &mut TestAppContext| {
+        settings.update(cx, |page, cx| {
+            page.show(Section::Cooling, cx);
+            page.set_toggle(Toggle::Overclocking, on, cx);
+        });
+        cx.run_until_parked();
+    };
+
+    toggle(true, cx);
+    let mut window = cx.clone();
+    let fans = fans_page(&mut window);
+    assert!(fans.debug_bounds("overclocking-card").is_some());
+    assert!(fans.debug_bounds("enable-again").is_some());
+
+    toggle(false, cx);
+    fans.run_until_parked();
+    assert!(fans.debug_bounds("overclocking-card").is_none());
 }

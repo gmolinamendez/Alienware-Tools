@@ -45,7 +45,6 @@ impl Page {
         let reveal = &self.reveals.strip;
         let header = reveal.block("reveal-apply", window, cx);
         let refusal = refusal.map(|reason| note(reason, cx));
-        let locked = note(NO_WRITES, cx);
         let theme = cx.theme();
         div()
             .id("editor-strip")
@@ -71,10 +70,9 @@ impl Page {
                     .child(heading("Colour"))
                     .child(apply),
             )
-            // Below the button: beside it, these lines would be squeezed to
+            // Below the button: beside it, this line would be squeezed to
             // nothing.
             .children(refusal)
-            .child(locked)
             .map(|strip| match body {
                 Some(body) => strip.child(body),
                 None => strip.child(note("Select a zone to choose its colour.", cx)),
@@ -179,7 +177,15 @@ impl Page {
                     .child(add)
                     .child(remove),
             )
-            .child(effect.w(sizes::SELECT_WIDTH).child(choice))
+            .child(
+                effect
+                    .w(sizes::SELECT_WIDTH)
+                    .flex()
+                    .flex_col()
+                    .gap(SPACE_1)
+                    .child("Effect")
+                    .child(choice),
+            )
             .when(chain.is_timed(), |editor| {
                 editor.child(
                     timing

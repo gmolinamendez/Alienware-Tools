@@ -14,7 +14,6 @@ use crate::components::card::{CardState, card};
 use crate::components::explain::{Explain, explain};
 use crate::components::explanations::overview as texts;
 use crate::components::meter::{Level, meter};
-use crate::components::power_mode::PowerModeOption;
 use crate::service::Request;
 use crate::theme::size::*;
 
@@ -69,13 +68,6 @@ impl Page {
 
 fn cooling_summary(read: &Thermal, cx: &mut App) -> AnyElement {
     let snapshot = &read.snapshot;
-    let mode = snapshot.power_mode.as_ref().map_or_else(
-        || "--".to_owned(),
-        |mode| {
-            let option = PowerModeOption::from_raw(mode.raw);
-            option.plain_name.to_string()
-        },
-    );
     let supported = read.capabilities.map(|known| known.g_mode);
     let g_mode = match (supported, snapshot.g_mode) {
         (Some(false), _) => "Not supported",
@@ -105,7 +97,6 @@ fn cooling_summary(read: &Thermal, cx: &mut App) -> AnyElement {
         .flex()
         .flex_col()
         .gap(SPACE_3)
-        .child(explained_fact("Power mode", mode, texts::POWER_MODE, cx))
         .child(explained_fact(
             "G-Mode",
             g_mode.to_owned(),

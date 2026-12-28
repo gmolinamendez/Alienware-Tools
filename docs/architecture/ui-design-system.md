@@ -27,11 +27,11 @@ home in the five tabs; the placement given is a proposal.
 | Per fan, choose which sensors drive it | Fans, sensor list | Checkbox per sensor |
 | Edit the fan curve per fan and sensor | Fans, curve editor | Section 5 |
 | Remove all curves for the selected fan | Fans, curve toolbar | Confirmed |
-| Power mode: BIOS modes, G-Mode (Manual only through curves) | Fans, mode bar; Overview (display only) | G-Mode only if supported |
+| Power mode: BIOS modes, G-Mode (Manual only through curves) | Fans, mode bar; Overview, four choices | G-Mode only if supported |
 | Rename a power mode (not Manual, not G-Mode) | Fans, mode bar menu | |
 | Separate power mode on AC and on battery | Fans, mode bar | Backend field `powerStageDC` |
 | CPU boost mode, AC and battery | Fans, Processor card. **Flag** (Windows setting, not fan) | Off, Enabled, Aggressive, Efficient, Efficient aggressive |
-| CPU temperature limit (TCC), in °C | Fans, Overclocking card. **Flag** | Range `maxTCC - maxOffset` to `maxTCC`. The device reports only the maximum, so the minimum is an estimate (maximum - 15, or the current value if lower) until a refused write names it |
+| CPU temperature limit (TCC), in °C | Fans, Overclocking card. **Flag** | Range `maxTCC - maxOffset` to `maxTCC`. The device reports only the maximum: until a refused write names the range, the value is typed and no lowest value is guessed. A slider covers the range afterwards |
 | XMP memory profile | Fans, Overclocking card. **Flag** | 0, 1 or 2 |
 | Maximum boost calibration, stoppable | Fans, curve toolbar | Takes minutes; drives the fan |
 | Restore default boost | Fans, curve toolbar | Sets the fan's maximum boost to 100 |
@@ -349,7 +349,7 @@ still reports control.
 
 ```
 | tile CPU | tile GPU | tile Board | tile Fans |        row A
-| power mode                                   |        row B
+| four choices                                 |        row B
 | temperature history (8 cols)   | cooling summary |    row C
 | lighting summary               | (4 cols)        |    row D
 ```
@@ -360,18 +360,21 @@ still reports control.
 | Row C and D left | width 828 | width 1240 |
 | Right column | 408 wide | 616 wide |
 
-The power mode comes second because it matters most; the page scrolls.
+The four choices come second because they matter most; the page scrolls.
 
-The power mode card shows only the mode the computer is in: its name, one sentence and the three
-estimated ratings (section 4.2), then "Change it on Fans." Nothing in it can be pressed. A mode
-the computer did not report is said in words, never guessed.
+The "Power mode" card holds the four choices of the Fans tab (section 4.2), with the same one
+confirmation and result line. Under the cards, "Now:" names the mode the computer is in, also when
+it is none of the four. Below it, three short bars rate that mode for noise, performance and heat
+out of 5, marked "Estimated" (section 4.2); there are none for Maximum fans, your own curves, a mode
+without an estimate or an old reading. "Custom" goes to the Fans tab with its Custom part open. Before the first
+reading the card shows why it has nothing yet, and no choice.
 
 A temperature tile says in words how the value stands, with the meter thresholds (section 3):
 "Normal", "Warm" from 80 °C, "Hot" from 95 °C, the last two also with colour and an icon. An
 old value gets no such word. "… Internal Thermistor" is shortened on the tile and given in full
 with its explanation. A sensor that never had a reading gets no tile.
 
-Cooling summary: power mode, G-Mode, each fan with RPM and meter. Lighting summary: device
+Cooling summary: G-Mode, each fan with RPM and meter. Lighting summary: device
 count; lights on/off, brightness and effects once they can be read. Both link to their tab.
 
 ### 4.2 Fans
@@ -482,6 +485,14 @@ says what to change, in the user's words, not the write guard's.
 | Detail | two columns of 472: general, operations / triggers, applications | two columns of 740 |
 
 Device effects is a section under the general column.
+
+**Power and fans.** A profile keeps one cooling choice, shown as the four cards of the Fans tab,
+two by two: Quiet, Balanced, Maximum fans, Custom. The marked card is what the profile keeps,
+never what the computer is doing, and picking one changes nothing on the computer. Until a choice
+is made no card is marked and the page asks for one. Quiet and Balanced set the plugged-in mode
+and leave the profile's curves where they are. Custom opens the plugged-in mode menu and lists the
+profile's curves, or says that the shared ones are used. No battery mode is offered until it can
+be applied.
 
 ### 4.5 Settings
 
@@ -613,9 +624,12 @@ opens under Custom and can be closed again; running user curves open it.
 fan settings. Opening the app puts it back and applies nothing. A damaged one, or one whose sensor
 has moved, is named on the page, left out, and kept in the file until a new curve takes its place.
 
-**First version.** The
-Overclocking card is hidden and the CPU boost Apply is locked with "Changing this is not available
-yet.", until the app can write them. Curve Apply is locked while a fan has no curve.
+**First version.** Curve Apply is locked while a fan has no curve.
+
+**CPU settings.** The Overclocking card shows only with the setting on, on a computer that has a
+temperature limit or XMP. Each of its confirmations says that the value stays after control is
+turned off, that whether it stays after a restart is not known, and how to put the old value back.
+The old value is remembered while the app runs.
 
 **Power mode menu.** The modes the machine reports, without Manual: manual fan mode is reached only
 through Maximum fans and curves. While curves run nothing is preselected.
@@ -829,9 +843,8 @@ override every other rule in this document, including the pause-when-hidden rule
   notification says why: "Cooling control was turned off before sleep." or "Cooling control was
   turned off on battery power."
 
-**Applying a curve** asks first and needs a normal power mode to go back to (6.1). Until the
-service writes them, the Apply buttons for CPU boost mode, TCC and XMP stay locked while control is
-on, with the tooltip "Not ready yet".
+**Applying a curve** asks first and needs a normal power mode to go back to (6.1). The CPU boost
+Apply needs a mode for both supplies, and is locked while a boost write runs.
 
 **Turning off "Read temperatures and fan speeds"** (Settings) while cooling control is enabled
 first turns control off through disable. Monitoring stops only after the computer has left manual

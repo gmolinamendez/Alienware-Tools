@@ -1,7 +1,7 @@
 //! Runs an external program directly, never through a shell, with a time
 //! limit and a size limit on its output.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -9,6 +9,10 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
+
+mod environment;
+
+pub(crate) use environment::windows_folder;
 
 const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(10);
 
@@ -77,8 +81,6 @@ type Slot = Arc<()>;
 pub(crate) struct ProcessRunner {
     limits: ProcessLimits,
     slot: Slot,
-    /// When set, the program sees these variables and no others.
-    environment: Option<Vec<(&'static str, OsString)>>,
 }
 
 impl ProcessRunner {
@@ -86,19 +88,11 @@ impl ProcessRunner {
         Self {
             limits,
             slot: Arc::new(()),
-            environment: None,
         }
     }
 
-    /// Keeps the caller's environment from steering the program.
-    pub fn with_environment(self, variables: Vec<(&'static str, OsString)>) -> Self {
-        Self {
-            environment: Some(variables),
-            ..self
-        }
-    }
-
-    /// Runs `program` with `args` and collects its output.
+    /// Runs `program` with `args` and collects its output. The program sees
+    /// only Windows' own variables, with its own folder as current folder.
     ///
     /// The program is killed if it breaks a limit, and the call does not wait
     /// for it to die. Processes it started itself are not killed.
@@ -118,7 +112,7 @@ impl ProcessRunner {
         let slot = Arc::clone(&self.slot);
 
         let started = Instant::now();
-        let mut child = spawn(program, args, self.environment.as_deref())?;
+        let mut child = spawn(program, args)?;
         let result = self.collect(&mut child, started, &slot);
         if result.is_err() {
             stop(child, slot);
@@ -170,20 +164,18 @@ impl ProcessRunner {
     }
 }
 
-fn spawn<A: AsRef<OsStr>>(
-    program: &Path,
-    args: &[A],
-    environment: Option<&[(&'static str, OsString)]>,
-) -> Result<Child, ProcessError> {
+fn spawn<A: AsRef<OsStr>>(program: &Path, args: &[A]) -> Result<Child, ProcessError> {
     let mut command = Command::new(program);
     command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    if let Some(variables) = environment {
-        command.env_clear();
-        command.envs(variables.iter().map(|(name, value)| (name, value)));
+        .stderr(Stdio::piped())
+        .env_clear()
+        .envs(environment::system_variables());
+    // An absolute program always has one.
+    if let Some(folder) = program.parent() {
+        command.current_dir(folder);
     }
     hide_console_window(&mut command);
     command.spawn().map_err(|source| ProcessError::Spawn {

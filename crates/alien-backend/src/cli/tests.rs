@@ -345,3 +345,76 @@ fn the_longest_read_allows_two_process_timeouts() {
 
     assert!(backend.max_read_time() >= Duration::from_secs(60));
 }
+
+/// Thirteen sensors, as on the machine where one reported 830835595.
+fn thirteen_sensors(second: &str) -> String {
+    let mut text = String::from(
+        "Supported hardware (1) detected, 0 fans, 13 sensors, 4 power states.\n\
+         CPU Internal Thermistor: 54\n",
+    );
+    text.push_str(&format!("GPU Internal Thermistor: {second}\n"));
+    for index in 0..11 {
+        text.push_str(&format!("ESIF sensor {index}: 40\n"));
+    }
+    text.push_str("Power mode: Level 160 (a0)\nG-mode is Off");
+    text
+}
+
+#[test]
+fn one_implausible_temperature_leaves_the_others() -> Result<(), BackendError> {
+    let bad = ["830835595", "99999999999999999999", "151", "0", "-1", "-40"];
+    for value in bad {
+        let snapshot = fan_output::parse_snapshot(&thirteen_sensors(value))?;
+
+        let read: Vec<bool> = snapshot
+            .temperatures
+            .iter()
+            .map(|sensor| sensor.temperature.is_some())
+            .collect();
+        let expected: Vec<bool> = (0..13).map(|index| index != 1).collect();
+        assert_eq!(read, expected, "{value}");
+    }
+    for value in ["1", "150"] {
+        let snapshot = fan_output::parse_snapshot(&thirteen_sensors(value))?;
+
+        let second = snapshot.temperatures.get(1);
+        assert!(second.is_some_and(|sensor| sensor.temperature.is_some()));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_temperature_that_is_not_a_number_is_still_an_error() {
+    let result = fan_output::parse_snapshot(&thirteen_sensors("hot"));
+
+    assert!(matches!(result, Err(BackendError::UnexpectedOutput(_))));
+}
+
+#[test]
+fn implausible_fan_and_memory_values_are_no_reading() -> Result<(), BackendError> {
+    let text = "Supported hardware (1) detected, 2 fans, 0 sensors, 4 power states, TCC, XMP.
+Fan CPU 0 RPM: 830835595
+Fan GPU 1 RPM: 2100
+Fan CPU 0 Max. RPM: 99999999999999999999
+Fan GPU 1 Max. RPM: 5000
+Fan CPU 0 boost: 256
+Fan GPU 1 boost: 40
+Fan CPU 0 boost: 0
+Fan GPU 1 boost: 830835595
+Power mode: Level 160 (a0)
+G-mode is Off
+Current TCC is 100 (max 200)
+Current XMP profile is 830835595";
+
+    let snapshot = fan_output::parse_snapshot(text)?;
+
+    let values: Vec<_> = snapshot
+        .fans
+        .iter()
+        .map(|fan| (fan.rpm, fan.max_rpm, fan.boost, fan.raw_boost))
+        .collect();
+    let other_fan = (Some(Rpm::new(2100)), Some(Rpm::new(5000)), None, None);
+    assert_eq!(values, [(None, None, None, Some(0)), other_fan]);
+    assert_eq!((snapshot.tcc, snapshot.xmp_profile), (None, None));
+    Ok(())
+}

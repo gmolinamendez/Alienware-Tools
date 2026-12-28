@@ -174,3 +174,22 @@ fn a_hurried_write_that_is_not_read_back_forgets_nothing() -> TestResult {
     assert_eq!(rig.control.known_state().codes, codes(&right));
     Ok(())
 }
+
+/// A sleep during a start: the switch to manual mode may not have landed, so a
+/// refused `setpower` leaves the mode from before, which is no sign that the
+/// index leads there.
+#[test]
+fn a_hurried_write_over_an_unread_mode_forgets_nothing() -> TestResult {
+    let right = [(1, 0xa0), (2, 0xa1)];
+    let rig = rig(|_| {});
+    rig.control.recall(saved(&right));
+    let (permit, _) = rig.control.enable(false)?;
+    rig.control.set_power_mode(&permit, 2)?;
+    rig.control.sleep_is_coming();
+    rig.machine().refuses_power = true;
+
+    let _ = rig.control.restore_urgently(rig.control.revoke(), true);
+
+    assert_eq!(rig.control.known_state().codes, codes(&right));
+    Ok(())
+}

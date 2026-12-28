@@ -14,6 +14,7 @@ use gpui_kit::{Context, Entity, Subscription};
 
 use self::presses::Presses;
 
+pub(crate) use presses::forget as forget_press;
 pub(crate) use request::request_for;
 
 /// Where "Custom" leads from the panel's page.

@@ -9,6 +9,7 @@ use gpui_kit::{AnyElement, App, Context, SharedString, Window, div};
 use super::Page;
 use super::apply_words::{confirm_line, result_line};
 use super::detail::{column, note, row, section};
+use crate::choice_panel::forget_press;
 use crate::components::button::secondary_button;
 use crate::components::confirm::{Confirmation, confirm};
 use crate::components::explain::explain;
@@ -114,6 +115,7 @@ impl Page {
             return;
         };
         self.using.problem = None;
+        forget_press(cx);
         service::send(Request::ForgetLastWrite, cx);
         if on {
             service::send(Request::ApplyProfile { name }, cx);

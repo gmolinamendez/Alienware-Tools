@@ -201,6 +201,9 @@ A device that leaves between that status and the write can crash the tool, becau
 | Memory XMP profile | `alienfan-cli getxmp` / `Control::GetXMP` | `i32`, **profile index** | `0` (off), `1` (XMP1), `2` (XMP2); **`-1` if `!isXMP`** | `MemoryOCControl` sub `2`. | `alienfan-tools/alienfan-cli/alienfan-cli.cpp:316-319`; `alienfan-tools/alienfan-SDK_v2/alienfan-SDK.cpp:324-328` |
 | RGB device, light & zone inventory | `alienrgb-cli lowlevel status` (only when the registry lists a device) | Low-level: decimal VID/PID, `APIv2..APIv8`, light IDs (`u8`), flags, 16-bit zone IDs. High-level: LFX 3D position (**cm**) + RGBA (`0..255`). | `0..N` devices | Low-level `status` is side-effect-free on USB HID; high-level `LFXUtilC::GetStatus()` invokes `LFX_Update()` first (`alien-LFX/LFXUtil.cpp:148`). | `alienrgb-cli/alienrgb-cli.cpp:284-307`; `alien-LFX/LFXUtil.cpp:137-186`; `alien-LFX/LFXDecl.h:209-238` |
 
+The app treats a value that does not fit or is not plausible as no reading for that value alone:
+temperatures outside 1..150 °C, fan speeds above 20000 RPM, boost above 255, a TCC maximum above 150 and an XMP profile above 2.
+
 ---
 
 ## 5. Configuration & Profile Storage (Registry & Files)

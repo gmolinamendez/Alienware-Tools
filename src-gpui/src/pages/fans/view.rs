@@ -11,7 +11,7 @@ use super::apply::{cooling, write_line};
 use super::draft::Command;
 use super::summary::summary;
 use super::{Data, Page};
-use crate::components::banner::{BannerKind, banner};
+use crate::components::banner::{BannerKind, banner, monitoring_off};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
 use crate::components::empty::empty_state;
@@ -20,7 +20,6 @@ use crate::components::explanations::fans as texts;
 use crate::service::{self, Request, Setting};
 use crate::theme::size::*;
 
-const MONITORING_OFF: &str = "Monitoring is off";
 const SIDE_WIDTH: Pixels = px(280.);
 const WIDE_SIDE_WIDTH: Pixels = px(360.);
 const NARROW_SIDE_WIDTH: Pixels = px(200.);
@@ -119,7 +118,7 @@ impl Page {
         }
         if !self.monitoring {
             // Nothing is read, so there is nothing to retry.
-            return Some(banner(BannerKind::Info, MONITORING_OFF, None, cx).into_any_element());
+            return Some(monitoring_off(cx));
         }
         let message = match (&self.failure, &self.age) {
             (Some(error), _) => format!("Last read failed: {error}. Values shown are old."),
@@ -284,8 +283,7 @@ impl Page {
 
     fn without_data(&self, cx: &mut Context<Self>) -> impl IntoElement {
         if !self.monitoring && self.failure.is_none() {
-            let detail = "Turn monitoring on in Settings to read the fans.";
-            return empty_state(IconName::Fan, MONITORING_OFF, detail, cx).into_any_element();
+            return div().children(self.stale_banner(cx)).into_any_element();
         }
         let Some(error) = &self.failure else {
             let loading = |title: &'static str, cx: &Context<Self>| {

@@ -7,7 +7,7 @@ use gpui_kit::{AnyElement, App, Context, Div, Pixels, SharedString, Window, div,
 use super::Page;
 use super::chart::{history_chart, slot_color};
 use super::data::{Problem, SENSOR_SLOTS, Thermal, fan_summary};
-use crate::components::banner::{BannerKind, banner};
+use crate::components::banner::{BannerKind, banner, monitoring_off};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
 use crate::components::explain::explain;
@@ -34,7 +34,8 @@ const WIDE: Heights = Heights {
 
 const NEEDS_ADMINISTRATOR: &str = "Fan data needs administrator";
 const NO_FANS: &str = "No supported fan hardware";
-const MONITORING_OFF: &str = "Monitoring is off. Turn it on in Settings.";
+/// What a card says while monitoring is off; the banner says why, once.
+const NO_READING: &str = "No reading";
 
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -85,12 +86,6 @@ fn word(level: Level) -> &'static str {
         Level::Warm => "Warm",
         Level::Hot => "Hot",
     }
-}
-
-/// "CPU Internal Thermistor" is "CPU" on a tile. Other names are shown as the
-/// machine gives them, cut off if they do not fit.
-fn short_name(name: &str) -> &str {
-    name.strip_suffix(" Internal Thermistor").unwrap_or(name)
 }
 
 /// What a screen reader says for a temperature tile: "CPU, 54 °C. Normal".
@@ -160,9 +155,7 @@ impl Page {
         }
         if !self.monitoring {
             // Nothing is read, so there is nothing to retry.
-            self.thermal.as_ref()?;
-            let kind = BannerKind::Info;
-            return Some(banner(kind, MONITORING_OFF, None, cx).into_any_element());
+            return Some(monitoring_off(cx));
         }
         let message = match self.problem? {
             Problem::Unavailable => "Hardware tool not found",
@@ -183,12 +176,12 @@ impl Page {
         cx: &mut Context<Self>,
     ) -> Option<CardState> {
         Some(match self.thermal() {
-            None if !self.monitoring => CardState::Empty(MONITORING_OFF.into()),
+            None if !self.monitoring => CardState::Empty(NO_READING.into()),
             None => CardState::Loading,
             Some(Ok(_)) => return None,
             Some(Err(Problem::NoDevice)) => CardState::Empty(NO_FANS.into()),
             Some(Err(Problem::NotAdministrator)) => CardState::Empty(NEEDS_ADMINISTRATOR.into()),
-            Some(Err(_)) if !self.monitoring => CardState::Empty(MONITORING_OFF.into()),
+            Some(Err(_)) if !self.monitoring => CardState::Empty(NO_READING.into()),
             Some(Err(_)) => CardState::Error {
                 message: "Fan data could not be read".into(),
                 retry: self.retry_button(retry_id, "Retry", texts::RETRY, || Request::Refresh, cx),
@@ -276,7 +269,7 @@ impl Page {
             _ => "No reading".to_owned(),
         };
         Metric {
-            label: short_name(place.name()).to_owned().into(),
+            label: place.label().to_owned().into(),
             series: slot_color(slot, cx),
             value: value.map(|degrees| format!("{degrees:.0}").into()),
             unit: "°C".into(),
@@ -308,7 +301,7 @@ impl Page {
 
     fn history_card(&self, plot: Pixels, cx: &App) -> AnyElement {
         let state = match self.thermal() {
-            None if !self.monitoring => CardState::Empty(MONITORING_OFF.into()),
+            None if !self.monitoring => CardState::Empty(NO_READING.into()),
             None => CardState::Loading,
             _ if self
                 .history
@@ -342,10 +335,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_temperature_is_said_in_words_and_long_names_are_short() {
+    fn a_temperature_is_said_in_words() {
         let said = |degrees| word(Level::for_temperature(degrees));
         assert_eq!([said(54), said(80), said(95)], ["Normal", "Warm", "Hot"]);
-        assert_eq!(short_name("CPU Internal Thermistor"), "CPU");
-        assert_eq!(short_name("ESIF sensor 0"), "ESIF sensor 0");
     }
 }

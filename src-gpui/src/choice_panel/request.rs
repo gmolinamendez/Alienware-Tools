@@ -46,6 +46,11 @@ pub(crate) fn request_for(choice: SimpleChoice, cx: &App) -> Option<Result<Reque
     if let Some(why) = held_back(control.phase()).filter(|_| choice != SimpleChoice::Custom) {
         return Some(Err(why));
     }
+    if let Some(why) = service.read(cx).turn_on_blocked()
+        && choice != SimpleChoice::Custom
+    {
+        return Some(Err(why));
+    }
     let mode = |code| {
         state_of(control, capabilities.power_state_count, code)
             .map(|index| Request::ApplyPowerMode { index })

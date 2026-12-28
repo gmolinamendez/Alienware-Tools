@@ -4,8 +4,8 @@ use std::collections::VecDeque;
 
 use alien_backend::BackendError;
 use alien_core::{
-    Capabilities, FanReading, LightingInventory, Rpm, TemperatureReading, ThermalSnapshot,
-    featured_sensors,
+    Capabilities, FanReading, LightingInventory, Rpm, SensorKind, TemperatureReading,
+    ThermalSnapshot, featured_sensors,
 };
 
 use crate::service::{Lighting, Telemetry};
@@ -121,6 +121,7 @@ impl Series {
 pub struct Slot {
     /// `None` until a sensor was read into this place.
     name: Option<String>,
+    kind: Option<SensorKind>,
     pub series: Series,
 }
 
@@ -134,13 +135,24 @@ impl Slot {
         self.name.as_deref().unwrap_or("Temperature")
     }
 
+    /// "CPU" or "GPU" for a sensor recognised as that, whatever the machine
+    /// calls it; otherwise its own name.
+    pub fn label(&self) -> &str {
+        match self.kind {
+            Some(SensorKind::Processor) => "CPU",
+            Some(SensorKind::Graphics) => "GPU",
+            Some(SensorKind::Other) | None => self.name(),
+        }
+    }
+
     /// Starts a new series if another sensor takes the place, so that no
     /// reading ever shows under another sensor's name.
-    fn record(&mut self, sensor: Option<&TemperatureReading>) {
+    fn record(&mut self, sensor: Option<&TemperatureReading>, kind: Option<SensorKind>) {
         if let Some(sensor) = sensor
             && self.name.as_deref() != Some(sensor.name.as_str())
         {
             self.name = Some(sensor.name.clone());
+            self.kind = kind;
             self.series = Series::default();
         }
         self.series
@@ -151,7 +163,7 @@ impl Slot {
 #[derive(Default)]
 pub struct History {
     pub slots: [Slot; SENSOR_SLOTS],
-    /// Speed of the fastest fan, percent of its BIOS maximum.
+    /// Speed of the fastest fan, percent of the listed maximum.
     pub fans: Series,
 }
 
@@ -160,7 +172,8 @@ impl History {
     pub fn record(&mut self, snapshot: Option<&ThermalSnapshot>) {
         let sensors = snapshot.map_or(&[][..], |snapshot| &snapshot.temperatures);
         for (slot, position) in self.slots.iter_mut().zip(featured_sensors(sensors)) {
-            slot.record(position.and_then(|place| sensors.get(place.index)));
+            let sensor = position.and_then(|place| sensors.get(place.index));
+            slot.record(sensor, position.map(|place| place.kind));
         }
         let fastest = snapshot.and_then(|snapshot| {
             let percents = snapshot.fans.iter().filter_map(FanReading::percent_of_max);
@@ -194,11 +207,13 @@ mod tests {
     }
 
     #[test]
-    fn each_tile_carries_its_sensors_own_name() {
+    fn a_recognised_sensor_is_called_cpu_or_gpu_and_keeps_its_own_name() {
         let mut history = History::default();
         history.record(read(MockScenario::FourFans).as_ref());
         let names = history.slots.each_ref().map(Slot::name);
+        let labels = history.slots.each_ref().map(Slot::label);
         assert_eq!(names, ["I9 13900HX", "RTX 4090", "ESIF sensor 0"]);
+        assert_eq!(labels, ["CPU", "GPU", "ESIF sensor 0"]);
     }
 
     #[test]

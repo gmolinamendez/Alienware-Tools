@@ -99,6 +99,8 @@ impl Render for ChoicePanel {
         let reasons = SimpleChoice::ALL.map(|choice| request_for(choice, cx).and_then(Result::err));
         // One line under the row instead of the same text on two cards.
         let neither = reasons[..2] == [Some(NOT_LEARNED); 2];
+        // The page's banner says it once for all three.
+        let off = service::state(cx).read(cx).turn_on_blocked();
         let panel = cx.entity();
         let shown = Shown {
             selected: self.selected_choice(cx),
@@ -108,7 +110,7 @@ impl Render for ChoicePanel {
             shown,
             |choice| {
                 let why = reasons[choice as usize]?;
-                Some(if neither && why == NOT_LEARNED {
+                Some(if Some(why) == off || (neither && why == NOT_LEARNED) {
                     Blocked::SaidElsewhere
                 } else {
                     Blocked::Because(why.into())

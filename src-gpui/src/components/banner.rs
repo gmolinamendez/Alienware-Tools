@@ -3,6 +3,8 @@ use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, SharedString, div};
 
+use crate::app::ShowSettings;
+use crate::components::button::secondary_button;
 use crate::theme::{self, size::*};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -10,6 +12,15 @@ pub enum BannerKind {
     Info,
     ControlEnabled,
     Error,
+}
+
+/// The one line a page shows while nothing is read, with the way to change that.
+pub fn monitoring_off(cx: &App) -> AnyElement {
+    let open = secondary_button("open-settings", "Open Settings", cx)
+        .on_click(|_, window, cx| window.dispatch_action(Box::new(ShowSettings), cx))
+        .into_any_element();
+    let message = "Monitoring is off, so nothing is read or changed.";
+    banner(BannerKind::Info, message, Some(open), cx).into_any_element()
 }
 
 /// Full-width strip under the tab bar. A long message wraps and the strip

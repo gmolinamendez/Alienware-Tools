@@ -15,9 +15,8 @@ use super::explanations;
 use crate::theme::{self, size::*};
 
 /// Wide enough for "Performance", so the bars of a card line up.
-const RATING_LABEL_WIDTH: Pixels = px(80.);
 /// One rating with its name and value; three of them fit beside each other.
-const RATING_WIDTH: Pixels = px(240.);
+const RATING_BAR_WIDTH: Pixels = px(96.);
 
 /// A rating from 1 to 5.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -235,7 +234,8 @@ fn estimated_rows(mode_name: &SharedString, rows: [RatingRow; 3], cx: &App) -> i
         .flex()
         .flex_wrap()
         .items_center()
-        .gap(SPACE_4)
+        // Wider than the gaps inside a rating, so each name reads with its bar.
+        .gap(SPACE_5)
         .child(
             div()
                 .text_size(TYPE_LABEL)
@@ -251,9 +251,9 @@ fn estimated_rows(mode_name: &SharedString, rows: [RatingRow; 3], cx: &App) -> i
                 .items_center()
                 .gap(SPACE_2)
                 .text_size(TYPE_LABEL)
-                .child(div().w(RATING_LABEL_WIDTH).flex_shrink_0().child(row.label))
+                .child(row.label)
                 .child(
-                    div().flex_1().min_w_0().child(
+                    div().w(RATING_BAR_WIDTH).child(
                         Progress::new(id.clone())
                             .h(METER_HEIGHT)
                             .color(progress)
@@ -262,14 +262,13 @@ fn estimated_rows(mode_name: &SharedString, rows: [RatingRow; 3], cx: &App) -> i
                     ),
                 )
                 .child(div().flex_shrink_0().child(row.value));
-            let explained = explain(
+            explain(
                 (ElementId::from(id), "explain"),
                 spoken,
                 row.explanation,
                 bar,
             )
-            .tab_stop();
-            div().w(RATING_WIDTH).child(explained)
+            .tab_stop()
         }))
 }
 

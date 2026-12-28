@@ -573,7 +573,7 @@ non-drag alternative and the screen-reader view of the curve.
 **Toolbar.** Sensor name, Undo, Redo, Revert, **Apply** (primary), and a menu: clear all curves
 for this fan, calibrate maximum boost, restore default boost. Deactivating a sensor keeps its
 curve in the draft for the session; legacy does not save inactive curves, so the label says
-"Unused curves are not saved".
+"Switched-off curves are not saved".
 
 Applying curves puts the computer in Manual mode. A note under the editor says so while the mode is
 not Manual: "Apply switches to Manual mode, which the app watches."

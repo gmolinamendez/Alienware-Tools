@@ -88,7 +88,7 @@ pub struct Page {
     /// Whether the saved curves are in the draft.
     restored: bool,
     /// What could not be put back, as said on the page.
-    not_restored: Vec<String>,
+    not_restored: Vec<saved::Problem>,
     /// Power state picked in the mode bar. Nothing is applied.
     chosen_state: Option<usize>,
     mode_menu: Option<ModeMenu>,

@@ -11,6 +11,13 @@ use super::draft::Draft;
 use crate::service::{self, Request};
 use crate::theme::size::*;
 
+/// Something saved that the page could not put back.
+pub(super) struct Problem {
+    /// Fan and sensor, where the file says.
+    place: Option<(usize, usize)>,
+    pub(super) line: String,
+}
+
 impl Draft {
     /// Puts each saved curve where it was, and says what could not be put back.
     /// Such a curve is kept, so that saving another does not lose it.
@@ -19,7 +26,7 @@ impl Draft {
         saved: &[SavedCurve],
         fans: &[FanReading],
         sensors: &[TemperatureReading],
-    ) -> Vec<String> {
+    ) -> Vec<Problem> {
         let mut problems = Vec::new();
         for entry in saved {
             let fan = fans.get(entry.fan).map(FanReading::name);
@@ -43,7 +50,10 @@ impl Draft {
                     entry.sensor_name
                 ),
             };
-            problems.push(problem);
+            problems.push(Problem {
+                place: Some((entry.fan, entry.sensor)),
+                line: problem,
+            });
             self.kept.push(entry.clone());
         }
         self.select_fan(self.fan);
@@ -78,6 +88,12 @@ impl Draft {
 }
 
 impl Draft {
+    /// Whether a new curve has not yet taken this one's place.
+    pub(super) fn still_stands(&self, problem: &Problem) -> bool {
+        let curve = problem.place.and_then(|place| self.curves.get(&place));
+        !curve.is_some_and(|curve| curve.active)
+    }
+
     /// Whether an edited curve is switched off, and so will not be saved.
     pub(super) fn drops_work(&self) -> bool {
         let untouched = FanCurve::default();
@@ -103,7 +119,8 @@ impl Page {
         let saved = config.config().shared_fans.curves().to_vec();
         let lost = config.lost_curves();
         self.not_restored = self.draft.restore(&saved, fans, sensors);
-        self.not_restored.extend(lost_line(lost));
+        let lost = lost_line(lost).map(|line| Problem { place: None, line });
+        self.not_restored.extend(lost);
         self.restored = true;
         self.sync_table(window, cx);
     }
@@ -121,9 +138,12 @@ impl Page {
     /// What was saved and could not be loaded. In view with Custom closed too.
     pub(super) fn restore_problems(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
         let warning = cx.theme().warning;
-        let lines = self.not_restored.iter().cloned();
-        let lines = lines.map(|line| div().text_color(warning).child(line));
-        (!self.not_restored.is_empty()).then(|| {
+        let lines = self.not_restored.iter();
+        let lines: Vec<_> = lines
+            .filter(|problem| self.draft.still_stands(problem))
+            .map(|problem| div().text_color(warning).child(problem.line.clone()))
+            .collect();
+        (!lines.is_empty()).then(|| {
             div()
                 .debug_selector(|| "curves-not-restored".into())
                 .flex()
@@ -136,7 +156,7 @@ impl Page {
 
 /// Damaged beyond naming: the file does not say which fan or sensor.
 fn lost_line(lost: usize) -> Option<String> {
-    let kept = "The settings file is copied aside before it is next saved.";
+    let kept = "A copy of the old settings file is kept when the app saves.";
     match lost {
         0 => None,
         1 => Some(format!(

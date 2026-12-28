@@ -90,6 +90,11 @@ impl Store {
 
     /// As [`load`](Self::load), and says what had to be left out.
     pub fn load_reporting(&self) -> Result<Option<Loaded>, LoadError> {
+        let bytes = self.read_file()?;
+        bytes.map(|bytes| format::decode(&bytes)).transpose()
+    }
+
+    fn read_file(&self) -> Result<Option<Vec<u8>>, LoadError> {
         folder::refuse_links(&self.folder).map_err(LoadError::Folder)?;
         if !self.folder.try_exists().map_err(LoadError::Read)? {
             return Ok(None);
@@ -110,7 +115,7 @@ impl Store {
         if bytes.len() as u64 > MAX_FILE_BYTES {
             return Err(LoadError::TooLarge);
         }
-        format::decode(&bytes).map(Some)
+        Ok(Some(bytes))
     }
 
     /// Writes a temporary file and then puts it in place of the old one, so
@@ -118,17 +123,26 @@ impl Store {
     pub fn save(&self, config: &AppConfig) -> Result<(), SaveError> {
         let _writer = one_writer();
         let _pin = pin_folder(&self.folder)?;
-        let existing = self.load_reporting().map_err(SaveError::ExistingFile)?;
-        // What could not be read is not in `config`. Keep the file that has it.
-        if existing.is_some_and(|existing| existing.lost_curves > 0) {
-            let backup = self.free_backup().map_err(SaveError::Write)?;
-            fs::copy(self.path(), backup).map_err(SaveError::Write)?;
-        }
+        self.keep_what_is_lost()?;
         let bytes = format::encode(config).map_err(|error| SaveError::Write(error.into()))?;
         if bytes.len() as u64 > MAX_FILE_BYTES {
             return Err(SaveError::TooLarge);
         }
         self.replace_file(&bytes)
+    }
+
+    /// Refuses a file that cannot be used. One with curves that could not be
+    /// read is first copied aside, because the save will not have them.
+    fn keep_what_is_lost(&self) -> Result<(), SaveError> {
+        let Some(old) = self.read_file().map_err(SaveError::ExistingFile)? else {
+            return Ok(());
+        };
+        let existing = format::decode(&old).map_err(SaveError::ExistingFile)?;
+        if existing.lost_curves > 0 {
+            let backup = self.free_backup().map_err(SaveError::Write)?;
+            write_new(&backup, &old).map_err(SaveError::Write)?;
+        }
+        Ok(())
     }
 
     /// Renames the settings file to a free backup name, which it returns. The
@@ -146,8 +160,11 @@ impl Store {
     fn free_backup(&self) -> io::Result<PathBuf> {
         for number in 1..=BACKUP_LIMIT {
             let backup = self.folder.join(format!("{FILE_NAME}.kept-{number}"));
-            if !backup.try_exists()? {
-                return Ok(backup);
+            // A link counts as taken, even one that points nowhere.
+            match fs::symlink_metadata(&backup) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(backup),
+                Err(error) => return Err(error),
+                Ok(_) => {}
             }
         }
         Err(io::ErrorKind::AlreadyExists.into())

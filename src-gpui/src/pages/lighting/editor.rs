@@ -86,10 +86,7 @@ impl Page {
         };
         let toggle = secondary_button("effects-toggle", "Effects", cx)
             .icon(chevron)
-            .on_click(cx.listener(|page, _, _, cx| {
-                page.effects_open = !page.effects_open;
-                cx.notify();
-            }));
+            .on_click(cx.listener(|page, _, window, cx| page.toggle_effects(window, cx)));
         let row = self.reveals.strip.block("reveal-colour", window, cx);
         // Closed, the steps are out of sight, so say that Apply would send them.
         let hidden = (!open).then(|| chain.hidden_effects()).flatten();
@@ -171,6 +168,18 @@ impl Page {
                         .child(div().flex_1().min_w_0().child(controls.length.clone())),
                 )
             })
+    }
+
+    /// Closed, only the colour shows, and it is that of the first step.
+    fn toggle_effects(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.effects_open = !self.effects_open;
+        if !self.effects_open {
+            for draft in self.drafts.values_mut() {
+                draft.select(0);
+            }
+            self.sync_controls(window, cx);
+        }
+        cx.notify();
     }
 
     pub(super) fn change_chain(

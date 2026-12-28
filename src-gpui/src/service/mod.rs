@@ -13,9 +13,11 @@ mod banner;
 mod closing;
 mod config;
 mod control;
+mod draft;
 pub mod instance;
 mod lighting;
 pub mod options;
+pub(crate) mod processes;
 mod telemetry;
 #[cfg(test)]
 mod tests;
@@ -31,6 +33,7 @@ use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task, Window};
 pub use banner::{banner, has_banner};
 pub use config::ConfigState;
 pub use control::{Control, CurveRefusal, LastWrite, Phase, Setting, WriteOutcome};
+pub use draft::{NameDraft, renamed};
 pub use lighting::Lighting;
 pub use telemetry::Telemetry;
 
@@ -55,6 +58,9 @@ pub enum Request {
         shared_fans: Box<FanSettings>,
     },
     SaveConfig,
+    /// A profile name still being typed, or `None` once it is applied or
+    /// dropped. It counts as unsaved, and saving on close applies it.
+    NameDraft(Option<NameDraft>),
     /// Write what the latest failed save was writing.
     RetrySave,
     /// For a file that cannot be used: keep it under another name and save
@@ -111,7 +117,8 @@ impl Global for Handle {}
 pub fn init(store: Option<Store>, cx: &mut App) {
     let backend = crate::backend::backend(cx);
     let writer = crate::backend::writer(cx);
-    let service = cx.new(|cx| Service::new(backend, writer, store, cx));
+    let processes = crate::backend::processes(cx);
+    let service = cx.new(|cx| Service::new(backend, writer, processes, store, cx));
     cx.set_global(Handle(service.clone()));
     let sleeping = service.clone();
     cx.on_system_sleep(move |cx| {
@@ -163,6 +170,7 @@ impl Service {
     fn new(
         backend: Arc<dyn ReadBackend>,
         writer: Option<Arc<dyn ThermalWriter>>,
+        processes: processes::Processes,
         store: Option<Store>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -173,7 +181,7 @@ impl Service {
             telemetry: Telemetry::default(),
             lighting: Lighting::default(),
             control: Control::default(),
-            driver: control::Driver::new(writer),
+            driver: control::Driver::new(writer, processes),
             closing: closing::Closing::default(),
             window_visible: true,
             reading: false,
@@ -209,6 +217,10 @@ impl Service {
                 shared_fans,
             } => self.change_profiles(*profiles, *shared_fans, cx),
             Request::SaveConfig => self.save_config(cx),
+            Request::NameDraft(draft) => {
+                self.config.set_name_draft(draft);
+                cx.notify();
+            }
             Request::RetrySave => self.retry_save(cx),
             Request::KeepOldAndStartNew => self.keep_old_and_start_new(cx),
             Request::EnableControl => self.enable_control(cx),

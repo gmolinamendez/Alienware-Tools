@@ -114,6 +114,7 @@ pub struct Service {
     control: Control,
     driver: control::Driver,
     closing: closing::Closing,
+    applying: apply_profile::Applying,
     config: ConfigState,
     window_visible: bool,
     reading: bool,
@@ -197,6 +198,7 @@ impl Service {
             control: Control::default(),
             driver: control::Driver::new(writer, processes, guardian),
             closing: closing::Closing::default(),
+            applying: apply_profile::Applying::default(),
             window_visible: true,
             reading: false,
             polling: Task::ready(()),
@@ -222,6 +224,7 @@ impl Service {
     }
 
     fn handle(&mut self, request: Request, cx: &mut Context<Self>) {
+        self.interrupt_profile(&request);
         match request {
             Request::Refresh => {
                 self.read(cx);
@@ -243,6 +246,7 @@ impl Service {
             Request::DisableControl => self.push(Operation::Disable, cx),
             Request::ForgetLastWrite => {
                 self.control.forget_last_write();
+                self.forget_profile_apply();
                 cx.notify();
             }
             Request::DismissControlMessage => {
@@ -258,8 +262,7 @@ impl Service {
             Request::ApplyTcc { celsius } => self.apply_tuning(Tuning::Tcc(celsius), cx),
             Request::ApplyXmp { profile } => self.apply_tuning(Tuning::Xmp(profile), cx),
             Request::ReadCpuBoost => self.read_cpu_boost(cx),
-            // Refused until it is carried out: see `profile_forecast`.
-            Request::ApplyProfile { .. } => {}
+            Request::ApplyProfile { name } => self.apply_profile(name, cx),
         }
     }
 }

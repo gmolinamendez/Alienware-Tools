@@ -62,6 +62,8 @@ pub(super) struct Report {
     /// The power modes known after it. `None` while a loop holds the fans.
     pub(super) modes: Option<KnownState>,
     pub(super) enabled: bool,
+    /// Control was enabled with overclocking controls on.
+    pub(super) guarded: bool,
     /// A loop is held, running or waiting to be reaped.
     pub(super) curves_running: bool,
     /// An old app was running when the ended loop was let go of.
@@ -150,6 +152,7 @@ impl Session {
             Operation::Tune(tuning) => self.tune(tuning, &mut report),
         }
         report.enabled = self.permit.is_some();
+        report.guarded = self.confirmer.is_some();
         report.curves_running = self.fans.is_some();
         if self.permit.is_none()
             && self.fans.is_none()

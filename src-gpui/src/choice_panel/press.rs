@@ -2,7 +2,9 @@
 
 use gpui_kit::{App, Context, SharedString, Window};
 
-use super::{ChoicePanel, request_for};
+use super::presses::Presses;
+use super::{ChoicePanel, Custom, request_for};
+use crate::app::ShowFans;
 use crate::components::confirm::{Confirmation, confirm};
 use crate::components::simple_choices::SimpleChoice;
 use crate::service::{self, Phase, Request};
@@ -11,6 +13,22 @@ const HANDS_BACK: &str = "Turning control off or closing the app gives the fans 
                           computer, and says so if it cannot.";
 
 impl ChoicePanel {
+    /// "Custom" opens the rest of the Fans page, from here or from elsewhere.
+    pub(super) fn pick_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let custom = self.custom;
+        self.presses.update(cx, |presses, cx| {
+            // What is changed under "Custom" is not a card's doing.
+            presses.pressed = None;
+            presses.wants_custom = custom == Custom::OnFans;
+            cx.notify();
+        });
+        match custom {
+            Custom::Here => self.custom_open = !self.custom_open,
+            Custom::OnFans => window.dispatch_action(Box::new(ShowFans), cx),
+        }
+        cx.notify();
+    }
+
     /// One press, one confirmation. With control off it also turns it on.
     pub(crate) fn pick(
         &mut self,
@@ -19,10 +37,7 @@ impl ChoicePanel {
         cx: &mut Context<Self>,
     ) {
         if choice == SimpleChoice::Custom {
-            self.custom_open = !self.custom_open;
-            // What is changed under "Custom" is not a card's doing.
-            self.pressed = None;
-            cx.notify();
+            self.pick_custom(window, cx);
             return;
         }
         let service = service::state(cx);
@@ -54,13 +69,15 @@ impl ChoicePanel {
             action: action.into(),
             destructive: false,
         };
-        let panel = cx.entity();
+        let presses = self.presses.clone();
         let apply = move |_: &mut Window, cx: &mut App| {
-            panel.update(cx, |panel, cx| panel.confirmed(choice, on, cx));
+            presses.update(cx, |presses, cx| presses.confirmed(choice, on, cx));
         };
         confirm(confirmation, apply, window, cx);
     }
+}
 
+impl Presses {
     pub(super) fn send_choice(&mut self, choice: SimpleChoice, cx: &mut App) {
         if let Some(Ok(request)) = request_for(choice, cx) {
             service::send(request, cx);

@@ -81,6 +81,15 @@ impl Driver {
         }
     }
 
+    pub(in crate::service) fn forget_pending_curves(&mut self) {
+        self.curves_pending = None;
+    }
+
+    /// Whether there is anything to write with.
+    pub(in crate::service) fn available(&self) -> bool {
+        self.session.is_some()
+    }
+
     /// What the saved power modes are kept for, if it can be told.
     pub(super) fn machine(&self) -> Option<&Machine> {
         self.machine.as_ref()
@@ -211,6 +220,7 @@ impl Service {
                     service.take_in(report, cx);
                 } else {
                     service.control.settle();
+                    service.advance_profile(cx);
                 }
                 service.run_next(cx);
                 service.continue_closing(cx);
@@ -225,6 +235,7 @@ impl Service {
         let control = &mut self.control;
         control.expect_mode(&report);
         control.enabled = report.enabled;
+        control.guarded = report.guarded;
         control.curves_running = report.curves_running;
         let restored = report.disabled.is_some();
         if report.start_problem.is_some() {
@@ -285,6 +296,7 @@ impl Service {
         if restored {
             self.reread_cpu_boost(cx);
         }
+        self.advance_profile(cx);
     }
 
     fn watch_loop(&mut self, cx: &mut Context<Self>) {
@@ -331,6 +343,7 @@ impl Service {
             Err(TryRecvError::Disconnected) => self.ending_lost(),
             Err(TryRecvError::Empty) => return,
         }
+        self.advance_profile(cx);
         cx.notify();
     }
 
@@ -378,6 +391,7 @@ impl Service {
             }
             LoopEvent::Ended(report) => self.loop_ended(report, cx),
         }
+        self.advance_profile(cx);
     }
 
     fn loop_ended(&mut self, report: LoopReport, cx: &mut Context<Self>) {
@@ -451,7 +465,10 @@ impl Service {
                 self.control.ending = false;
                 self.take_in(report, cx);
             }
-            Err(RecvTimeoutError::Disconnected) => self.ending_lost(),
+            Err(RecvTimeoutError::Disconnected) => {
+                self.ending_lost();
+                self.advance_profile(cx);
+            }
             Err(RecvTimeoutError::Timeout) => {
                 self.driver.late = Some(received);
                 self.watch_loop(cx);

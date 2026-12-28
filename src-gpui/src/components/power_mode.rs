@@ -1,5 +1,5 @@
-//! The present power mode, with a plain name, a one-line description and three
-//! estimated ratings. Read-only: nothing here can be pressed.
+//! A power mode in plain words, with three estimated ratings. Read-only:
+//! nothing here can be pressed.
 //!
 //! Modes are matched by raw firmware ID, never by list position. Ratings are
 //! estimates, marked as such, and an unknown level gets no rating at all.
@@ -8,19 +8,16 @@ use alien_core::PowerMode;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::progress::Progress;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Div, ElementId, FontWeight, Pixels, Role, SharedString, div, px};
+use gpui_kit::{AnyElement, App, ElementId, Pixels, Role, SharedString, div, px};
 
 use super::explain::explain;
 use super::explanations;
 use crate::theme::{self, size::*};
 
-const UNKNOWN_MODE: &str = "The computer did not say which power mode it is in.";
-const CHANGE_ON_FANS: &str = "Change it on Fans.";
-/// The name and sentence wrap above the bars when there is no room beside them.
-const INTRO_MIN_WIDTH: Pixels = px(240.);
-const RATINGS_WIDTH: Pixels = px(360.);
 /// Wide enough for "Performance", so the bars of a card line up.
 const RATING_LABEL_WIDTH: Pixels = px(80.);
+/// One rating with its name and value; three of them fit beside each other.
+const RATING_WIDTH: Pixels = px(240.);
 
 /// A rating from 1 to 5.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,74 +210,22 @@ fn rating_rows(ratings: &Ratings) -> Option<[RatingRow; 3]> {
 }
 
 /// What the mode does, and the level the machine calls it by.
-fn intro_explanation(mode: &PowerModeOption) -> SharedString {
+pub fn mode_explanation(mode: &PowerModeOption) -> SharedString {
     let text = explanations::power_mode(mode.raw);
     format!("{text} Original level: {}.", mode.original_level).into()
 }
 
-/// The name and description, which explain the mode.
-fn intro(mode: &PowerModeOption, cx: &App) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(SPACE_2)
-        .child(
-            div()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(mode.plain_name.clone()),
-        )
-        .child(
-            div()
-                .text_size(TYPE_LABEL)
-                .text_color(cx.theme().muted_foreground)
-                .child(mode.description.clone()),
-        )
-}
-
-/// The mode the computer is in, or that it did not say, and where to change it.
-pub fn present_mode(mode: Option<&PowerModeOption>, cx: &App) -> AnyElement {
-    let muted = cx.theme().muted_foreground;
-    let shown = match mode {
-        Some(mode) => mode_details(mode, cx).into_any_element(),
-        None => div().child(UNKNOWN_MODE).into_any_element(),
-    };
-    div()
-        .flex()
-        .flex_col()
-        .gap(SPACE_3)
-        .child(shown)
-        .child(div().text_color(muted).child(CHANGE_ON_FANS))
-        .into_any_element()
-}
-
-fn mode_details(mode: &PowerModeOption, cx: &App) -> impl IntoElement + use<> {
-    let ratings = match rating_rows(&mode.ratings) {
-        Some(rows) => estimated_rows(&mode.plain_name, rows, cx).into_any_element(),
-        None => div()
-            .text_color(cx.theme().muted_foreground)
-            .child(match mode.ratings {
-                Ratings::FollowsCurve => "Depends on your fan curve",
-                _ => "No rating for this level",
-            })
-            .into_any_element(),
-    };
-    let explained = explain(
-        "explain-mode",
-        mode.plain_name.clone(),
-        intro_explanation(mode),
-        intro(mode, cx),
-    )
-    .tab_stop()
-    .above();
-    div()
-        .id("present-power-mode")
+/// The three ratings of `mode`, marked as estimates. `None` for a mode without
+/// one.
+pub fn compact_ratings(mode: &PowerModeOption, cx: &App) -> Option<AnyElement> {
+    let rows = rating_rows(&mode.ratings)?;
+    let group = div()
+        .id("power-mode-ratings")
+        .debug_selector(|| "ratings".into())
         .role(Role::Group)
         .aria_label(group_label(mode))
-        .flex()
-        .flex_wrap()
-        .gap(SPACE_5)
-        .child(div().flex_1().min_w(INTRO_MIN_WIDTH).child(explained))
-        .child(div().w(RATINGS_WIDTH).child(ratings))
+        .child(estimated_rows(&mode.plain_name, rows, cx));
+    Some(group.into_any_element())
 }
 
 fn estimated_rows(mode_name: &SharedString, rows: [RatingRow; 3], cx: &App) -> impl IntoElement {
@@ -288,8 +233,9 @@ fn estimated_rows(mode_name: &SharedString, rows: [RatingRow; 3], cx: &App) -> i
     let progress = cx.theme().progress_bar;
     div()
         .flex()
-        .flex_col()
-        .gap(SPACE_1)
+        .flex_wrap()
+        .items_center()
+        .gap(SPACE_4)
         .child(
             div()
                 .text_size(TYPE_LABEL)
@@ -316,13 +262,14 @@ fn estimated_rows(mode_name: &SharedString, rows: [RatingRow; 3], cx: &App) -> i
                     ),
                 )
                 .child(div().flex_shrink_0().child(row.value));
-            explain(
+            let explained = explain(
                 (ElementId::from(id), "explain"),
                 spoken,
                 row.explanation,
                 bar,
             )
-            .tab_stop()
+            .tab_stop();
+            div().w(RATING_WIDTH).child(explained)
         }))
 }
 

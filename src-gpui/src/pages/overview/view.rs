@@ -6,7 +6,7 @@ use gpui_kit::{AnyElement, App, Context, Div, Pixels, SharedString, Window, div,
 
 use super::Page;
 use super::chart::{history_chart, slot_color};
-use super::data::{Problem, SENSOR_SLOTS, Thermal, fan_summary, present_mode};
+use super::data::{Problem, SENSOR_SLOTS, Thermal, fan_summary};
 use crate::components::banner::{BannerKind, banner};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
@@ -14,7 +14,6 @@ use crate::components::explain::explain;
 use crate::components::explanations::overview as texts;
 use crate::components::meter::Level;
 use crate::components::metric_tile::{Metric, metric_tile};
-use crate::components::power_mode;
 use crate::service::{self, Request};
 use crate::theme::{self, size::*};
 
@@ -324,15 +323,17 @@ impl Page {
         card("Temperature history", state, cx).into_any_element()
     }
 
+    /// The four choices, once there is a reading to judge them by.
     fn power_mode(&self, cx: &mut Context<Self>) -> AnyElement {
-        let state = self.missing_thermal("retry-modes", cx).unwrap_or_else(|| {
-            let mode = match self.thermal() {
-                Some(Ok(read)) => present_mode(&read.snapshot),
-                _ => None,
-            };
-            self.aged(power_mode::present_mode(mode.as_ref(), cx))
-        });
-        card("Power mode", state, cx).into_any_element()
+        match self.missing_thermal("retry-modes", cx) {
+            Some(missing) => card("Power mode", missing, cx).into_any_element(),
+            None => card(
+                "Power mode",
+                CardState::Ready(self.choices.clone().into_any_element()),
+                cx,
+            )
+            .into_any_element(),
+        }
     }
 }
 

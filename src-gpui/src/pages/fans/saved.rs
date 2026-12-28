@@ -18,21 +18,6 @@ pub(super) struct Problem {
     pub(super) line: String,
 }
 
-/// Where the sensor of a saved curve is now: at its old position, or wherever
-/// else the one sensor of that name is.
-fn position_of(entry: &SavedCurve, sensors: &[TemperatureReading]) -> Option<usize> {
-    let named = |sensor: &TemperatureReading| sensor.name == entry.sensor_name;
-    if sensors.get(entry.sensor).is_some_and(named) {
-        return Some(entry.sensor);
-    }
-    let mut found = sensors
-        .iter()
-        .enumerate()
-        .filter(|(_, sensor)| named(sensor));
-    let (position, _) = found.next()?;
-    found.next().is_none().then_some(position)
-}
-
 impl Draft {
     /// Puts each saved curve where it was, and says what could not be put back.
     /// Such a curve is kept, so that saving another does not lose it.
@@ -44,11 +29,11 @@ impl Draft {
     ) -> Vec<Problem> {
         let mut problems = Vec::new();
         // Those still in their place go first, so that a moved one cannot take it.
-        let moved = |entry: &&SavedCurve| position_of(entry, sensors) != Some(entry.sensor);
+        let moved = |entry: &&SavedCurve| entry.position_in(sensors) != Some(entry.sensor);
         let ordered = saved.iter().filter(|entry| !moved(entry));
         for entry in ordered.chain(saved.iter().filter(moved)) {
             let fan = fans.get(entry.fan).map(FanReading::name);
-            let free = position_of(entry, sensors).filter(|&sensor| {
+            let free = entry.position_in(sensors).filter(|&sensor| {
                 let taken = self.curves.get(&(entry.fan, sensor));
                 !taken.is_some_and(|curve| curve.active)
             });
@@ -122,7 +107,7 @@ impl Draft {
 
     /// Whether a curve in use is for the same fan and sensor as this one.
     fn replaced(&self, kept: &SavedCurve, sensors: &[TemperatureReading]) -> bool {
-        let place = position_of(kept, sensors);
+        let place = kept.position_in(sensors);
         place.is_some_and(|sensor| {
             let curve = self.curves.get(&(kept.fan, sensor));
             curve.is_some_and(|curve| curve.active)

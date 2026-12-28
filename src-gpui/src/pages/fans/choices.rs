@@ -2,6 +2,7 @@
 //! is in force. Everything else opens under "Custom".
 
 use alien_core::{SensorKind, featured_sensors};
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Context, SharedString, Window, div};
 
@@ -12,7 +13,8 @@ use crate::components::button::secondary_button;
 use crate::components::confirm::{Confirmation, confirm};
 use crate::components::power_mode::PowerModeOption;
 use crate::components::simple_choices::{Blocked, Shown, SimpleChoice, simple_choices};
-use crate::service::{self, Control, Request};
+use crate::control_ui::written;
+use crate::service::{self, Control, Phase, Request, Setting, WriteOutcome};
 use crate::theme::size::*;
 
 /// The firmware's codes for the two named choices.
@@ -20,8 +22,8 @@ const QUIET: u8 = 163;
 const BALANCED: u8 = 160;
 
 const NOT_LEARNED: &str = "Not known yet. In Custom, use each power mode once.";
-const NEITHER_LEARNED: &str = "Quiet and Balanced are not known on this computer yet. In Custom, \
-                               use each power mode once so its name shows.";
+const NEITHER_LEARNED: &str = "The app does not know yet how to switch to Quiet or Balanced. In \
+                               Custom, use each power mode once.";
 const NO_WAY_BACK: &str = "First apply a power mode in Custom, so there is one to go back to.";
 const NO_READING: &str = "No temperature sensor has a reading.";
 const HANDS_BACK: &str = "Turning control off or closing the app gives the fans back to the \
@@ -29,10 +31,15 @@ const HANDS_BACK: &str = "Turning control off or closing the app gives the fans 
 
 /// What the computer is doing, read from it and never from the last press.
 fn in_force(control: &Control, code: Option<u8>) -> Option<SimpleChoice> {
-    if control.fans_at_full() {
-        Some(SimpleChoice::MaximumFans)
-    } else if control.curves_running() {
-        Some(SimpleChoice::Custom)
+    if control.curves_running() {
+        // No mark until the computer has confirmed which curves these are.
+        control.curves_confirmed().then(|| {
+            if control.fans_at_full() {
+                SimpleChoice::MaximumFans
+            } else {
+                SimpleChoice::Custom
+            }
+        })
     } else {
         match code {
             Some(QUIET) => Some(SimpleChoice::Quiet),
@@ -105,6 +112,20 @@ impl Page {
         in_force(service.read(cx).control(), code.map(|mode| mode.raw))
     }
 
+    /// How the latest power mode or curve write went, shown under the cards
+    /// while "Custom", which says it beside its controls, is closed.
+    pub(super) fn result_below_cards(&self, cx: &App) -> Option<(String, bool)> {
+        if self.custom_open {
+            return None;
+        }
+        let service = service::state(cx);
+        let write = service.read(cx).control().last_write()?;
+        matches!(write.setting, Setting::PowerMode | Setting::Curves).then(|| {
+            let confirmed = matches!(write.outcome, WriteOutcome::Confirmed);
+            (written(write), confirmed)
+        })
+    }
+
     pub(super) fn simple_top(
         &mut self,
         data: &Data,
@@ -159,6 +180,12 @@ impl Page {
                 .child(div().child(NEITHER_LEARNED))
                 .when(!self.custom_open, |line| line.child(open))
         });
+        let theme = cx.theme();
+        let (muted, warning) = (theme.muted_foreground, theme.warning);
+        let result = self.result_below_cards(cx).map(|(text, confirmed)| {
+            let color = if confirmed { muted } else { warning };
+            div().text_color(color).child(text)
+        });
         div()
             .flex()
             .flex_col()
@@ -167,6 +194,7 @@ impl Page {
             .child(cards)
             .children(explanation)
             .child(format!("Now: {now}"))
+            .children(result)
     }
 
     /// One press, one confirmation. With control off it also turns it on.
@@ -184,7 +212,12 @@ impl Page {
         let Some(data) = self.data.clone() else {
             return;
         };
-        let Cooling { on, busy, .. } = cooling(cx);
+        let Cooling {
+            on,
+            busy,
+            curves_running,
+            ..
+        } = cooling(cx);
         if busy || !matches!(request_for(choice, &data, cx), Some(Ok(_))) {
             return;
         }
@@ -198,6 +231,9 @@ impl Page {
             )
         };
         let mut lines: Vec<SharedString> = vec![choice.sentence().into()];
+        if curves_running && matches!(choice, SimpleChoice::Quiet | SimpleChoice::Balanced) {
+            lines.push("The fan curves stop.".into());
+        }
         if !on {
             lines.push(HANDS_BACK.into());
         }
@@ -207,23 +243,42 @@ impl Page {
             action: action.into(),
             destructive: false,
         };
+        let page = cx.entity();
         let apply = move |_: &mut Window, cx: &mut App| {
-            if !on {
-                service::send(Request::EnableControl, cx);
-                // Refused at once: then nothing else is asked for.
-                if service::state(cx)
-                    .read(cx)
-                    .control()
-                    .start_problem()
-                    .is_some()
-                {
-                    return;
+            page.update(cx, |page, cx| {
+                if on {
+                    page.send_choice(choice, cx);
+                } else {
+                    // Sent once control is on, so that a start which fails
+                    // asks for nothing more and keeps its reason.
+                    page.pending = Some(choice);
+                    service::send(Request::EnableControl, cx);
                 }
-            }
-            if let Some(Ok(request)) = request_for(choice, &data, cx) {
-                service::send(request, cx);
-            }
+            });
         };
         confirm(confirmation, apply, window, cx);
+    }
+
+    fn send_choice(&self, choice: SimpleChoice, cx: &mut App) {
+        let Some(data) = self.data.clone() else {
+            return;
+        };
+        if let Some(Ok(request)) = request_for(choice, &data, cx) {
+            service::send(request, cx);
+        }
+    }
+
+    /// Applies what was asked for together with turning control on, and drops
+    /// it if control did not come on.
+    pub(super) fn apply_pending(&mut self, cx: &mut Context<Self>) {
+        let service = service::state(cx);
+        let control = service.read(cx).control();
+        if control.in_flight() {
+            return;
+        }
+        let on = control.phase() == Phase::On;
+        if let Some(choice) = self.pending.take().filter(|_| on) {
+            self.send_choice(choice, cx);
+        }
     }
 }

@@ -193,6 +193,9 @@ impl Service {
         }
         control.old_app_running |= report.old_app_running;
         // A new loop, or new curves for the running one.
+        if report.plan.is_some() || !report.curves_running {
+            control.full_fans = None;
+        }
         if report.plan.is_some() {
             self.driver.curves_pending = report.plan;
             self.driver.full_given = self.driver.full_asked;
@@ -272,8 +275,8 @@ impl Service {
                         Some(false) => WriteOutcome::Unconfirmed,
                         _ => WriteOutcome::Confirmed,
                     };
-                    self.control.full_fans =
-                        self.driver.full_given && matches!(outcome, WriteOutcome::Confirmed);
+                    let confirmed = matches!(outcome, WriteOutcome::Confirmed);
+                    self.control.full_fans = confirmed.then_some(self.driver.full_given);
                     self.control.last_write = Some(curves_write(outcome));
                 }
                 self.telemetry.accept_step(reading);
@@ -293,6 +296,7 @@ impl Service {
 
     fn loop_ended(&mut self, report: LoopReport, cx: &mut Context<Self>) {
         self.control.curves_running = false;
+        self.control.full_fans = None;
         self.control.old_app_running = false;
         self.driver.events = None;
         self.driver.curves_pending = None;

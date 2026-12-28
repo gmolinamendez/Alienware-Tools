@@ -44,7 +44,8 @@ use gpui_kit::{
 use crate::backend::backend;
 use crate::components::confirm::{Confirmation, confirm};
 use crate::components::reveal::Reveal;
-use crate::service::{self, Request, Setting, WriteOutcome};
+use crate::components::simple_choices::SimpleChoice;
+use crate::service::{self, Request};
 use crate::theme;
 use draft::{Draft, Refusal};
 use menu_item::ModeItem;
@@ -83,6 +84,8 @@ pub struct Page {
     mode_menu: Option<ModeMenu>,
     curves_ran: bool,
     own_curves_shown: bool,
+    /// A choice waiting for control to be on.
+    pending: Option<SimpleChoice>,
     /// Whether the rest of the page, under "Custom", is shown.
     custom_open: bool,
     columns: Vec<Column>,
@@ -132,6 +135,7 @@ impl Page {
             mode_menu: None,
             curves_ran: false,
             own_curves_shown: false,
+            pending: None,
             custom_open: false,
             columns: Vec::new(),
             notice: None,
@@ -178,21 +182,19 @@ impl Page {
         }
         self.curves_ran = running;
         // The page opens on the user's own curves; it can be closed again.
-        let confirmed = service.control().last_write().is_some_and(|write| {
-            matches!(write.setting, Setting::Curves)
-                && matches!(write.outcome, WriteOutcome::Confirmed)
-        });
-        let own_curves = running && !service.control().fans_at_full() && confirmed;
-        if own_curves && !std::mem::replace(&mut self.own_curves_shown, own_curves) {
+        let control = service.control();
+        let own_curves = control.curves_confirmed() && !control.fans_at_full();
+        if own_curves && !self.own_curves_shown {
             self.custom_open = true;
         }
-        self.own_curves_shown = own_curves;
+        self.own_curves_shown = running && (self.own_curves_shown || own_curves);
         let busy = service.control().in_flight();
         // Something was just applied or put back.
         if std::mem::replace(&mut self.control_busy, busy) && !busy {
             service::send(Request::Refresh, cx);
             self.read_boost(cx);
         }
+        self.apply_pending(cx);
         cx.notify();
     }
 

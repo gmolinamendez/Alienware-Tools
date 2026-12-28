@@ -1,7 +1,7 @@
 //! The four choices: what is marked, what one press does, and the keyboard.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use alien_backend::{BackendError, MockBackend, ReadBackend};
 use alien_core::{Capabilities, LightingInventory, PowerMode, TemperatureReading, ThermalSnapshot};
@@ -13,7 +13,9 @@ use super::Page;
 use super::choices::request_for;
 use super::control_tests::until;
 use crate::components::simple_choices::SimpleChoice;
-use crate::service::{self, Phase, Request};
+use crate::service::processes::Processes;
+use crate::service::{self, Control, Phase, Request};
+use alien_core::{CurveData, FanCurve, SavedCurve};
 
 /// The mock with a mode another program can change, and optionally no sensor
 /// that reads.
@@ -75,6 +77,10 @@ fn open(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
 /// Balanced has been applied once, and control is off again.
 fn learned(cx: &mut TestAppContext) {
     start(cx, crate::backend::init);
+    learn(cx);
+}
+
+fn learn(cx: &mut TestAppContext) {
     cx.update(|cx| {
         service::single_copy_held(cx);
         service::send(Request::EnableControl, cx);
@@ -238,4 +244,124 @@ fn every_card_is_reached_and_pressed_with_the_keyboard(cx: &mut TestAppContext) 
     close(cx);
     enter_on(4, cx);
     assert!(page.update(cx, |page, _| page.custom_open), "Custom");
+}
+
+fn confirm_and_wait(cx: &mut VisualTestContext, done: impl Fn(&Control) -> bool) {
+    press("tab enter", cx);
+    until(&mut cx.cx, done);
+}
+
+fn marked(page: &Entity<Page>, cx: &mut VisualTestContext) -> Option<SimpleChoice> {
+    page.update(cx, |page, cx| page.selected_choice(cx))
+}
+
+#[gpui_kit::test]
+fn maximum_fans_from_control_off_runs_and_is_marked(cx: &mut TestAppContext) {
+    learned(cx);
+    let (page, cx) = open(cx);
+
+    pick(&page, SimpleChoice::MaximumFans, cx);
+    confirm_and_wait(cx, Control::fans_at_full);
+
+    assert_eq!(marked(&page, cx), Some(SimpleChoice::MaximumFans));
+}
+
+/// Curves that hold the first sensor's own shape, not full speed.
+fn own_curves(cx: &mut VisualTestContext) {
+    cx.update(|_, cx| {
+        let service = service::state(cx);
+        let snapshot = service.read(cx).telemetry().snapshot().cloned();
+        let Some(snapshot) = snapshot else {
+            panic!("nothing read");
+        };
+        let curve = |fan| SavedCurve {
+            fan,
+            sensor: 0,
+            sensor_name: snapshot.temperatures[0].name.clone(),
+            curve: CurveData::Usable(FanCurve::default()),
+        };
+        let curves = (0..snapshot.fans.len()).map(curve).collect();
+        service::send(Request::ApplyCurves(curves), cx);
+    });
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn running_curves_are_marked_only_once_confirmed(cx: &mut TestAppContext) {
+    learned(cx);
+    let (page, cx) = open(cx);
+    pick(&page, SimpleChoice::MaximumFans, cx);
+    confirm_and_wait(cx, Control::fans_at_full);
+
+    own_curves(cx);
+    // Never the previous curves' mark while the new ones are on their way.
+    assert_ne!(marked(&page, cx), Some(SimpleChoice::MaximumFans));
+    until(&mut cx.cx, |control| {
+        control.curves_confirmed() && !control.fans_at_full()
+    });
+
+    assert_eq!(marked(&page, cx), Some(SimpleChoice::Custom));
+}
+
+#[gpui_kit::test]
+fn a_page_opened_on_running_curves_shows_custom_until_closed(cx: &mut TestAppContext) {
+    learned(cx);
+    let (page, cx) = open(cx);
+    pick(&page, SimpleChoice::Balanced, cx);
+    confirm_and_wait(cx, |control| {
+        control.phase() == Phase::On && !control.in_flight()
+    });
+    own_curves(cx);
+    until(&mut cx.cx, Control::curves_confirmed);
+
+    let (second, cx) = open(&mut cx.cx);
+    assert!(second.update(cx, |page, _| page.custom_open));
+    pick(&second, SimpleChoice::Custom, cx);
+    cx.update(|_, cx| service::send(Request::Refresh, cx));
+    cx.run_until_parked();
+
+    assert!(!second.update(cx, |page, _| page.custom_open));
+}
+
+#[gpui_kit::test]
+fn a_write_that_fails_is_said_while_custom_is_closed(cx: &mut TestAppContext) {
+    learned(cx);
+    let (page, cx) = open(cx);
+    cx.update(|_, cx| service::send(Request::EnableControl, cx));
+    cx.run_until_parked();
+
+    // One curve for two fans is refused.
+    cx.update(|_, cx| service::send(Request::ApplyCurves(Vec::new()), cx));
+    cx.run_until_parked();
+
+    let said = page.update(cx, |page, cx| page.result_below_cards(cx));
+    assert!(matches!(said, Some((_, false))), "{said:?}");
+}
+
+#[gpui_kit::test]
+fn a_start_that_fails_later_writes_nothing_and_keeps_its_reason(cx: &mut TestAppContext) {
+    // An empty list counts as one that could not be read, so name something.
+    let programs = Arc::new(Mutex::new(vec!["other.exe".to_owned()]));
+    let listed = programs.clone();
+    let processes: Processes = Arc::new(move || {
+        let listed = listed.lock().unwrap_or_else(PoisonError::into_inner);
+        listed.clone()
+    });
+    start(cx, |cx| {
+        crate::backend::init(cx);
+        crate::backend::set_processes(processes, cx);
+    });
+    learn(cx);
+    let (page, cx) = open(cx);
+    let before = written(cx);
+    *programs.lock().unwrap_or_else(PoisonError::into_inner) = vec!["alienfan-gui.exe".into()];
+
+    pick(&page, SimpleChoice::Balanced, cx);
+    confirm_and_wait(cx, |control| !control.in_flight());
+
+    assert_eq!(written(cx), before);
+    cx.update(|_, cx| {
+        let service = service::state(cx);
+        assert!(service.read(cx).control().start_problem().is_some());
+    });
 }

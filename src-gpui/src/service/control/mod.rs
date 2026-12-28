@@ -85,7 +85,9 @@ pub struct Control {
     /// Control is being ended for a sleep or a quit and has not reported back.
     ending: bool,
     curves_running: bool,
-    full_fans: bool,
+    /// Set once the running curves are confirmed: whether they hold every fan
+    /// at full. `None` while nothing is confirmed about them.
+    full_fans: Option<bool>,
     return_mode: Option<u8>,
     start_problem: Option<String>,
     disable_result: Option<Result<DisableReport, DisableError>>,
@@ -132,9 +134,14 @@ impl Control {
         self.mode_codes.get(&index).copied()
     }
 
+    /// Whether the computer has confirmed the curves now asked of it.
+    pub fn curves_confirmed(&self) -> bool {
+        self.curves_running && self.full_fans.is_some()
+    }
+
     /// Whether the running curves hold every fan at full.
     pub fn fans_at_full(&self) -> bool {
-        self.curves_running && self.full_fans
+        self.curves_running && self.full_fans == Some(true)
     }
 
     /// Why the curves stopped by themselves, which also turned control off.
@@ -166,6 +173,10 @@ impl Control {
                 self.disable_result,
                 Some(Err(DisableError::ManualModeNotOurs { .. }))
             )
+    }
+
+    pub(super) fn forget_last_write(&mut self) {
+        self.last_write = None;
     }
 
     pub(super) fn dismiss(&mut self) {

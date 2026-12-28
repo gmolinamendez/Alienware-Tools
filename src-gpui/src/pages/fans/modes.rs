@@ -187,8 +187,6 @@ impl Page {
             .child("Power mode")
             .child(div().w(SELECT_WIDTH).child(select))
             .child(apply)
-            .child(self.maximum_fans(data, window, cx))
-            .child(div().text_color(muted).child(format!("Now: {current}")))
             .when(data.capabilities.g_mode, |bar| {
                 let g_mode = g_mode.unwrap_or("--");
                 bar.child(div().text_color(muted).child(format!("G-Mode: {g_mode}")))

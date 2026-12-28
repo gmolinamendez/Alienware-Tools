@@ -25,12 +25,12 @@ impl Page {
             .on_click(cx.listener(|page, &on: &bool, window, cx| {
                 page.set_own_fans(on, window, cx);
             }));
-        let own = explained(
-            own,
-            "Off: the settings shared by all profiles are used. Turning it off deletes this \
-             profile's modes and curves.",
-            cx,
-        );
+        let explanation = if profile.fans.is_some() {
+            "On: this profile has its own settings. Turning it off deletes its modes and curves."
+        } else {
+            "Off: the settings shared by all profiles are used."
+        };
+        let own = explained(own, explanation, cx);
         let body = column()
             .children(unusable.map(|reason| note(reason, cx)))
             .child(self.revealed("reveal-own-fans", own, window, cx));

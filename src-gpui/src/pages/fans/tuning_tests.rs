@@ -91,7 +91,11 @@ fn page(machine: Machine, cx: &mut TestAppContext) -> (Entity<Page>, &mut Visual
         allow_overclocking(cx);
     });
     let (page, cx) = cx.add_window_view(Page::new);
-    page.update(cx, |page, _| page.custom_open = true);
+    page.update(cx, |page, cx| {
+        page.custom_open = true;
+        page.shows_overclocking = true;
+        cx.notify();
+    });
     cx.run_until_parked();
     (page, cx)
 }

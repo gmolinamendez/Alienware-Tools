@@ -17,6 +17,7 @@ use crate::components::empty::empty_state;
 use crate::service::{self, Request, Setting};
 use crate::theme::size::*;
 
+const NOT_SAVED: &str = "Your curves are kept until you close the app. Saving them comes later.";
 const MONITORING_OFF: &str = "Monitoring is off";
 const SIDE_WIDTH: Pixels = px(280.);
 const WIDE_SIDE_WIDTH: Pixels = px(360.);
@@ -205,7 +206,21 @@ impl Page {
                 notes.child(line("Boost drops as temperature rises", warning))
             })
             .children(self.notice.map(|notice| line(notice, warning)))
-            .children(missing.map(|message| div().text_color(warning).child(message)))
+            .children(missing.map(|message| {
+                // Once, and with the quick way out.
+                let message = format!("{message} \"Copy to all fans\" is the quick way.");
+                div()
+                    .text_color(warning)
+                    .debug_selector(|| "curves-missing".into())
+                    .child(message)
+            }))
+            .child(
+                div()
+                    .text_size(TYPE_LABEL)
+                    .text_color(muted)
+                    .debug_selector(|| "curves-not-saved".into())
+                    .child(NOT_SAVED),
+            )
             .child(values)
     }
 

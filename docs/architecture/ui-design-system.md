@@ -27,7 +27,7 @@ home in the five tabs; the placement given is a proposal.
 | Per fan, choose which sensors drive it | Fans, sensor list | Checkbox per sensor |
 | Edit the fan curve per fan and sensor | Fans, curve editor | Section 5 |
 | Remove all curves for the selected fan | Fans, curve toolbar | Confirmed |
-| Power mode: BIOS modes, G-Mode (Manual only through curves) | Fans, mode bar; Overview (display only) | G-Mode only if supported |
+| Power mode: BIOS modes, G-Mode (Manual only through curves) | Fans, mode bar; Overview, four choices | G-Mode only if supported |
 | Rename a power mode (not Manual, not G-Mode) | Fans, mode bar menu | |
 | Separate power mode on AC and on battery | Fans, mode bar | Backend field `powerStageDC` |
 | CPU boost mode, AC and battery | Fans, Processor card. **Flag** (Windows setting, not fan) | Off, Enabled, Aggressive, Efficient, Efficient aggressive |
@@ -349,7 +349,7 @@ still reports control.
 
 ```
 | tile CPU | tile GPU | tile Board | tile Fans |        row A
-| power mode                                   |        row B
+| four choices                                 |        row B
 | temperature history (8 cols)   | cooling summary |    row C
 | lighting summary               | (4 cols)        |    row D
 ```
@@ -360,18 +360,19 @@ still reports control.
 | Row C and D left | width 828 | width 1240 |
 | Right column | 408 wide | 616 wide |
 
-The power mode comes second because it matters most; the page scrolls.
+The four choices come second because they matter most; the page scrolls.
 
-The power mode card shows only the mode the computer is in: its name, one sentence and the three
-estimated ratings (section 4.2), then "Change it on Fans." Nothing in it can be pressed. A mode
-the computer did not report is said in words, never guessed.
+The "Power mode" card holds the four choices of the Fans tab (section 4.2), with the same one
+confirmation and result line. Under the cards, "Now:" names the mode the computer is in, also when
+it is none of the four. "Custom" goes to the Fans tab with its Custom part open. Before the first
+reading the card shows why it has nothing yet, and no choice.
 
 A temperature tile says in words how the value stands, with the meter thresholds (section 3):
 "Normal", "Warm" from 80 °C, "Hot" from 95 °C, the last two also with colour and an icon. An
 old value gets no such word. "… Internal Thermistor" is shortened on the tile and given in full
 with its explanation. A sensor that never had a reading gets no tile.
 
-Cooling summary: power mode, G-Mode, each fan with RPM and meter. Lighting summary: device
+Cooling summary: G-Mode, each fan with RPM and meter. Lighting summary: device
 count; lights on/off, brightness and effects once they can be read. Both link to their tab.
 
 ### 4.2 Fans

@@ -28,8 +28,6 @@ pub mod overview {
         "The speed of the fastest fan, in turns per minute. Faster fans are usually louder.";
     pub const TEMPERATURE_HISTORY: &str =
         "Recent temperatures of each sensor. Use it to see if heat is rising or falling.";
-    pub const POWER_MODE: &str =
-        "The setting that balances speed, heat and fan noise. This page only shows it.";
     pub const G_MODE: &str =
         "The computer's maximum setting: fans at full speed and faster performance. It is loud.";
     pub const FAN: &str = "How fast this fan spins. A percentage compares it with the highest \

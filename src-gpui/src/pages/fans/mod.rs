@@ -48,7 +48,7 @@ use gpui_kit::{
 };
 
 use crate::backend::backend;
-use crate::choice_panel::ChoicePanel;
+use crate::choice_panel::{ChoicePanel, Custom};
 use crate::components::confirm::{Confirmation, confirm};
 use crate::components::reveal::Reveal;
 use crate::service::{self, Request};
@@ -147,7 +147,7 @@ impl Page {
             mode_menu: None,
             curves_ran: false,
             own_curves_shown: false,
-            choices: cx.new(ChoicePanel::new),
+            choices: cx.new(|cx| ChoicePanel::new(Custom::Here, cx)),
             shows_overclocking: false,
             columns: Vec::new(),
             notice: None,

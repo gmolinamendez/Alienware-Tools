@@ -83,9 +83,11 @@ impl Render for ChoicePanel {
             cx,
         );
         let open = secondary_button("open-custom", "Open Custom", cx).on_click(cx.listener(
-            |panel, _, _, cx| {
-                panel.pressed = None;
-                panel.show_custom(cx);
+            |panel, _, window, cx| {
+                // Here the card closes it again; the button only opens.
+                if !panel.custom_open {
+                    panel.pick_custom(window, cx);
+                }
             },
         ));
         let explanation = neither.then(|| {

@@ -94,11 +94,11 @@ pub(super) const COOLING: &[Row] = &[
     .not_yet(),
     switch(
         "Overclocking controls",
-        "Show TCC and XMP on the Fans tab. Each change still asks for confirmation.",
-        Need::Fans,
+        "Shows the CPU temperature limit and the memory profile on the Fans page. For experienced \
+         users. Each change asks first.",
+        Need::Overclocking,
         Toggle::Overclocking,
-    )
-    .not_yet(),
+    ),
 ];
 
 pub(super) const LIGHTING: &[Row] = &[

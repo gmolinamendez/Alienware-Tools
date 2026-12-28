@@ -115,6 +115,7 @@ pub struct Control {
     modes_seeded: bool,
     /// A session holds control, so writes are allowed.
     enabled: bool,
+    guarded: bool,
     /// Manual mode could not be left. Holds whether the fans are at full.
     stuck: Option<Option<bool>>,
     /// The app last left the machine in a normal power mode, control on.
@@ -136,6 +137,12 @@ pub struct Control {
 impl Control {
     pub fn phase(&self) -> Phase {
         self.phase
+    }
+
+    /// Whether the temperature limit and the memory profile can be written:
+    /// only if overclocking controls were on when control was turned on.
+    pub fn guarded_writes(&self) -> bool {
+        self.guarded
     }
 
     /// Whether a request is being carried out. It can take minutes.

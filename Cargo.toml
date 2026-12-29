@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/alien-core", "crates/alien-backend", "crates/alien-store", "src-gpui"]
+members = ["crates/alien-core", "crates/alien-backend", "crates/alien-store", "crates/alien-update", "src-gpui"]
 resolver = "3"
 
 [workspace.package]

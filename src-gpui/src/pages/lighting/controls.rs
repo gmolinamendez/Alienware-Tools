@@ -166,7 +166,7 @@ impl Page {
 
 /// The picked colour. The lights have no transparency, so the picker is made
 /// opaque too: its swatch must show what would be sent.
-fn picked(
+pub(super) fn picked(
     picker: &Entity<ColorPickerState>,
     event: &ColorPickerEvent,
     window: &mut Window,
@@ -185,7 +185,7 @@ fn byte(value: i32) -> u8 {
     u8::try_from(value.clamp(0, 255)).unwrap_or(u8::MAX)
 }
 
-fn to_hsla(colour: Rgb) -> Hsla {
+pub(super) fn to_hsla(colour: Rgb) -> Hsla {
     let channel = |value| f32::from(value) / 255.;
     Rgba {
         r: channel(colour.red),

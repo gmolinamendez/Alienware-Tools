@@ -5,7 +5,7 @@ use alien_core::{AppConfig, Profile, ProfileLights};
 use alien_store::Store;
 use gpui_kit::AppContext as _;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::{Entity, TestAppContext, VisualTestContext, px, size};
+use gpui_kit::{Bounds, Entity, Pixels, TestAppContext, VisualTestContext, px, size};
 
 use super::choice::marked;
 use super::edit;
@@ -632,10 +632,13 @@ fn use_this_profile_is_in_view_at_720p_for_a_profile_with_a_choice(cx: &mut Test
     );
 }
 
-#[gpui_kit::test]
-fn the_five_cards_share_one_row_and_height_also_with_a_reason(cx: &mut TestAppContext) {
+/// Below this a card cuts off the check mark beside "Maximum fans".
+const NAME_FITS: f32 = 200.;
+
+/// The five cards of a page of this size, one of them with a reason.
+fn cards_at(size_of_page: (f32, f32), cx: &mut TestAppContext) -> Vec<Bounds<Pixels>> {
     let (page, cx) = page(cx);
-    cx.simulate_resize(size(px(PAGE_AT_720P.0), px(PAGE_AT_720P.1)));
+    cx.simulate_resize(size(px(size_of_page.0), px(size_of_page.1)));
     page.update(cx, |page, cx| {
         page.hardware.g_mode = Some("This computer does not report G-Mode.");
         cx.notify();
@@ -643,7 +646,6 @@ fn the_five_cards_share_one_row_and_height_also_with_a_reason(cx: &mut TestAppCo
     cx.run_until_parked();
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
-
     let cards: Vec<_> = [
         "choice-card-0",
         "choice-card-1",
@@ -654,15 +656,32 @@ fn the_five_cards_share_one_row_and_height_also_with_a_reason(cx: &mut TestAppCo
     .into_iter()
     .filter_map(|card| cx.debug_bounds(card))
     .collect();
-
-    let [first, ..] = cards[..] else {
-        panic!("no cards");
-    };
     assert_eq!(cards.len(), 5);
     assert!(
-        cards
-            .iter()
-            .all(|card| card.top() == first.top() && card.size.height == first.size.height),
+        cards.iter().all(|card| card.size.width >= px(NAME_FITS)),
         "{cards:?}"
     );
+    cards
+}
+
+fn level(cards: &[Bounds<Pixels>]) -> bool {
+    cards
+        .windows(2)
+        .all(|pair| pair[0].top() == pair[1].top() && pair[0].size.height == pair[1].size.height)
+}
+
+#[gpui_kit::test]
+fn a_narrow_window_has_rows_of_three_and_two_cards(cx: &mut TestAppContext) {
+    // The smallest window, under its title and tabs and over its status bar.
+    let cards = cards_at((1024., 528.), cx);
+
+    assert!(level(&cards[..3]) && level(&cards[3..]), "{cards:?}");
+    assert!(cards[3].top() > cards[0].bottom(), "{cards:?}");
+}
+
+#[gpui_kit::test]
+fn a_wide_window_has_the_five_cards_in_one_row(cx: &mut TestAppContext) {
+    let cards = cards_at((1920., 968.), cx);
+
+    assert!(level(&cards), "{cards:?}");
 }

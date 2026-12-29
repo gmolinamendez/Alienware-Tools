@@ -1,4 +1,4 @@
-//! The profile's cooling choice: five cards in a row, and what "Custom" opens.
+//! The profile's cooling choice: five cards, and what "Custom" opens.
 
 use alien_core::{FanSettings, PowerModes, Profile};
 use gpui_kit::component::select::Select;
@@ -14,6 +14,10 @@ use crate::components::explain::explain;
 use crate::components::explanations::profiles as texts;
 use crate::components::simple_choices::{Blocked, Marks, Shown, SimpleChoice, choice_cards};
 use crate::theme::size::*;
+
+/// From this window width a card in a row of five is wide enough for the
+/// longest name with its check mark. Narrower, the rows are three and two.
+const FIVE_IN_A_ROW: Pixels = px(1600.);
 const LABEL_WIDTH: Pixels = px(200.);
 const MENU_WIDTH: Pixels = px(240.);
 
@@ -84,11 +88,16 @@ impl Page {
             let block = self.reveal.block(("reveal-choice", slot), window, cx);
             block.grid().grid_cols(1).child(with_reason(card, why))
         });
-        // One row of equal cards: a card with a reason makes all of them higher.
+        // The cards of a row are equally high, also beside one with a reason.
+        let columns = if window.viewport_size().width < FIVE_IN_A_ROW {
+            3
+        } else {
+            cards.len() as u16
+        };
         div()
             .debug_selector(|| "choice-cards".into())
             .grid()
-            .grid_cols(cards.len() as u16)
+            .grid_cols(columns)
             .gap(SPACE_3)
             .children(cards)
             .into_any_element()

@@ -136,11 +136,10 @@ pub fn simple_choices(
     on_pick: impl Fn(SimpleChoice, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> impl IntoElement {
-    let locked = SimpleChoice::ALL.map(|choice| blocked(choice).is_some());
-    let cards = cards(Marks::InForce, shown, blocked, custom_note, on_pick, cx);
+    let cards = cards(Marks::InForce, shown, &blocked, custom_note, on_pick, cx);
     choice_row(cards.map(|(choice, card)| {
         let id = ("explain-choice", choice as usize);
-        let text = choice.hover_text(locked[choice as usize]);
+        let text = choice.hover_text(blocked(choice).is_some());
         explain(id, choice.name(), text, card)
     }))
 }

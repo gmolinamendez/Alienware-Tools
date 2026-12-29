@@ -134,6 +134,8 @@ fn every_panel_tells_how_the_latest_press_went(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_choice_without_a_panel_is_sent_only_with_control_on(cx: &mut TestAppContext) {
     start(cx);
+    let (panel, window) = open(Custom::OnFans, cx);
+    let cx = &mut window.cx;
     let off = written(cx);
     cx.update(|cx| apply_now(SimpleChoice::MaximumFans, cx));
     cx.run_until_parked();
@@ -155,6 +157,10 @@ fn a_choice_without_a_panel_is_sent_only_with_control_on(cx: &mut TestAppContext
     assert_eq!(
         cx.update(|cx| choice_in_force(cx)),
         Some(SimpleChoice::MaximumFans)
+    );
+    assert_eq!(
+        panel.update(cx, |panel, cx| panel.result_below_cards(cx)),
+        Some(("Maximum fans applied.".to_owned(), true))
     );
 }
 

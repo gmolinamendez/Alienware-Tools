@@ -41,6 +41,17 @@ function Test-Case([string]$name, [bool]$signs, [string]$key = $mine.Private, [s
     else { Write-Host "FAIL $name"; $script:failures++ }
 }
 
+function Test-Key([string]$name, [string]$path, $expected) {
+    try { $found = Test-UpdateKey $path } catch { $found = 'refused' }
+    if ("$found" -ceq "$expected") { Write-Host "ok   $name" }
+    else { Write-Host "FAIL $name ($found)"; $script:failures++ }
+}
+Test-Key 'no key file means no updates' (Join-Path $folder 'missing.hex') $false
+Test-Key 'a key file means updates' $mine.Public $true
+$empty = Join-Path $folder 'empty.hex'
+Set-Content -LiteralPath $empty -Value ''
+Test-Key 'an empty key file is refused' $empty 'refused'
+
 Test-Case 'a release is signed' $true
 $signed = Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json
 if ($signed.version -notlike '*.3' -or $signed.sha256 -ne (Get-Sha256 $setup) -or

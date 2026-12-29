@@ -2,11 +2,17 @@
 
 This is a preview for testing, with you at the computer. It is **not for everyday fan control**.
 
+{UPDATES}
+
 ## What is new
 
 - One setup program installs everything with a double-click.
 - The four choices are on Overview too, with a short explanation of each.
 - The processor boost mode, temperature limit and memory profile can be set on the Fans page.
+- Full Gaming: one choice that runs the fans with G-Mode and raises the processor boost.
+- An icon next to the clock, to control the app from there.
+- The sensor lists open and close.
+- "Use this profile": a kept profile can be applied.
 - Plainer words on several pages.
 
 ## Install
@@ -38,7 +44,8 @@ on this app, because that ends the helper too.
   Settings, the temperature limit and the memory profile. The last two stay when control is turned
   off. After a crash the app does not put the boost mode back by itself: the Fans page offers it,
   with control on.
-- Saving settings and keeping profiles. A profile can be kept, but not used.
+- Saving settings and keeping profiles. "Use this profile" sets its power mode and its fan
+  choice, not its other settings.
 
 It has been tested with made-up data. Only reading the values was tried on one Alienware m16 R1,
 with the old tool, not with this app.
@@ -46,7 +53,6 @@ with the old tool, not with this app.
 ## What does not work yet
 
 - Changing the lights.
-- Using a profile.
 - Starting with Windows, hotkeys and most other settings of the old app.
 
 ## Before every start

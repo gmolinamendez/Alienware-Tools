@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use std::sync::Arc;
 
 use alien_backend::{BackendError, MockBackend, MockScenario};
@@ -6,8 +7,8 @@ use gpui_kit::{
     Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px, size,
 };
 
-use super::Page;
 use super::draft::Command;
+use super::{Data, Page};
 
 fn page(scenario: MockScenario, cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
     cx.update(|cx| {
@@ -33,6 +34,56 @@ fn a_working_backend_gives_data(cx: &mut TestAppContext) {
             Some(2)
         );
     });
+}
+
+#[gpui_kit::test]
+fn a_closed_sensor_list_keeps_the_sensors_that_drive_the_fan(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::FourFans, cx);
+    page.update_in(cx, |page, window, cx| {
+        assert!(!page.sensors_open);
+        page.draft.set_active(10, true);
+        page.after_edit(Ok(()), window, cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("sensor-row-10").is_some());
+    assert!(cx.debug_bounds("sensor-row-0").is_none());
+
+    page.update(cx, |page, cx| {
+        page.sensors_open = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("sensor-row-0").is_some());
+}
+
+#[gpui_kit::test]
+fn a_long_hottest_name_does_not_move_the_sensor_rows(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::FourFans, cx);
+    cx.simulate_resize(size(px(1024.), px(900.)));
+    let top_with_hottest_named = |name: &str, cx: &mut VisualTestContext| {
+        page.update(cx, |page, cx| {
+            let Some(data) = page.data.clone() else {
+                panic!("no reading");
+            };
+            let mut snapshot = data.snapshot.clone();
+            snapshot.temperatures[2].name = name.to_owned();
+            let capabilities = data.capabilities;
+            page.data = Some(Rc::new(Data {
+                capabilities,
+                snapshot,
+            }));
+            page.sensors_open = true;
+            cx.notify();
+        });
+        cx.run_until_parked();
+        cx.debug_bounds("sensor-row-0").map(|row| row.top())
+    };
+
+    let short = top_with_hottest_named("SSD", cx);
+    let long = top_with_hottest_named("Samsung SSD 990 PRO with Heatsink 4TB sensor 2", cx);
+
+    assert!(short.is_some());
+    assert_eq!(long, short);
 }
 
 #[gpui_kit::test]

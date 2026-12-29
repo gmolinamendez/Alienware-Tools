@@ -5,9 +5,9 @@ use gpui_kit::{TestAppContext, px, size};
 
 use super::Page;
 
-/// The four big choices, the mode menu, its Apply and G-Mode, two fans, two
-/// sensors, the curve's name, its five buttons and its Apply.
-const CONTROLS: usize = 18;
+/// The four big choices, the mode menu, its Apply and G-Mode, two fans, the
+/// sensor list and its two sensors, the curve's name, its five buttons and its Apply.
+const CONTROLS: usize = 19;
 
 #[gpui_kit::test]
 fn every_control_reached_by_keyboard_explains_itself(cx: &mut TestAppContext) {
@@ -30,6 +30,7 @@ fn every_control_reached_by_keyboard_explains_itself(cx: &mut TestAppContext) {
     page.update_in(cx, |page, window, cx| {
         window.activate_window();
         page.open_custom(cx);
+        page.sensors_open = true;
         page.draft.set_active(0, true);
         page.after_edit(Ok(()), window, cx);
     });

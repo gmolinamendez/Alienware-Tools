@@ -8,6 +8,7 @@
 use alien_core::PowerMode;
 
 pub mod overview {
+    pub const SENSOR_LIST: &str = "Shows or hides the temperature of every sensor, hottest first.";
     /// One text for all three tiles: the sensor in a place is not always the
     /// processor or graphics card.
     pub const TEMPERATURE: &str =
@@ -87,6 +88,8 @@ pub mod fans {
     pub const RENAME_POWER_MODE: &str =
         "Gives this power mode your own name. Only the name changes.";
     pub const FAN_LIST: &str = "Picks which fan you are editing.";
+    pub const SENSOR_LIST: &str =
+        "Shows every temperature sensor, or only those that drive this fan.";
     pub const SENSOR_DRIVES_FAN: &str =
         "Lets this temperature control the fan. With several, the highest boost wins.";
     pub const RENAME_SENSOR: &str =

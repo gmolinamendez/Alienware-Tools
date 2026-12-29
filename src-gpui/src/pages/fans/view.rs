@@ -149,7 +149,7 @@ impl Page {
             return column.children(missing).child(empty_state(
                 IconName::Fan,
                 "Select a sensor to create a curve",
-                "Tick a sensor to let it drive this fan.",
+                "Open Sensors and tick one to let it drive this fan.",
                 cx,
             ));
         };

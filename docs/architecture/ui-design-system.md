@@ -508,6 +508,15 @@ button, and no gauge, Reverse or Gradient, because the lighting writes cannot se
 comes back with the thing it controls. The inspector holds the power button and is left out when
 there is none.
 
+**Power button colour.** Under "Change lights", a section of its own, closed until opened, only on a
+laptop whose power button the app can name and write. Two rows, "Plugged in" and "On battery",
+with the same colours as Change lights and none chosen beforehand. "Save to power button" stays
+off until both are chosen. Every save asks, naming both colours, and says that they are kept in
+the laptop, are also used for charging, sleep and low battery, and that the old ones cannot be
+read or put back. On API 4 the button may change between the two colours, so the section says
+beforehand, and the question again, to choose the same colour twice for one steady colour.
+The result is only "Sent. Look at the button to check." or why it was not.
+
 | Mode | Editor strip | Inspector |
 |---|---|---|
 | Colour | Row 1: a menu of the steps (1 to 9) with Add step and Remove step. Row 2: effect menu, colour. Row 3: speed and length, shown only when an effect uses them | Power button: two colours and the confirmation wording |

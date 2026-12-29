@@ -83,7 +83,6 @@ impl MockBackend {
                 lights: Vec::new(),
             }],
             zones: Vec::new(),
-            keyboard_not_found: false,
             names_unchecked: false,
         };
         known_models::complete(Some("Alienware m16 R1"), &mut lights);

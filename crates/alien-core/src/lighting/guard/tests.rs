@@ -33,7 +33,6 @@ fn inventory(api_version: Option<u8>) -> LightingInventory {
             lights: vec![light(RING.light, false), light(POWER.light, true)],
         }],
         zones: Vec::new(),
-        keyboard_not_found: false,
         names_unchecked: false,
     }
 }

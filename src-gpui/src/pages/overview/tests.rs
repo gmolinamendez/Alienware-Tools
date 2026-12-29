@@ -254,6 +254,11 @@ fn tab_keeps_the_focused_control_in_view_with_four_fans(cx: &mut TestAppContext)
     let mut outside = Vec::new();
     for backwards in [false, true] {
         for step in 0..STEPS {
+            // A reading turns old by the wall clock, and this run takes longer
+            // than that. Read again, as the running app does, so that the page
+            // does not change under the test.
+            cx.update(|_, cx| service::send(Request::Refresh, cx));
+            cx.run_until_parked();
             page.update(cx, |page, _| page.reveal.focused_block.set(None));
             cx.update(|window, cx| {
                 if backwards {

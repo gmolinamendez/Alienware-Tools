@@ -64,6 +64,9 @@ Type: files; Name: "{app}\common.ps1"
 Type: files; Name: "{app}\SHA256SUMS"
 
 [UninstallDelete]
+; Where the app downloads the next setup program.
+Type: files; Name: "{app}\update\alienware-tools-setup.exe"
+Type: dirifempty; Name: "{app}\update"
 ; Also when the folder was there before, made by install.ps1: it goes if nothing is left in it.
 Type: dirifempty; Name: "{app}"
 
@@ -75,8 +78,11 @@ Name: "{commondesktop}\{#AppName}"; Filename: "{app}\alienware-tools.exe"; Worki
 [Run]
 ; As the administrator setup already is: the app needs those rights, and a second question is avoided.
 Filename: "{app}\alienware-tools.exe"; Description: "Open Alienware Tools"; Flags: nowait postinstall skipifsilent runascurrentuser
+; After an update the app asked for, which shows no last page.
+Filename: "{app}\alienware-tools.exe"; Flags: nowait runascurrentuser; Check: ReopenWanted
 
 #include "setup-safety.iss"
+#include "setup-update.iss"
 
 [Code]
 // This page is followed by the install itself, so its button says so.

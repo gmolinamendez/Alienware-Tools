@@ -117,14 +117,14 @@ fn two_crashes_in_a_row_still_lead_back_to_the_first_values() -> TestResult {
     second.set_cpu_boost_mode(&permit, Efficient, Efficient)?;
 
     let third = run(&rig, &keeper);
-    assert!(third.has_unrestored_boost());
+    assert!(third.unrestored_boost().is_some());
     let (permit, _) = third.enable(false)?;
     third.restore_unrestored_boost(&permit)?;
 
     // 5 is a mode the menu does not offer.
     assert_eq!(rig.values(BALANCED), [5, 2]);
     assert_eq!(keeper.saved(), None);
-    assert!(!third.has_unrestored_boost());
+    assert!(!third.unrestored_boost().is_some());
     Ok(())
 }
 
@@ -152,7 +152,7 @@ fn what_something_else_changed_is_dropped_from_the_record() -> TestResult {
     rig.plans().values.insert(BALANCED.to_owned(), [1, 1]);
     rig.plans().writes.clear();
 
-    let unrestored = run(&rig, &keeper).has_unrestored_boost();
+    let unrestored = run(&rig, &keeper).unrestored_boost().is_some();
 
     assert!(!unrestored);
     assert_eq!(keeper.saved(), None);
@@ -169,7 +169,7 @@ fn another_active_plan_keeps_the_record_and_is_not_touched() -> TestResult {
     rig.plans().writes.clear();
     let next = run(&rig, &keeper);
 
-    assert!(!next.has_unrestored_boost());
+    assert!(!next.unrestored_boost().is_some());
     let (permit, _) = next.enable(false)?;
     next.restore_unrestored_boost(&permit)?;
     next.disable(true)?;
@@ -240,7 +240,7 @@ fn a_record_of_many_plans_costs_one_run_of_the_tool() -> TestResult {
     keeper.save(&record)?;
     let before = rig.plans().runs;
 
-    assert!(run(&rig, &keeper).has_unrestored_boost());
+    assert!(run(&rig, &keeper).unrestored_boost().is_some());
     assert_eq!(rig.plans().runs - before, 1);
     Ok(())
 }

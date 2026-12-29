@@ -40,7 +40,7 @@ Reading temperatures, fan speeds and the power mode. After you turn control on: 
 Maximum fans, the other power modes, and your own fan curves. A profile can be kept, but not used.
 The processor boost mode can be changed, and, with Overclocking controls on in Settings, the
 temperature limit and the memory profile. The last two stay when control is turned off. After a
-crash the boost mode is not put back.
+crash the app does not put the boost mode back by itself: the Fans page offers it, with control on.
 
 Before every start
 ------------------
@@ -60,7 +60,8 @@ When you are done with the app
 
 Uninstall
 ---------
-1. Turn control off and close Alienware Tools.
+1. Turn control off and close Alienware Tools. If it has an icon next to the clock, right-click it
+   and choose Exit.
 2. Open Windows Settings > Apps > Installed apps, find "Alienware Tools (preview)" and choose
    Uninstall.
 3. It asks whether to remove your settings. "No" keeps them.

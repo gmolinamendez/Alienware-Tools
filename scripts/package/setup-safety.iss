@@ -4,6 +4,7 @@
 const
   ReparsePoint = $400;
   RunningText = 'Alienware Tools is still running. Turn control off, close it, and run this again.'
+    + #13#10#13#10 + 'If it has an icon next to the clock, right-click that icon and choose Exit.'
     + #13#10#13#10 + 'If you only just closed it, wait a minute first.';
 
 function InstallFolder: String;
@@ -63,11 +64,6 @@ begin
   end;
 end;
 
-function InitializeSetup: Boolean;
-begin
-  Result := MayGoOn;
-end;
-
 // Looked at again just before the first file is written.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
@@ -89,6 +85,9 @@ procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
   Settings: String;
 begin
+  // Looked at again when uninstall really starts: the app may have been opened since.
+  if (Step = usAppMutexCheck) and not MayGoOn then
+    Abort;
   if (Step <> usPostUninstall) or UninstallSilent then
     exit;
   Settings := ExpandConstant('{localappdata}\Alienware Tools');

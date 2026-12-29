@@ -32,6 +32,7 @@ pub enum Toggle {
     SwitchProfiles,
     IgnoreDesktop,
     CapsLockBlink,
+    KeepRunning,
     Monitoring,
     DiskSensors,
     ForcedControl,
@@ -85,6 +86,7 @@ impl Toggle {
         } = settings;
         Some(match self {
             Self::StartWithWindows => &mut application.start_with_windows,
+            Self::KeepRunning => &mut application.keep_running_when_closed,
             Self::StartMinimised => &mut application.start_minimised,
             Self::CheckForUpdates => &mut application.check_for_updates,
             Self::SwitchProfiles => &mut application.switch_profiles_automatically,

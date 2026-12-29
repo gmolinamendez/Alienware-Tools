@@ -10,7 +10,7 @@ const ACTION: &str = "Turn control on";
 /// What the user agrees to. Turning control on writes nothing by itself.
 const TERMS: [&str; 3] = [
     "Nothing changes until you apply something.",
-    "Turning control off or closing the app gives the fans back to the computer, and says so if \
+    "Turning control off or exiting the app gives the fans back to the computer, and says so if \
      it cannot.",
     "Choose a normal power mode before manual fans or curves.",
 ];

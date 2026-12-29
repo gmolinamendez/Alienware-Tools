@@ -19,7 +19,7 @@ use crate::service::{self, Forecast, Phase, ProfileApply, Request};
 
 const USE: &str = "Use this profile";
 /// The same promise the Fans cards make when they turn control on.
-const HANDS_BACK: &str = "Turning control off or closing the app gives the fans back to the \
+const HANDS_BACK: &str = "Turning control off or exiting the app gives the fans back to the \
                           computer, and says so if it cannot.";
 
 /// A confirmed press that is not over yet, or that never got sent.

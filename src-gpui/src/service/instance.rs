@@ -147,7 +147,7 @@ pub fn watch(guard: Guard, cx: &mut App) {
                     cx.activate(true);
                     for window in cx.windows() {
                         // Fails only if the window is closing.
-                        let _ = window.update(cx, |_, window, _| window.activate_window());
+                        let _ = window.update(cx, |_, window, cx| crate::tray::show(window, cx));
                     }
                 });
             }

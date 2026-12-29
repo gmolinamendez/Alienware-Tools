@@ -10,6 +10,12 @@ const FORCED_CONTROL_LOCK: Need = Need::Locked(
 
 pub(super) const APPLICATION: &[Row] = &[
     switch(
+        "Keep running next to the clock when I close the window",
+        "To close the app completely, right-click the icon and choose Exit.",
+        Need::Nothing,
+        Toggle::KeepRunning,
+    ),
+    switch(
         "Start with Windows",
         "Open the app when you sign in.",
         Need::Nothing,

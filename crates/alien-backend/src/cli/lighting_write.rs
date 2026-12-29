@@ -18,8 +18,16 @@ impl LightingWriter for CliBackend {
         })
     }
 
-    fn send(&self, command: &LightCommand) -> Result<(), BackendError> {
+    fn send(
+        &self,
+        command: &LightCommand,
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<bool, BackendError> {
         let _running = self.wait_for_lighting()?;
+        // After the wait: a status read may have held it for a long time.
+        if stopped() {
+            return Ok(false);
+        }
         let arguments = arguments(&command.0);
         let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
         let text = read(&*self.run_rgb, &self.rgb_cli, &arguments)?;
@@ -31,7 +39,7 @@ impl LightingWriter for CliBackend {
         if lines.nth(1) != Some("Done.") {
             return Err(BackendError::UnexpectedOutput("write not completed"));
         }
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -99,4 +107,65 @@ fn action(action: &EffectAction) -> String {
 
 fn channels(colour: Rgb) -> String {
     format!("{},{},{}", colour.red, colour.green, colour.blue)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::thread;
+    use std::time::Duration;
+
+    use super::*;
+    use crate::ProcessOutput;
+    use crate::power_cfg::PowerCfg;
+
+    /// A backend whose light tool only counts how often it was started.
+    fn counting(runs: Arc<AtomicU32>) -> CliBackend {
+        let run = move || -> Box<super::super::Run> {
+            let runs = runs.clone();
+            Box::new(move |_, _| {
+                runs.fetch_add(1, Ordering::SeqCst);
+                Ok(ProcessOutput {
+                    exit_code: Some(0),
+                    stdout: Vec::new(),
+                    stderr: Vec::new(),
+                })
+            })
+        };
+        CliBackend::with_runners(
+            "C:\\none\\fan.exe".into(),
+            "C:\\none\\rgb.exe".into(),
+            run(),
+            run(),
+            || true,
+            PowerCfg::system(),
+        )
+    }
+
+    #[test]
+    fn a_write_stopped_while_it_waits_starts_no_tool() {
+        let runs = Arc::new(AtomicU32::new(0));
+        let backend = counting(runs.clone());
+        let stop = AtomicBool::new(false);
+        let command = LightCommand(Steps::Effects {
+            speed: 0,
+            length: 0,
+            actions: Vec::new(),
+            lights: vec![(0, 0)],
+        });
+
+        let sent = thread::scope(|scope| {
+            // A status read holds the tool.
+            let reading = backend.lighting.lock();
+            let write = scope.spawn(|| backend.send(&command, &|| stop.load(Ordering::SeqCst)));
+            thread::sleep(Duration::from_millis(100));
+            stop.store(true, Ordering::SeqCst);
+            drop(reading);
+            write.join()
+        });
+
+        assert!(matches!(sent, Ok(Ok(false))), "{sent:?}");
+        assert_eq!(runs.load(Ordering::SeqCst), 0);
+    }
 }

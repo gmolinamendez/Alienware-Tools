@@ -24,6 +24,18 @@ pub(super) fn refusal(running: &[String]) -> Option<&'static str> {
     old_fan_app_runs(running).then_some(CLOSE_FIRST)
 }
 
+/// Why the lights may not be changed with these programs running, if they may
+/// not.
+pub(in crate::service) fn light_refusal(running: &[String]) -> Option<&'static str> {
+    if running.is_empty() {
+        return Some("the running programs could not be checked");
+    }
+    let old = running
+        .iter()
+        .any(|name| name.eq_ignore_ascii_case("alienrgb-gui.exe"));
+    old.then_some("close AlienRGB Control first")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

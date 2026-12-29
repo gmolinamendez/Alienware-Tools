@@ -124,6 +124,12 @@ impl Service {
         self.driver.single_copy = true;
     }
 
+    /// Whether this is known to be the only running copy. Without that nothing
+    /// is written, to fans or lights.
+    pub(in crate::service) fn is_single_copy(&self) -> bool {
+        self.driver.single_copy
+    }
+
     /// Why control cannot be turned on now. `None` once it is on, so that the
     /// way back is never locked.
     pub fn turn_on_blocked(&self) -> Option<&'static str> {
@@ -203,6 +209,11 @@ impl Service {
 
     /// Disabling drops whatever is still waiting, so that it wins.
     pub(in crate::service) fn push(&mut self, operation: Operation, cx: &mut Context<Self>) {
+        // Control going off takes the light confirmation along, whatever turned
+        // it off.
+        if matches!(operation, Operation::Disable) {
+            self.drop_light_writes(cx);
+        }
         if self.driver.session.is_none() {
             return;
         }
@@ -265,6 +276,11 @@ impl Service {
         control.curves_running = report.curves_running;
         let restored = report.disabled.is_some();
         let boost_changed = report.boost_changed;
+        // The session can end control on its own, without a request.
+        if restored {
+            self.drop_light_writes(cx);
+        }
+        let control = &mut self.control;
         if report.start_problem.is_some() {
             control.start_problem = report.start_problem;
         }
@@ -425,6 +441,7 @@ impl Service {
                 self.telemetry.accept_step(reading);
             }
             LoopEvent::StuckInManualMode(restore) => {
+                self.drop_light_writes(cx);
                 if let Restore::Disabled(result) | Restore::DisabledAfterPanic(result) = restore {
                     self.control.disabled(result);
                 } else {
@@ -445,6 +462,7 @@ impl Service {
         self.driver.events = None;
         self.driver.curves_pending = None;
         if let Restore::Disabled(result) | Restore::DisabledAfterPanic(result) = report.restore {
+            self.drop_light_writes(cx);
             self.control.enabled = false;
             self.control.disabled(result);
             if !matches!(report.exit, LoopExit::Requested(_) | LoopExit::PowerMode(_)) {
@@ -473,6 +491,7 @@ impl Service {
     /// Ends control now, for sleep and quit. This is the one place where the
     /// UI thread waits, and for no longer than `wait`.
     pub(in crate::service) fn end_now(&mut self, wait: Duration, cx: &mut Context<Self>) {
+        self.drop_light_writes(cx);
         self.driver.sleeps.fetch_add(1, Ordering::SeqCst);
         self.driver.queue.clear();
         let Some(session) = self.driver.session.clone() else {

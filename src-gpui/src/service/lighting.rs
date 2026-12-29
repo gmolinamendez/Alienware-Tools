@@ -33,6 +33,14 @@ impl Lighting {
     }
 }
 
+impl Lighting {
+    /// For a read made elsewhere, which is newer than the one here.
+    pub(super) fn replace(&mut self, inventory: LightingInventory) {
+        self.inventory = Some(inventory);
+        self.error = None;
+    }
+}
+
 impl Service {
     /// One read at a time. The monitoring setting is about fans and sensors,
     /// so it does not stop this.

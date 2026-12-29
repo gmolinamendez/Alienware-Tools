@@ -314,6 +314,9 @@ impl Service {
         if monitoring_changed {
             self.restart_polling(cx);
         }
+        if monitoring_changed && !self.config.config.settings.monitoring.enabled {
+            self.drop_light_writes(cx);
+        }
         // Control needs monitoring, so turning it off ends control first.
         if !self.config.config.settings.monitoring.enabled
             && (self.control.phase() != Phase::Off || self.control.in_flight())

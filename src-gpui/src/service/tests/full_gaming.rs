@@ -319,3 +319,30 @@ fn replaced_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     assert!(!boost_failed(cx));
     Ok(())
 }
+
+#[gpui_kit::test]
+fn control_off_that_puts_the_boost_back_forgets_the_failure(cx: &mut TestAppContext) {
+    passes(restored_case(cx));
+}
+
+fn restored_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let (backend, folder) = rig(cx)?;
+    let kept = leave_with_a_boost_left(cx, &folder)?;
+    let record = folder.0.join("cpu-boost.json");
+    std::fs::remove_dir(&record)?;
+    std::fs::write(&record, kept)?;
+
+    ask(Request::DisableControl, cx);
+
+    assert_eq!(
+        read(cx, |control| control.disable_result().map(Result::is_ok)),
+        Some(true)
+    );
+    assert_eq!(
+        boost(&backend)?.0,
+        AGGRESSIVE,
+        "the value from before control"
+    );
+    assert!(!boost_failed(cx));
+    Ok(())
+}

@@ -81,7 +81,7 @@ impl Session {
         report.boost_changed = !matches!(put_back, Ok(None));
         report.boost_left = match put_back {
             Ok(None) => None,
-            // Also said, so that it replaces an earlier failure.
+            // Passed on, so that an earlier failure is dropped.
             Ok(Some(Readback::Confirmed(_))) => Some(boost_write(WriteOutcome::Confirmed)),
             Ok(Some(_)) => Some(boost_write(WriteOutcome::Unconfirmed)),
             Err(error) => Some(boost_write(failed(error))),

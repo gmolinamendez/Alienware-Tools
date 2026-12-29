@@ -7,12 +7,13 @@ use crate::components::power_mode::PowerModeOption;
 use crate::components::simple_choices::{BALANCED, QUIET};
 use crate::service::{Phase, Service};
 
-const NOT_LEARNED: &str = "Not known yet. In Custom on the Fans page, use each power mode once.";
+pub const NOT_LEARNED: &str =
+    "Not known yet. In Custom on the Fans page, use each power mode once.";
 const KEEPS_G_MODE: &str =
     "This profile keeps G-Mode as its power mode. Choose Full Gaming or another mode for it.";
 const KEEPS_MANUAL: &str =
     "This profile keeps manual fan mode, which a profile cannot set. Choose another mode.";
-const NO_WAY_BACK: &str = "First apply a power mode in Custom, so there is one to go back to.";
+pub const NO_WAY_BACK: &str = "First apply a power mode in Custom, so there is one to go back to.";
 const NO_READING: &str = "No temperature sensor has a reading.";
 const MODE_REPLACED: &str = "G-Mode takes the place of the power mode.";
 const FULL_GAMING_BOOST: &str = "CPU boost when plugged in: Aggressive.";

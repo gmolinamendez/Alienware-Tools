@@ -12,7 +12,7 @@ const TERMS: [&str; 3] = [
     "Nothing changes until you apply something.",
     "Turning control off or exiting the app gives the fans back to the computer, and says so if \
      it cannot.",
-    "Choose a normal power mode before manual fans or curves.",
+    "To make your own fan curve, first pick a power mode in Custom.",
 ];
 
 pub(super) fn open(window: &mut Window, cx: &mut App) {

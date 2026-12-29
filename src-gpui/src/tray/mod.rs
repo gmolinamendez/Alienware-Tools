@@ -86,13 +86,36 @@ pub fn hide_to_icon(window: &mut Window, cx: &mut App) -> bool {
     if !may_hide(up, keeps_running(cx), closing, phase) {
         return false;
     }
+    let running = (phase == Phase::On)
+        .then(|| crate::choice_panel::choice_in_force(cx))
+        .flatten()
+        .and_then(still_running);
     win::hide_window(window);
     let tray = cx.global_mut::<Tray>();
     tray.hidden = true;
-    if !std::mem::replace(&mut tray.said_still_running, true) {
-        tray.icon.say(STILL_RUNNING, HOW_TO_CLOSE);
+    // Once says how to close. What keeps the fans busy is said every time.
+    let first = !std::mem::replace(&mut tray.said_still_running, true);
+    if first || running.is_some() {
+        let message = match running {
+            Some(running) => format!("{running} {HOW_TO_CLOSE}"),
+            None => HOW_TO_CLOSE.to_owned(),
+        };
+        tray.icon.say(STILL_RUNNING, &message);
     }
     true
+}
+
+/// What the fans go on doing behind the hidden window. Nothing to say of the
+/// choices where the computer runs them as usual.
+fn still_running(choice: SimpleChoice) -> Option<String> {
+    match choice {
+        SimpleChoice::Quiet | SimpleChoice::Balanced => None,
+        SimpleChoice::Custom => Some("The fans keep following your curve.".to_owned()),
+        SimpleChoice::FullGaming | SimpleChoice::MaximumFans => Some(format!(
+            "The fans stay on {} until you turn control off or choose Exit.",
+            choice.name()
+        )),
+    }
 }
 
 /// Brings the window forward, also when it is hidden.
@@ -197,4 +220,23 @@ fn keeps_running(cx: &App) -> bool {
     let service = service::state(cx);
     let settings = &service.read(cx).config().config().settings;
     settings.application.keep_running_when_closed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closing_to_the_icon_names_only_what_keeps_the_fans_busy() {
+        assert_eq!(still_running(SimpleChoice::Quiet), None);
+        assert_eq!(still_running(SimpleChoice::Balanced), None);
+        assert_eq!(
+            still_running(SimpleChoice::Custom).as_deref(),
+            Some("The fans keep following your curve.")
+        );
+        for choice in [SimpleChoice::FullGaming, SimpleChoice::MaximumFans] {
+            let said = still_running(choice).unwrap_or_default();
+            assert!(said.contains(choice.name()) && said.contains("turn control off"));
+        }
+    }
 }

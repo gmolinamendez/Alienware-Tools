@@ -35,7 +35,9 @@ use alien_core::{AppSettings, CpuBoostMode, Profiles, SavedCurve, XmpProfile};
 use alien_store::Store;
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task, Window};
 
-pub use apply_profile::{Forecast, PartForecast, PartResult, ProfileApply};
+pub use apply_profile::{
+    Forecast, NO_WAY_BACK, NOT_LEARNED, PartForecast, PartResult, ProfileApply,
+};
 pub use banner::{banner, has_banner};
 pub(crate) use closing::close_for_real;
 pub use config::ConfigState;

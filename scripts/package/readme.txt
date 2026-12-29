@@ -11,7 +11,7 @@ Install
 3. Windows asks whether to allow changes, from an unknown publisher. Click Yes.
 4. Press Install. On the last page leave "Open Alienware Tools" ticked and press Finish.
 
-You should see the app window, with "Read-only" at the bottom right. Later, open it from the Start
+You should see the app window, with "Fan control off" at the bottom right. Later, open it from the Start
 menu: "Alienware Tools (preview)". Nothing is set to start with Windows.
 
 To compare the download first: open the Downloads folder, right-click an empty space, choose "Open
@@ -57,8 +57,8 @@ Fans page offers to put it back, with control on.
 
 Turn control off before you close the lid or let the computer sleep.
 
-It runs as administrator, because reading temperatures and fan speeds needs it, and it starts
-read-only: it changes nothing until control is turned on in the app.
+It runs as administrator, because reading temperatures and fan speeds needs it. It starts with fan
+control off: it changes no fan and no power mode until control is turned on in the app.
 
 What works
 ----------

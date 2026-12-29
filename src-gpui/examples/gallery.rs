@@ -160,7 +160,7 @@ impl Render for Gallery {
             .child(
                 row()
                     .items_center()
-                    .child(status_pill(ControlState::ReadOnly, cx))
+                    .child(status_pill(ControlState::Off, cx))
                     .child(status_pill(ControlState::Enabled(domains), cx))
                     .child(locked_control(
                         "locked-apply",

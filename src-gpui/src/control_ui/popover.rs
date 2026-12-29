@@ -15,7 +15,7 @@ const WIDTH: gpui_kit::Pixels = px(280.);
 
 fn pill_state(phase: Phase) -> ControlState {
     match phase {
-        Phase::Off => ControlState::ReadOnly,
+        Phase::Off => ControlState::Off,
         Phase::Starting => ControlState::Starting,
         Phase::On => ControlState::Enabled(Domains {
             cooling: true,
@@ -51,7 +51,7 @@ impl ControlUi {
             || control.start_problem().is_some()
             || control.disable_result().is_some_and(Result::is_err);
         let sentence = match phase {
-            Phase::Off => "Read-only. Nothing is written to hardware.",
+            Phase::Off => "Fan control is off. The app does not change fans or power mode.",
             Phase::Starting => "Turning cooling control on.",
             Phase::On => "Cooling control is on for this session.",
             Phase::Stopping => "Turning cooling control off.",

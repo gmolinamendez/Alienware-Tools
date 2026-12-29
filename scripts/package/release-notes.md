@@ -24,7 +24,7 @@ This is a preview for testing, with you at the computer. It is **not for everyda
 3. Windows asks whether to allow changes. Click **Yes**.
 4. Press **Install**, then **Finish** with "Open Alienware Tools" ticked.
 
-You should see the app window, with "Read-only" at the bottom right. Later, open it from the Start
+You should see the app window, with "Fan control off" at the bottom right. Later, open it from the Start
 menu.
 
 ## Coming from preview 1

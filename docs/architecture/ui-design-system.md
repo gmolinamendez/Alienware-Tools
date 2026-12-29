@@ -284,9 +284,9 @@ Nothing loops while idle: no pulses, glows or shimmer. Spinners appear only duri
 
 Every interactive component has: rest, hover, pressed, focus-visible (2 px `ring`), disabled
 (45% opacity, not focusable), and where relevant selected, loading and error. A control locked
-by the read-only state is different: it **stays focusable**, ignores activation, and shows a lock
+because control is off is different: it **stays focusable**, ignores activation, and shows a lock
 icon and the tooltip "Control is off" on hover and on focus.
-Draft editing stays enabled in read-only state (section 6).
+Draft editing stays enabled while control is off (section 6).
 
 **Explanations.** Every new control gets one: one or two short sentences in plain words that say
 what it does and what changes for the user (noise, heat, speed). It shows on hover and on keyboard
@@ -613,7 +613,7 @@ change its boost only, or move it away from the shared value; other points are n
 deliberate change.)
 
 **Refused saved curve.** A saved curve that breaks the curve rules is shown, not used. Its points
-appear read-only in the plot and the point table, **Apply** is locked, and no automatic path
+appear locked in the plot and the point table, **Apply** is locked, and no automatic path
 applies it. The app does not sort, clamp or complete it. A warning above the plot reads "This
 saved curve is not used: {reason}. It will not be applied." The only action is "Replace with a new
 curve", which asks for confirmation before the saved points are discarded.
@@ -698,7 +698,7 @@ with "Turn control on", in a neutral colour, and gives the reason there when a s
 is on it says so, with "Turn control off". While starting or stopping there is no button. A service
 banner takes its place.
 
-**Status pill** (status bar, always visible): "Read-only" (lock icon) or "Control: cooling,
+**Status pill** (status bar, always visible): "Fan control off" (lock icon) or "Control: cooling,
 lighting" (`write_fg`). Clicking it opens a popover with "Turn control on" or "Turn control off".
 While a domain is enabled, its tab shows a slim `write_bg` banner with "Turn control off".
 
@@ -731,7 +731,7 @@ unchanged.
 **Paths with no dialog** (hotkeys, F17, F18, tray, profile auto switch, AC/battery change, resume
 from sleep, settings toggles that restart monitoring) act only inside enabled domains. Otherwise
 they change nothing and raise a notification: "Ignored: cooling control is off." Switching
-profile in read-only state changes what is shown, not the hardware.
+profile while control is off changes what is shown, not the hardware.
 
 **Failure.** A failed or unconfirmed write is reported in place and by a persistent toast; the UI
 shows the value read back from hardware, not the requested one.
@@ -767,7 +767,7 @@ machine to another normal mode. A write that did not land drops nothing.
 Until then, the boost inputs and curve **Apply** are locked, with this
 line above them on the Fans tab: "Before using manual fan control, choose a normal power mode. The
 app returns to it when you turn control off." This lock has its own tooltip, "Choose a normal power mode first.", not the
-read-only one. A profile applied by enabling control or by an automatic path skips its fan boost
+one with control off. A profile applied by enabling control or by an automatic path skips its fan boost
 and reports: "Skipped: fan boost. Choose a normal power mode on the Fans tab."
 
 ### 6.2 Turning control off

@@ -16,7 +16,8 @@ pub struct Domains {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ControlState {
-    ReadOnly,
+    /// Fan control is off. The lights have their own confirmation.
+    Off,
     Starting,
     Enabled(Domains),
     Stopping,
@@ -24,10 +25,24 @@ pub enum ControlState {
     Stuck,
 }
 
+const OFF: &str = "Fan control off";
+
 impl ControlState {
+    /// Nothing is enabled.
+    fn is_off(self) -> bool {
+        match self {
+            Self::Off => true,
+            Self::Enabled(domains) => domains == Domains::default(),
+            Self::Starting | Self::Stopping | Self::Stuck => false,
+        }
+    }
+
     pub fn label(self) -> SharedString {
+        if self.is_off() {
+            return OFF.into();
+        }
         let domains = match self {
-            Self::ReadOnly => return "Read-only".into(),
+            Self::Off => return OFF.into(),
             Self::Starting => return "Turning control on…".into(),
             Self::Stopping => return "Turning control off…".into(),
             Self::Stuck => return "Manual fan mode stuck".into(),
@@ -41,29 +56,24 @@ impl ControlState {
         .into_iter()
         .filter_map(|(enabled, name)| enabled.then_some(name))
         .collect();
-        if names.is_empty() {
-            "Read-only".into()
-        } else {
-            format!("Control: {}", names.join(", ")).into()
-        }
+        format!("Control: {}", names.join(", ")).into()
     }
 }
 
 /// A button, so that it can open the control popover.
 pub fn status_pill(state: ControlState, cx: &App) -> Button {
     let label = state.label();
-    let read_only = label.as_ref() == "Read-only";
     let (icon, color, hint) = if state == ControlState::Stuck {
         (
             IconName::TriangleAlert,
             cx.theme().danger,
             "The fans may be low. Open for what to do.",
         )
-    } else if read_only {
+    } else if state.is_off() {
         (
             IconName::Lock,
             cx.theme().foreground,
-            "Nothing is written to hardware.",
+            "The app does not change fans or power mode.",
         )
     } else {
         (
@@ -100,8 +110,8 @@ mod tests {
         );
         assert_eq!(
             ControlState::Enabled(Domains::default()).label().as_ref(),
-            "Read-only"
+            "Fan control off"
         );
-        assert_eq!(ControlState::ReadOnly.label().as_ref(), "Read-only");
+        assert_eq!(ControlState::Off.label().as_ref(), "Fan control off");
     }
 }

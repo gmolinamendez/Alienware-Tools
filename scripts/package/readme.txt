@@ -11,7 +11,7 @@ Install
 3. Windows asks whether to allow changes, from an unknown publisher. Click Yes.
 4. Press Install. On the last page leave "Open Alienware Tools" ticked and press Finish.
 
-You should see the app window, with "Read-only" at the bottom right. Later, open it from the Start
+You should see the app window, with "Fan control off" at the bottom right. Later, open it from the Start
 menu: "Alienware Tools (preview)". Nothing is set to start with Windows.
 
 To compare the download first: open the Downloads folder, right-click an empty space, choose "Open
@@ -57,14 +57,17 @@ Fans page offers to put it back, with control on.
 
 Turn control off before you close the lid or let the computer sleep.
 
-It runs as administrator, because reading temperatures and fan speeds needs it, and it starts
-read-only: it changes nothing until control is turned on in the app.
+It runs as administrator, because reading temperatures and fan speeds needs it. It starts with fan
+control off: it changes no fan and no power mode until control is turned on in the app.
 
 What works
 ----------
 Reading temperatures, fan speeds and the power mode. After you turn control on: Quiet, Balanced,
 Full Gaming, Maximum fans and Custom, where you pick a power mode and make your own fan curves.
 Full Gaming needs a computer with G-Mode, and raises the processor boost only when plugged in.
+The lights can be given one colour and brightness on the Lighting page. The app asks first. It
+cannot read the old colours, so it cannot put them back. The power button light stays as it is,
+and the keyboard light may not change. Nobody has tried this on a real laptop yet.
 A profile can be kept and used: it sets its power mode and its fan choice, not its other settings.
 The processor boost mode can be changed, and, with Overclocking controls on in Settings, the
 temperature limit and the memory profile. The last two stay when control is turned off. After a
@@ -74,8 +77,8 @@ What was tried on a real computer
 ---------------------------------
 With preview 1, on one Alienware m16 R1, reading the values and Maximum fans worked.
 Everything new in this version ran only on made-up data: Full Gaming, the icon next to the clock,
-"Use this profile", the processor boost mode, the temperature limit, the memory profile and the
-crash helper. The setup program has not been tried on a normal PC.
+"Use this profile", changing the lights, the processor boost mode, the temperature limit, the
+memory profile and the crash helper. The setup program has not been tried on a normal PC.
 
 Before every start
 ------------------

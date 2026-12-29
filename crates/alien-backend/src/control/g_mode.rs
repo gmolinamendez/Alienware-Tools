@@ -41,14 +41,31 @@ impl CoolingControl {
                 BackendError::GModeNeedsKeyboard
             });
         }
-        let written = self.send(Action::GMode(on))?;
+        // Marked first: what was turned on here is turned off with control.
+        state.changes(permit)?.g_mode |= on;
+        // With index 0 stored, off goes by way of manual mode: the helper is
+        // told first, in case the app does not get to the end of it.
+        let through_manual = !on && return_index == 0;
+        if through_manual {
+            state.manual = true;
+            self.tell_holding(&state);
+        }
+        let written = self.send(Action::GMode(on)).inspect_err(|_| {
+            if through_manual {
+                self.release(&mut state);
+            }
+        })?;
         state.changes(permit)?.mode = true;
         if on {
             return judge(written, power_mode, |mode| {
                 mode.raw == PowerMode::G_MODE_RAW
             });
         }
-        self.settle_after_g_mode(&mut state, written)
+        let reached = self.settle_after_g_mode(&mut state, written)?;
+        if through_manual {
+            self.release(&mut state);
+        }
+        Ok(reached)
     }
 
     fn settle_after_g_mode(

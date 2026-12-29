@@ -1,0 +1,228 @@
+//! Full Gaming against the mock.
+
+use std::sync::Arc;
+
+use alien_backend::{MockBackend, ReadBackend};
+use alien_core::{
+    AppConfig, CoolingChoice, CpuBoostMode, FanSettings, PowerMode, Profile, Profiles,
+};
+
+use super::config::passes;
+use super::control::{Mock, ask, curves, curves_confirmed, mode, read, until};
+use super::*;
+use crate::service::{FullGaming, PartResult};
+
+const ENABLED: u32 = 1;
+const AGGRESSIVE: u32 = 2;
+const QUIET: Option<u8> = Some(163);
+const G_MODE: Option<u8> = Some(PowerMode::G_MODE_RAW);
+
+/// Control on, with a data folder for the boost record, and both boost modes
+/// at Enabled, so that a change shows.
+fn rig(cx: &mut TestAppContext) -> Result<(Mock, Folder), BoxError> {
+    let folder = Folder::new()?;
+    let backend = Arc::new(MockBackend::default());
+    let shared = backend.clone();
+    cx.update(|cx| {
+        crate::backend::init_with_writer(shared, cx);
+        crate::service::init(Some(folder.store()), cx);
+    });
+    cx.run_until_parked();
+    cx.update(crate::service::single_copy_held);
+    ask(Request::EnableControl, cx);
+    ask(Request::ApplyPowerMode { index: 1 }, cx);
+    ask(boost_to(CpuBoostMode::Enabled), cx);
+    Ok((backend, folder))
+}
+
+fn boost_to(value: CpuBoostMode) -> Request {
+    Request::ApplyCpuBoost {
+        plugged_in: value,
+        on_battery: value,
+    }
+}
+
+/// The plugged-in and the battery value.
+fn boost(backend: &MockBackend) -> Result<(u32, u32), BoxError> {
+    let boost = backend.cpu_boost()?;
+    Ok((boost.plugged_in, boost.on_battery))
+}
+
+fn last(cx: &mut TestAppContext) -> Option<FullGaming> {
+    cx.update(|cx| state(cx).read(cx).last_full_gaming().cloned())
+}
+
+fn done(curves: PartResult) -> FullGaming {
+    FullGaming {
+        curves,
+        cpu_boost: PartResult::Done,
+        g_mode: PartResult::Done,
+    }
+}
+
+#[gpui_kit::test]
+fn it_is_on_until_another_card_leaves_it(cx: &mut TestAppContext) {
+    passes(card_case(cx));
+}
+
+fn card_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let (backend, _folder) = rig(cx)?;
+
+    ask(Request::ApplyFullGaming, cx);
+
+    assert_eq!(last(cx), Some(done(PartResult::Nothing)));
+    assert_eq!(mode(&backend)?, G_MODE);
+    assert_eq!(boost(&backend)?, (AGGRESSIVE, ENABLED));
+
+    ask(Request::ApplyPowerMode { index: 3 }, cx);
+
+    assert_eq!(mode(&backend)?, QUIET);
+    assert_eq!(boost(&backend)?, (ENABLED, ENABLED));
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_boost_mode_changed_meanwhile_stays(cx: &mut TestAppContext) {
+    passes(changed_case(cx));
+}
+
+fn changed_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let (backend, _folder) = rig(cx)?;
+    ask(Request::ApplyFullGaming, cx);
+    ask(boost_to(CpuBoostMode::Disabled), cx);
+
+    ask(Request::ApplyPowerMode { index: 3 }, cx);
+
+    assert_eq!(mode(&backend)?, QUIET);
+    assert_eq!(boost(&backend)?, (0, 0));
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn control_off_leaves_it_whatever_the_restore_setting_says(cx: &mut TestAppContext) {
+    passes(control_off_case(cx));
+}
+
+fn control_off_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let (backend, _folder) = rig(cx)?;
+    let mut settings = AppConfig::default().settings;
+    settings.cooling.restore_previous_power_mode = false;
+    ask(Request::ChangeSettings(Box::new(settings)), cx);
+    ask(Request::ApplyFullGaming, cx);
+
+    ask(Request::DisableControl, cx);
+
+    assert_ne!(mode(&backend)?, G_MODE);
+    assert_ne!(mode(&backend)?, Some(PowerMode::MANUAL_RAW));
+    assert_eq!(
+        boost(&backend)?.0,
+        AGGRESSIVE,
+        "the value from before control"
+    );
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn running_curves_end_first_and_new_ones_leave_it(cx: &mut TestAppContext) {
+    passes(curves_case(cx));
+}
+
+fn curves_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let (backend, _folder) = rig(cx)?;
+    let shared = curves(&backend, &[0, 1])?;
+    ask(Request::ApplyCurves(shared.clone()), cx);
+    until(cx, |control| {
+        control.last_write().is_some_and(curves_confirmed)
+    })?;
+
+    ask(Request::ApplyFullGaming, cx);
+    until(cx, |control| {
+        !control.curves_running() && !control.in_flight()
+    })?;
+
+    assert_eq!(last(cx), Some(done(PartResult::Done)));
+    assert_eq!(mode(&backend)?, G_MODE);
+
+    ask(Request::ApplyCurves(shared), cx);
+    until(cx, |control| {
+        control.last_write().is_some_and(curves_confirmed)
+    })?;
+
+    assert_eq!(mode(&backend)?, Some(PowerMode::MANUAL_RAW));
+    assert_eq!(boost(&backend)?, (ENABLED, ENABLED));
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_boost_mode_that_fails_is_said_and_g_mode_still_comes_on(cx: &mut TestAppContext) {
+    passes(unrecorded_case(cx));
+}
+
+fn unrecorded_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let (backend, folder) = rig(cx)?;
+    // The record cannot be written, so the boost mode is not changed.
+    let record = folder.0.join("cpu-boost.json");
+    std::fs::remove_file(&record)?;
+    std::fs::create_dir(&record)?;
+
+    ask(Request::ApplyFullGaming, cx);
+
+    let parts = last(cx).map(|last| (last.cpu_boost, last.g_mode));
+    assert!(matches!(
+        parts,
+        Some((PartResult::Failed(_), PartResult::Done))
+    ));
+    assert_eq!(boost(&backend)?, (ENABLED, ENABLED));
+    assert_eq!(mode(&backend)?, G_MODE);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn control_off_right_after_the_press_wins(cx: &mut TestAppContext) {
+    passes(overtaken_case(cx));
+}
+
+fn overtaken_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let (backend, _folder) = rig(cx)?;
+
+    cx.update(|cx| {
+        send(Request::ApplyFullGaming, cx);
+        send(Request::DisableControl, cx);
+    });
+    cx.run_until_parked();
+
+    assert_ne!(mode(&backend)?, G_MODE);
+    let parts = last(cx).map(|last| last.g_mode);
+    assert!(matches!(parts, Some(PartResult::Failed(_))));
+    assert!(!read(cx, crate::service::Control::curves_running));
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_profile_can_keep_it(cx: &mut TestAppContext) {
+    passes(profile_case(cx));
+}
+
+fn profile_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let (backend, _folder) = rig(cx)?;
+    let mut work = Profile::new("Play");
+    work.fans = Some(FanSettings::default().with_cooling(Some(CoolingChoice::FullGaming)));
+    let default = AppConfig::default().profiles;
+    let mut list = default.list().to_vec();
+    list.push(work);
+    let profiles = Profiles::new(list, default.default_name().to_owned())?;
+    ask(Request::ChangeProfiles(Box::new(profiles)), cx);
+
+    ask(
+        Request::ApplyProfile {
+            name: "Play".into(),
+        },
+        cx,
+    );
+
+    let result = cx.update(|cx| state(cx).read(cx).last_profile_apply().cloned());
+    let parts = result.map(|result| (result.fans, result.cpu_boost));
+    assert_eq!(parts, Some((PartResult::Done, PartResult::Done)));
+    assert_eq!(mode(&backend)?, G_MODE);
+    Ok(())
+}

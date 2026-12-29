@@ -1,7 +1,8 @@
 //! Using a profile: its power mode and then its cooling choice. Everything is
 //! checked before the first write, and a confirmed mode is not undone if the
 //! fans then fail. Lights, refresh rate, CPU boost, temperature limit and
-//! memory profile are not part of it.
+//! memory profile are not part of it. A Full Gaming profile is the Full
+//! Gaming press, with its CPU boost.
 
 mod plan;
 
@@ -62,6 +63,8 @@ pub struct ProfileApply {
 /// Which write of a profile is on its way.
 #[derive(Debug)]
 enum Waiting {
+    /// Full Gaming reports its own parts.
+    FullGaming,
     /// The power mode, with what the fans get after it.
     Mode(Fans),
     Curves,
@@ -127,7 +130,13 @@ impl Service {
             cpu_boost: PartResult::Nothing,
         };
         self.control.forget_last_write();
-        if let Some(index) = mode.index() {
+        if matches!(fans, Fans::FullGaming) {
+            let waiting = Waiting::FullGaming;
+            self.applying.run = Some(Run { result, waiting });
+            self.apply_full_gaming(cx);
+            // A refusal has its result already.
+            self.advance_profile(cx);
+        } else if let Some(index) = mode.index() {
             let waiting = Waiting::Mode(fans);
             self.applying.run = Some(Run { result, waiting });
             self.push(Operation::PowerMode(index), cx);
@@ -155,10 +164,12 @@ impl Service {
 
     /// Call after every report of the control session.
     pub(super) fn advance_profile(&mut self, cx: &mut Context<Self>) {
+        self.advance_full_gaming(cx);
         let Some(run) = &self.applying.run else {
             return;
         };
         let setting = match run.waiting {
+            Waiting::FullGaming => return self.take_full_gaming_result(cx),
             Waiting::Mode(_) => Setting::PowerMode,
             Waiting::Curves => Setting::Curves,
         };
@@ -180,6 +191,8 @@ impl Service {
             return;
         };
         match waiting {
+            // Returned above.
+            Waiting::FullGaming => {}
             Waiting::Curves => result.fans = outcome,
             Waiting::Mode(fans) => {
                 let done = outcome == PartResult::Done;
@@ -193,9 +206,27 @@ impl Service {
                         result.fans = PartResult::Skipped(MODE_NOT_CONFIRMED.to_owned());
                     }
                     Fans::Stop => result.fans = PartResult::Failed(CURVES_UNKNOWN.to_owned()),
-                    Fans::Skip(_) | Fans::Nothing => {}
+                    Fans::Skip(_) | Fans::Nothing | Fans::FullGaming => {}
                 }
             }
+        }
+        self.applying.last = Some(result);
+        cx.notify();
+    }
+
+    fn take_full_gaming_result(&mut self, cx: &mut Context<Self>) {
+        if self.full_gaming_running() {
+            return;
+        }
+        let Some(Run { mut result, .. }) = self.applying.run.take() else {
+            return;
+        };
+        if let Some(full) = self.last_full_gaming() {
+            result.cpu_boost = full.cpu_boost.clone();
+            result.fans = match &full.curves {
+                PartResult::Failed(why) => PartResult::Failed(why.clone()),
+                _ => full.g_mode.clone(),
+            };
         }
         self.applying.last = Some(result);
         cx.notify();
@@ -205,7 +236,10 @@ impl Service {
     pub(super) fn interrupt_profile(&mut self, request: &Request) {
         let takes_over = matches!(
             request,
-            Request::ApplyPowerMode { .. } | Request::ApplyCurves(_) | Request::DisableControl
+            Request::ApplyPowerMode { .. }
+                | Request::ApplyCurves(_)
+                | Request::ApplyFullGaming
+                | Request::DisableControl
         );
         if !takes_over {
             return;
@@ -217,6 +251,10 @@ impl Service {
         {
             let unconfirmed = PartResult::Failed(INTERRUPTED.to_owned());
             match waiting {
+                Waiting::FullGaming => {
+                    result.fans = unconfirmed.clone();
+                    result.cpu_boost = unconfirmed;
+                }
                 Waiting::Curves => result.fans = unconfirmed,
                 Waiting::Mode(fans) => {
                     result.power_mode = unconfirmed.clone();
@@ -225,7 +263,7 @@ impl Service {
                             result.fans = PartResult::Skipped(NOT_SENT.to_owned());
                         }
                         Fans::Stop => result.fans = unconfirmed,
-                        Fans::Skip(_) | Fans::Nothing => {}
+                        Fans::Skip(_) | Fans::Nothing | Fans::FullGaming => {}
                     }
                 }
             }

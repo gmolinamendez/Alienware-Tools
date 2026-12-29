@@ -101,6 +101,8 @@ pub enum CoolingChoice {
     Maximum,
     /// The settings' own curves, else the shared ones.
     Custom,
+    /// G-mode on and CPU boost Aggressive while plugged in.
+    FullGaming,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

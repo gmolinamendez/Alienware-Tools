@@ -236,6 +236,7 @@ impl Service {
 
     fn handle(&mut self, request: Request, cx: &mut Context<Self>) {
         self.interrupt_profile(&request);
+        self.interrupt_full_gaming(&request);
         match request {
             Request::Refresh => {
                 self.read(cx);
@@ -258,6 +259,7 @@ impl Service {
             Request::ForgetLastWrite => {
                 self.control.forget_last_write();
                 self.forget_profile_apply();
+                self.forget_full_gaming();
                 cx.notify();
             }
             Request::DismissControlMessage => {
@@ -274,7 +276,7 @@ impl Service {
             Request::ApplyXmp { profile } => self.apply_tuning(Tuning::Xmp(profile), cx),
             Request::ReadCpuBoost => self.read_cpu_boost(cx),
             Request::ApplyProfile { name } => self.apply_profile(name, cx),
-            Request::ApplyFullGaming => {}
+            Request::ApplyFullGaming => self.apply_full_gaming(cx),
             Request::RestoreCpuBoost => self.restore_cpu_boost(cx),
         }
     }

@@ -10,6 +10,8 @@ use crate::service::{Phase, Service};
 const NOT_LEARNED: &str = "Not known yet. In Custom on the Fans page, use each power mode once.";
 const NO_WAY_BACK: &str = "First apply a power mode in Custom, so there is one to go back to.";
 const NO_READING: &str = "No temperature sensor has a reading.";
+const MODE_REPLACED: &str = "G-Mode takes the place of the power mode.";
+const FULL_GAMING_BOOST: &str = "CPU boost when plugged in: Aggressive.";
 const CHOOSE_COOLING: &str = "Choose how this profile cools first.";
 const BATTERY_NOT_USED: &str = " The mode on battery is not used yet.";
 
@@ -44,6 +46,8 @@ pub(super) enum Fans {
     /// Changing the power mode stops the curves that run.
     Stop,
     Start(Vec<SavedCurve>, &'static str),
+    /// G-Mode runs the fans, and the CPU boost mode is raised.
+    FullGaming,
     Skip(String),
     Nothing,
 }
@@ -66,7 +70,10 @@ pub(super) struct Steps {
 impl Steps {
     pub(super) fn forecast(self) -> Forecast {
         Forecast {
-            cpu_boost: PartForecast::Nothing,
+            cpu_boost: match self.fans {
+                Fans::FullGaming => PartForecast::Write(FULL_GAMING_BOOST.to_owned()),
+                _ => PartForecast::Nothing,
+            },
             power_mode: match self.mode {
                 Mode::Set(_, line) => PartForecast::Write(line),
                 Mode::Skip(why) => PartForecast::Skip(why),
@@ -75,6 +82,7 @@ impl Steps {
             fans: match self.fans {
                 Fans::Stop => PartForecast::Write("The fan curves stop.".to_owned()),
                 Fans::Start(_, line) => PartForecast::Write(line.to_owned()),
+                Fans::FullGaming => PartForecast::Write("G-Mode turns on.".to_owned()),
                 Fans::Skip(why) => PartForecast::Skip(why),
                 Fans::Nothing => PartForecast::Nothing,
             },
@@ -108,11 +116,13 @@ impl Service {
         } else {
             Fans::Nothing
         };
+        // Any other choice leaves G-Mode first, which the line says.
         let (mode, fans) = match cooling {
             CoolingChoice::Quiet => (mode_to(QUIET, "Quiet"), stop),
             CoolingChoice::Balanced => (mode_to(BALANCED, "Balanced"), stop),
             CoolingChoice::Maximum => (own(), maximum(snapshot)),
             CoolingChoice::Custom => (own(), self.custom(&settings, snapshot)),
+            CoolingChoice::FullGaming => return self.full_gaming_steps(),
         };
         // Curves need a normal mode to go back to, from before or from now.
         let way_back = mode.index().is_some() || self.way_back_known();
@@ -128,11 +138,27 @@ impl Service {
             }
             other => other,
         };
+        let mode = match mode {
+            Mode::Set(index, line) if snapshot.g_mode == Some(true) => {
+                Mode::Set(index, format!("G-Mode turns off first. {line}"))
+            }
+            other => other,
+        };
         match (&mode, &fans) {
             (Mode::Skip(why), _) if !matches!(fans, Fans::Start(..)) => Err(why.clone()),
             (Mode::Nothing, Fans::Skip(why)) => Err(why.clone()),
             _ => Ok(Steps { mode, fans }),
         }
+    }
+
+    fn full_gaming_steps(&self) -> Result<Steps, String> {
+        if let Some(why) = self.full_gaming_refusal() {
+            return Err(why.to_owned());
+        }
+        Ok(Steps {
+            mode: Mode::Skip(MODE_REPLACED.to_owned()),
+            fans: Fans::FullGaming,
+        })
     }
 
     /// The profile's cooling, or the shared one if it has none of its own.
@@ -170,9 +196,6 @@ impl Service {
         let (capabilities, snapshot) = read.ok_or("The computer has not been read yet.")?;
         if capabilities.fan_count == 0 {
             return Err("No supported fan hardware.".to_owned());
-        }
-        if snapshot.g_mode == Some(true) {
-            return Err("Turn G-Mode off first.".to_owned());
         }
         Ok((capabilities.power_state_count, snapshot))
     }

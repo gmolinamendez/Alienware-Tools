@@ -36,6 +36,8 @@ pub(super) struct Changes {
     pub(super) previous: u8,
     pub(super) mode: bool,
     pub(super) boost: bool,
+    /// G-mode was asked for, so it is left with control.
+    pub(super) g_mode: bool,
 }
 
 #[derive(Debug, Default)]
@@ -140,6 +142,7 @@ impl CoolingControl {
             previous,
             mode: false,
             boost: false,
+            g_mode: false,
         }));
         let (permit, confirmer) = new_session(overclocking);
         state.active = Some(permit.session);

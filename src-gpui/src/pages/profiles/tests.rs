@@ -443,6 +443,17 @@ fn a_confirmed_profile_turns_control_on_and_is_used(cx: &mut TestAppContext) {
         last.map(|last| (last.name.clone(), last.power_mode.clone()))
     });
     assert_eq!(used, Some(("Default".into(), PartResult::Done)));
+
+    let shown =
+        |cx: &mut VisualTestContext| page.update(cx, |page, cx| page.shown_result("Default", cx));
+    assert_eq!(shown(cx), [("Power mode: done.".to_owned(), true)]);
+    cx.update(|_, cx| service::send(Request::DisableControl, cx));
+    cx.run_until_parked();
+    assert_eq!(shown(cx), []);
+    // It stays gone when control comes back.
+    cx.update(|_, cx| service::send(Request::EnableControl, cx));
+    cx.run_until_parked();
+    assert_eq!(shown(cx), []);
 }
 
 #[gpui_kit::test]

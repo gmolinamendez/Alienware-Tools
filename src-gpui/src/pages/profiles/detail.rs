@@ -57,9 +57,10 @@ impl Page {
             .max_w(DETAIL_WIDTH)
             .children(notice.map(|notice| div().text_color(warning).child(notice)))
             .child(self.naming(window, cx))
+            // The main thing to do here, so it is above the fold.
+            .child(self.use_section(&profile, window, cx))
             .child(self.power(&profile, window, cx))
             .children(self.fans(&profile, window, cx))
-            .child(self.use_section(&profile, window, cx))
             .children(lights)
             .into_any_element()
     }

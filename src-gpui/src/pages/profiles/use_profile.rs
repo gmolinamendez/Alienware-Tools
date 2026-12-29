@@ -3,6 +3,7 @@
 use alien_core::Profile;
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Disableable as _;
+use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{AnyElement, App, Context, SharedString, Window, div};
 
@@ -28,6 +29,9 @@ pub(super) struct Using {
     waiting: Option<String>,
     /// Why the latest press sent nothing.
     problem: Option<String>,
+    was_on: bool,
+    /// Control went off after the latest use, so its successes are old news.
+    ended: bool,
 }
 
 impl Using {
@@ -48,14 +52,12 @@ impl Page {
         let locked = service.profile_forecast(&profile.name).err();
         let running = service.applying().is_some() || self.using.waiting.is_some();
         let busy = running || service.control().in_flight();
-        let last = service
-            .last_profile_apply()
-            .filter(|last| last.name == profile.name);
-        let lines = last.map_or_else(Vec::new, result_lines);
+        let lines = self.shown_result(&profile.name, cx);
         let problem = self.using.problem.clone();
 
         let label = if running { "Using it..." } else { USE };
         let button = secondary_button("profile-use", label, cx)
+            .primary()
             .disabled(busy || locked.is_some())
             .on_click(cx.listener(|page, _, window, cx| page.press_use(window, cx)));
         let button = explain("explain-use", USE, texts::USE_PROFILE, button).above();
@@ -72,6 +74,21 @@ impl Page {
             div().text_color(colour).child(SharedString::from(text))
         });
         section("On this computer", column().child(line).children(lines), cx)
+    }
+
+    /// The lines about the latest use of the profile `name`.
+    pub(super) fn shown_result(&self, name: &str, cx: &App) -> Vec<(String, bool)> {
+        let service = service::state(cx);
+        let service = service.read(cx);
+        let last = service.last_profile_apply();
+        let mut lines = last
+            .filter(|last| last.name == name)
+            .map_or_else(Vec::new, result_lines);
+        // As under the cards: a success is over with control, a failure is not.
+        if self.using.ended {
+            lines.retain(|(_, fine)| !fine);
+        }
+        lines
     }
 
     /// One press, one question. With control off it also turns it on.
@@ -115,6 +132,7 @@ impl Page {
             return;
         };
         self.using.problem = None;
+        self.using.ended = false;
         forget_press(cx);
         service::send(Request::ForgetLastWrite, cx);
         if on {
@@ -124,6 +142,16 @@ impl Page {
             service::send(Request::EnableControl, cx);
         }
         cx.notify();
+    }
+
+    pub(super) fn forget_result_when_off(&mut self, cx: &App) {
+        let service = service::state(cx);
+        let control = service.read(cx).control();
+        if control.phase() == Phase::On {
+            self.using.was_on = true;
+        } else if control.phase() == Phase::Off && !control.in_flight() {
+            self.using.ended |= std::mem::take(&mut self.using.was_on);
+        }
     }
 
     /// Sends a press that waited for control, or says why it was dropped.

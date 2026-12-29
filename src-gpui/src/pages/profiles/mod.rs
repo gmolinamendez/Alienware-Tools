@@ -126,6 +126,7 @@ impl Page {
                 self.show_selected(window, cx);
             }
         }
+        self.forget_result_when_off(cx);
         self.send_waiting_use(cx);
         cx.notify();
     }

@@ -276,6 +276,11 @@ impl Service {
         control.curves_running = report.curves_running;
         let restored = report.disabled.is_some();
         let boost_changed = report.boost_changed;
+        // The session can end control on its own, without a request.
+        if restored {
+            self.drop_light_writes(cx);
+        }
+        let control = &mut self.control;
         if report.start_problem.is_some() {
             control.start_problem = report.start_problem;
         }
@@ -436,6 +441,7 @@ impl Service {
                 self.telemetry.accept_step(reading);
             }
             LoopEvent::StuckInManualMode(restore) => {
+                self.drop_light_writes(cx);
                 if let Restore::Disabled(result) | Restore::DisabledAfterPanic(result) = restore {
                     self.control.disabled(result);
                 } else {
@@ -456,6 +462,7 @@ impl Service {
         self.driver.events = None;
         self.driver.curves_pending = None;
         if let Restore::Disabled(result) | Restore::DisabledAfterPanic(result) = report.restore {
+            self.drop_light_writes(cx);
             self.control.enabled = false;
             self.control.disabled(result);
             if !matches!(report.exit, LoopExit::Requested(_) | LoopExit::PowerMode(_)) {

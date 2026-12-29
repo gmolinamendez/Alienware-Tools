@@ -106,6 +106,7 @@ impl Service {
         if self.applying.run.is_some() {
             return;
         }
+        self.control.forget_boost_failure();
         let steps = match self.control.phase() {
             Phase::On => self.profile_steps(&name),
             _ => Err(CONTROL_OFF.to_owned()),

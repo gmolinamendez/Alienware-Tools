@@ -24,6 +24,7 @@ const BUSY: &str = "Wait until the change now being written is done.";
 const NO_WAY_BACK: &str = "First apply a power mode in Custom, so the fan curves can be stopped.";
 const INTERRUPTED: &str = "Not confirmed, because something else was asked for.";
 const NOT_SENT: &str = "Not started, because something else was asked for.";
+const NOT_STARTED: &str = "Full Gaming was not started.";
 const NOT_REACHED: &str = "Not started, because the fan curves did not stop.";
 
 /// How the latest Full Gaming press went, part by part.
@@ -37,9 +38,13 @@ pub struct FullGaming {
 
 impl FullGaming {
     fn not_started(curves: PartResult, why: String) -> Self {
+        let boost_why = match curves {
+            PartResult::Failed(_) => NOT_REACHED,
+            _ => NOT_STARTED,
+        };
         Self {
             curves,
-            cpu_boost: PartResult::Skipped(NOT_REACHED.to_owned()),
+            cpu_boost: PartResult::Skipped(boost_why.to_owned()),
             g_mode: PartResult::Failed(why),
         }
     }

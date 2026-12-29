@@ -10,7 +10,7 @@ use alien_core::{
 use super::config::passes;
 use super::control::{Mock, ask, curves, curves_confirmed, mode, read, until};
 use super::*;
-use crate::service::{FullGaming, PartResult};
+use crate::service::{Control, FullGaming, PartResult, Setting, WriteOutcome};
 
 const ENABLED: u32 = 1;
 const AGGRESSIVE: u32 = 2;
@@ -261,5 +261,88 @@ fn twice_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     let result = cx.update(|cx| state(cx).read(cx).last_profile_apply().cloned());
     assert_eq!(result.map(|result| result.fans), Some(PartResult::Done));
     assert_eq!(mode(&backend)?, G_MODE);
+    Ok(())
+}
+
+/// Whether the latest boost mode record says it failed.
+fn boost_failed(cx: &mut TestAppContext) -> bool {
+    read(cx, |control: &Control| {
+        let write = control.last_write_of(Setting::CpuBoost);
+        write.is_some_and(|write| !matches!(write.outcome, WriteOutcome::Confirmed))
+    })
+}
+
+/// Full Gaming on and then left while its record cannot be read, so the boost
+/// mode stays. Returns the record, to put it back.
+fn leave_with_a_boost_left(cx: &mut TestAppContext, folder: &Folder) -> Result<Vec<u8>, BoxError> {
+    ask(Request::ApplyFullGaming, cx);
+    let record = folder.0.join("cpu-boost.json");
+    let kept = std::fs::read(&record)?;
+    std::fs::remove_file(&record)?;
+    std::fs::create_dir(&record)?;
+    ask(Request::ApplyPowerMode { index: 3 }, cx);
+    assert!(boost_failed(cx));
+    Ok(kept)
+}
+
+#[gpui_kit::test]
+fn a_new_action_forgets_an_earlier_boost_failure(cx: &mut TestAppContext) {
+    passes(forgotten_case(cx));
+}
+
+fn forgotten_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let (_backend, folder) = rig(cx)?;
+    leave_with_a_boost_left(cx, &folder)?;
+
+    ask(Request::ForgetLastWrite, cx);
+
+    assert!(!boost_failed(cx));
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_boost_mode_put_back_later_replaces_the_failure(cx: &mut TestAppContext) {
+    passes(replaced_case(cx));
+}
+
+fn replaced_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let (backend, folder) = rig(cx)?;
+    let kept = leave_with_a_boost_left(cx, &folder)?;
+    let record = folder.0.join("cpu-boost.json");
+    std::fs::remove_dir(&record)?;
+    std::fs::write(&record, kept)?;
+    ask(Request::ApplyFullGaming, cx);
+
+    ask(Request::ApplyPowerMode { index: 3 }, cx);
+
+    assert_eq!(boost(&backend)?, (ENABLED, ENABLED));
+    assert!(!boost_failed(cx));
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn control_off_that_puts_the_boost_back_forgets_the_failure(cx: &mut TestAppContext) {
+    passes(restored_case(cx));
+}
+
+fn restored_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let (backend, folder) = rig(cx)?;
+    let kept = leave_with_a_boost_left(cx, &folder)?;
+    let record = folder.0.join("cpu-boost.json");
+    std::fs::remove_dir(&record)?;
+    std::fs::write(&record, kept)?;
+
+    ask(Request::DisableControl, cx);
+
+    assert_eq!(
+        read(cx, |control| control.disable_result().map(Result::is_ok)),
+        Some(true)
+    );
+    assert_eq!(
+        boost(&backend)?.0,
+        AGGRESSIVE,
+        "the value from before control"
+    );
+    assert!(!boost_failed(cx));
     Ok(())
 }

@@ -3,9 +3,11 @@
 use alien_core::{CurveData, PowerMode};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Context, IntoElement, Window, div};
+use gpui_kit::{App, Context, IntoElement, SharedString, Window, div};
 
-use super::request::{NO_WAY_BACK, NO_WAY_BACK_YET, NOT_LEARNED, in_force, request_for};
+use super::request::{
+    NO_WAY_BACK, NO_WAY_BACK_YET, NOT_LEARNED, in_force, learned_codes, request_for,
+};
 use super::{ChoicePanel, set_up_power_modes};
 use crate::components::button::secondary_button;
 use crate::components::explain::explain;
@@ -90,17 +92,6 @@ impl ChoicePanel {
     }
 }
 
-/// The mode each power state leads to, as far as known. State 0 is manual mode.
-fn learned_codes(cx: &App) -> Vec<Option<u8>> {
-    let service = service::state(cx);
-    let service = service.read(cx);
-    let capabilities = service.telemetry().capabilities();
-    let count = capabilities.map_or(0, |known| known.power_state_count);
-    (1..count)
-        .map(|index| service.control().mode_code(index))
-        .collect()
-}
-
 /// Whether a card refused for `why` is off only until power modes are set up.
 /// `present` is the mode the computer is in, if that can be trusted. A way back
 /// is missing for this reason only while that very mode is still unlearned.
@@ -112,6 +103,19 @@ fn waits_for_setup(why: &str, learned: &[Option<u8>], present: Option<u8>) -> bo
     (why == NO_WAY_BACK || why == NO_WAY_BACK_YET)
         && unknown
         && present.is_some_and(|code| PowerMode::is_normal(code) && !learned.contains(&Some(code)))
+}
+
+/// What a locked card shows of `why`. `said_off`: the page's banner has it.
+/// `waiting`: the line under the cards has it, and the card of the mode in use
+/// says only that it is in use.
+fn blocked(why: SharedString, said_off: bool, waiting: bool, in_use: bool) -> Blocked {
+    if said_off || (waiting && in_use) {
+        Blocked::SaidElsewhere
+    } else if waiting {
+        Blocked::Because(NOT_SET_UP.into())
+    } else {
+        Blocked::Because(why)
+    }
 }
 
 /// The mode of a reading that can still be trusted. G-Mode, while on, is the
@@ -181,13 +185,8 @@ impl Render for ChoicePanel {
             |choice| {
                 let why = reasons[choice as usize].clone()?;
                 let said_off = off.is_some_and(|off| why == off);
-                Some(if said_off {
-                    Blocked::SaidElsewhere
-                } else if waiting[choice as usize] {
-                    Blocked::Because(NOT_SET_UP.into())
-                } else {
-                    Blocked::Because(why)
-                })
+                let in_use = shown.selected == Some(choice);
+                Some(blocked(why, said_off, waiting[choice as usize], in_use))
             },
             saved_curve_note(cx),
             move |choice, window, cx| {
@@ -241,6 +240,18 @@ mod tests {
 
     const QUIET: u8 = 163;
     const BALANCED: u8 = 160;
+
+    #[test]
+    fn the_card_in_use_does_not_also_say_it_is_not_set_up() {
+        let why = || SharedString::from(NOT_LEARNED);
+
+        let waiting = Blocked::Because(NOT_SET_UP.into());
+        assert_eq!(blocked(why(), false, true, false), waiting);
+        assert_eq!(blocked(why(), false, true, true), Blocked::SaidElsewhere);
+        // Any other reason is still said on the card in use.
+        let other = Blocked::Because(why());
+        assert_eq!(blocked(why(), false, false, true), other);
+    }
 
     #[test]
     fn a_mode_card_waits_only_while_a_mode_is_unknown() {

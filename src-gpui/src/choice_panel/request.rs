@@ -4,7 +4,7 @@ use gpui_kit::{App, SharedString};
 
 use super::result::held_back;
 use crate::components::maximum_fans::flat_out;
-use crate::components::simple_choices::{BALANCED, QUIET, SimpleChoice};
+use crate::components::simple_choices::{BALANCED, QUIET, SimpleChoice, absent_mode};
 use crate::service::{self, Control, Phase, Request};
 
 pub(super) const NOT_LEARNED: &str = "Not known yet. In Custom, use each power mode once.";
@@ -42,6 +42,17 @@ fn state_of(control: &Control, count: usize, code: u8) -> Option<usize> {
     (1..count).find(|&index| control.mode_code(index) == Some(code))
 }
 
+/// The mode each power state leads to, as far as known. State 0 is manual mode.
+pub(super) fn learned_codes(cx: &App) -> Vec<Option<u8>> {
+    let service = service::state(cx);
+    let service = service.read(cx);
+    let capabilities = service.telemetry().capabilities();
+    let count = capabilities.map_or(0, |known| known.power_state_count);
+    (1..count)
+        .map(|index| service.control().mode_code(index))
+        .collect()
+}
+
 /// What a press on `choice` would send, or why it cannot be used. `None` for
 /// Custom, which only opens the rest of the page, and before the first reading.
 pub(crate) fn request_for(choice: SimpleChoice, cx: &App) -> Option<Result<Request, SharedString>> {
@@ -60,7 +71,7 @@ pub(crate) fn request_for(choice: SimpleChoice, cx: &App) -> Option<Result<Reque
     let mode = |code| {
         state_of(control, capabilities.power_state_count, code)
             .map(|index| Request::ApplyPowerMode { index })
-            .ok_or(NOT_LEARNED)
+            .ok_or_else(|| absent_mode(code, &learned_codes(cx)).unwrap_or(NOT_LEARNED))
     };
     let full =
         || {

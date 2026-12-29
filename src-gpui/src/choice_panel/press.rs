@@ -10,9 +10,11 @@ use crate::components::confirm::{Confirmation, confirm};
 use crate::components::simple_choices::SimpleChoice;
 use crate::service::{self, Phase, Request};
 
-const G_MODE_LINE: &str = "Turns G-Mode on, which runs the fans at the highest speed.";
-const BOOST_LINE: &str = "Sets the CPU boost to Aggressive. That part works only when the \
-                          computer is plugged in.";
+const G_MODE_LINE: &str = "Turns G-Mode on: the fans run at the highest speed and are loud.";
+const BOOST_LINE: &str = "The processor runs faster while the computer is plugged in (CPU boost \
+                          Aggressive).";
+/// Said with control on; turning it on says the same in [`HANDS_BACK`].
+const WAY_BACK_LINE: &str = "To get back, press Balanced, or turn control off.";
 const HANDS_BACK: &str = "Turning control off or exiting the app gives the fans back to the \
                           computer, and says so if it cannot.";
 
@@ -32,8 +34,21 @@ fn change_lines(choice: SimpleChoice, curves_running: bool, on: bool) -> Vec<Sha
     }
     if !on {
         lines.push(HANDS_BACK.into());
+    } else if choice == SimpleChoice::FullGaming {
+        lines.push(WAY_BACK_LINE.into());
     }
     lines
+}
+
+/// Goes to the list of power modes under "Custom" on the Fans page, from any
+/// page. The user picks and confirms there; nothing is sent from here.
+pub(crate) fn set_up_power_modes(window: &mut Window, cx: &mut App) {
+    super::presses::shared(cx).update(cx, |presses, cx| {
+        presses.pressed = None;
+        presses.wants_modes = true;
+        cx.notify();
+    });
+    window.dispatch_action(Box::new(ShowFans), cx);
 }
 
 impl ChoicePanel {
@@ -78,7 +93,7 @@ impl ChoicePanel {
         } else {
             (
                 format!("Turn control on and use {name}?"),
-                "Turn control on".to_owned(),
+                format!("Turn on and use {name}"),
             )
         };
         let lines = change_lines(choice, curves_running, on);

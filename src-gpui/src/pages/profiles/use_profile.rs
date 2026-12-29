@@ -10,16 +10,18 @@ use gpui_kit::{AnyElement, App, Context, SharedString, Window, div};
 use super::Page;
 use super::apply_words::{confirm_line, result_line};
 use super::detail::{column, note, row, section};
-use crate::choice_panel::{boost_problem, forget_press};
+use crate::choice_panel::{boost_problem, forget_press, set_up_power_modes, setting_up_helps};
 use crate::components::button::secondary_button;
 use crate::components::confirm::{Confirmation, confirm};
 use crate::components::explain::explain;
 use crate::components::explanations::profiles as texts;
 use crate::service::{
-    self, FULL_GAMING_CPU_NOTE, Forecast, PartForecast, PartResult, Phase, ProfileApply, Request,
+    self, FULL_GAMING_CPU_NOTE, Forecast, NO_WAY_BACK, NOT_LEARNED, PartForecast, PartResult,
+    Phase, ProfileApply, Request,
 };
 
 const USE: &str = "Use this profile";
+const SET_UP: &str = "Set up power modes";
 const BUSY: &str = "Wait until the change now being written is done.";
 /// The same promise the Fans cards make when they turn control on.
 const HANDS_BACK: &str = "Turning control off or exiting the app gives the fans back to the \
@@ -55,18 +57,27 @@ impl Page {
         let locked = service.profile_forecast(&profile.name).err();
         let running = service.applying().is_some() || self.using.waiting.is_some();
         let busy = running || service.control().in_flight();
+        let set_up = locked
+            .as_deref()
+            .is_some_and(|reason| set_up_helps(reason, cx));
         let lines = self.shown_result(&profile.name, cx);
         let problem = self.using.problem.clone();
 
         let label = if running { "Using it..." } else { USE };
         let button = secondary_button("profile-use", label, cx)
             .primary()
+            .debug_selector(|| "profile-use".into())
             .disabled(busy || locked.is_some())
             .on_click(cx.listener(|page, _, window, cx| page.press_use(window, cx)));
         let button = explain("explain-use", USE, texts::USE_PROFILE, button).above();
         let line = row()
             .child(button)
-            .children(locked.map(|reason| note(reason, cx).into_any_element()));
+            .children(
+                locked
+                    .as_deref()
+                    .map(|reason| note(reason.to_owned(), cx).into_any_element()),
+            )
+            .children(set_up.then(|| set_up_button(cx)));
         let line = self.revealed("reveal-use", line, window, cx);
 
         let theme = cx.theme();
@@ -121,7 +132,7 @@ impl Page {
         } else {
             changes.push(HANDS_BACK.into());
             let title = format!("Turn control on and use {name}?");
-            (title, "Turn control on".to_owned())
+            (title, format!("Turn on and use {name}"))
         };
         let confirmation = Confirmation {
             title: title.into(),
@@ -188,6 +199,21 @@ impl Page {
             self.using.problem = Some(format!("{name} was not used.{why}"));
         }
     }
+}
+
+/// Refused only until the power modes have been used once.
+fn set_up_helps(reason: &str, cx: &App) -> bool {
+    let not_learned = reason == NOT_LEARNED;
+    (not_learned || reason == NO_WAY_BACK) && setting_up_helps(not_learned, cx)
+}
+
+fn set_up_button(cx: &App) -> AnyElement {
+    let button = secondary_button("profile-set-up", SET_UP, cx)
+        .debug_selector(|| "profile-set-up".into())
+        .on_click(|_, window, cx| set_up_power_modes(window, cx));
+    explain("explain-set-up", SET_UP, texts::SET_UP_MODES, button)
+        .above()
+        .into_any_element()
 }
 
 /// The forecast, and whether control is already on. `None` while locked.

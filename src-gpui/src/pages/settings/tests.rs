@@ -1,14 +1,16 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use alien_backend::{BackendError, MockBackend, MockScenario};
 use alien_core::AppSettings;
 use alien_store::Store;
-use gpui_kit::{App, Entity, TestAppContext, VisualTestContext};
+use gpui_kit::{App, Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 
 use super::Page;
 use super::availability::{FanSide, Hardware, LightSide, Need};
 use super::catalog::{Control, Section, Shown};
 use super::values::{Choice, Number, Toggle};
+use super::view::row_id;
 use crate::service::{self, Request};
 
 /// The library, the theme and a service that saves nowhere unless given a store.
@@ -25,8 +27,6 @@ fn focus_polling_interval(
     cx: &mut VisualTestContext,
     text: Option<&'static str>,
 ) {
-    page.update(cx, |page, cx| page.show(Section::Monitoring, cx));
-    cx.run_until_parked();
     cx.update(|window, cx| {
         let input = page.read(cx).fields.input(Number::PollingInterval).clone();
         input.update(cx, |input, cx| {
@@ -208,21 +208,6 @@ fn typed_numbers_stay_in_range() {
 }
 
 #[gpui_kit::test]
-fn arrows_move_through_the_sections_and_stop_at_the_ends(cx: &mut TestAppContext) {
-    let (page, cx) = page(MockScenario::Normal, cx);
-    cx.update(|window, cx| {
-        page.update(cx, |page, cx| page.step_section(0, window, cx));
-    });
-    cx.run_until_parked();
-
-    cx.simulate_keystrokes("up down down down");
-
-    // Application, Monitoring, Cooling and About have rows to show: the end is
-    // three rows down.
-    page.update(cx, |page, _| assert_eq!(page.section, Section::About));
-}
-
-#[gpui_kit::test]
 fn up_in_a_number_input_steps_the_saved_value(cx: &mut TestAppContext) {
     let (page, cx) = page(MockScenario::Normal, cx);
     focus_polling_interval(&page, cx, None);
@@ -352,7 +337,6 @@ fn a_file_that_cannot_be_used_blocks_changes(cx: &mut TestAppContext) {
 fn a_notification_does_not_wipe_half_typed_text(cx: &mut TestAppContext) {
     let (page, cx) = page(MockScenario::Normal, cx);
     cx.update(|window, cx| {
-        page.update(cx, |page, cx| page.show(Section::Monitoring, cx));
         let input = page.read(cx).fields.input(Number::PollingInterval).clone();
         input.update(cx, |input, cx| input.set_value("7", window, cx));
         service::send(Request::Refresh, cx);
@@ -445,7 +429,6 @@ fn the_switch_brings_the_overclocking_card_and_takes_it_away(cx: &mut TestAppCon
     cx.run_until_parked();
     let toggle = |on: bool, cx: &mut TestAppContext| {
         settings.update(cx, |page, cx| {
-            page.show(Section::Cooling, cx);
             page.set_toggle(Toggle::Overclocking, on, cx);
         });
         cx.run_until_parked();
@@ -460,4 +443,92 @@ fn the_switch_brings_the_overclocking_card_and_takes_it_away(cx: &mut TestAppCon
     toggle(false, cx);
     fans.run_until_parked();
     assert!(fans.debug_bounds("overclocking-card").is_none());
+}
+
+#[gpui_kit::test]
+fn the_homepage_address_is_copied_and_says_so_for_a_moment(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::Normal, cx);
+    let Some(button) = cx.debug_bounds("copy-link").map(|bounds| bounds.center()) else {
+        panic!("no copy button");
+    };
+
+    cx.simulate_click(button, Modifiers::none());
+    cx.run_until_parked();
+
+    let copied = cx.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text()));
+    assert_eq!(
+        copied.as_deref(),
+        Some("https://github.com/gmolinamendez/Alienware-Tools")
+    );
+    page.update(cx, |page, _| assert!(page.copied.is_some()));
+    cx.executor().advance_clock(Duration::from_secs(3));
+    cx.run_until_parked();
+    page.update(cx, |page, _| assert!(page.copied.is_none()));
+}
+
+/// The switches, the number and the copy button, top to bottom.
+#[gpui_kit::test]
+fn tab_goes_down_the_page_and_keeps_each_stop_in_view(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::Normal, cx);
+    cx.simulate_resize(size(px(1024.), px(360.)));
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    // A key press makes the focus changes keyboard ones.
+    cx.simulate_keystrokes("a");
+
+    let mut stops = Vec::new();
+    for _ in 0..5 {
+        page.update(cx, |page, _| page.reveal.focused_block.set(None));
+        cx.update(|window, cx| window.focus_next(cx));
+        cx.run_until_parked();
+        // Draw again, at the position the page scrolled to.
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+
+        let (block, view, offset) = page.update(cx, |page, _| {
+            let reveal = &page.reveal;
+            let scroll = &reveal.scroll;
+            (reveal.focused_block.get(), scroll.bounds(), scroll.offset())
+        });
+        let Some(block) = block else {
+            panic!("a stop outside every row, after {stops:?}");
+        };
+        assert!(
+            block.top() >= view.top() - px(1.) && block.bottom() <= view.bottom() + px(1.),
+            "{block:?} is outside {view:?}"
+        );
+        stops.push(block.top() - offset.y);
+    }
+    assert!(
+        stops.windows(2).all(|pair| pair[0] < pair[1]),
+        "not top to bottom: {stops:?}"
+    );
+}
+
+#[test]
+fn every_row_has_an_id_of_its_own_also_where_labels_repeat() {
+    let ids: Vec<_> = Section::ALL
+        .into_iter()
+        .flat_map(|section| section.rows().iter().map(move |row| row_id(section, row)))
+        .collect();
+    let distinct: std::collections::HashSet<_> = ids.iter().collect();
+
+    assert_eq!(distinct.len(), ids.len());
+}
+
+#[gpui_kit::test]
+fn the_copy_button_explains_itself_on_hover(cx: &mut TestAppContext) {
+    let (_page, cx) = page(MockScenario::Normal, cx);
+    let Some(button) = cx.debug_bounds("copy-link").map(|bounds| bounds.center()) else {
+        panic!("no copy button");
+    };
+    assert!(cx.debug_bounds("explanation").is_none());
+
+    cx.simulate_mouse_move(button, None, Modifiers::none());
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(crate::components::explain::HOVER_DELAY);
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("explanation").is_some());
 }

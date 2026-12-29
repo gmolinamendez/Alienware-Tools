@@ -6,15 +6,16 @@ This is a preview for testing, with you at the computer. It is **not for everyda
 
 ## What is new
 
-- One setup program installs everything with a double-click.
-- Five choices, on Overview too, with a short explanation of each: Quiet, Balanced, Full Gaming,
-  Maximum fans and Custom.
-- The processor boost mode, temperature limit and memory profile can be set on the Fans page.
-- Full Gaming: one choice that runs the fans with G-Mode and raises the processor boost.
-- An icon next to the clock, to control the app from there. The X now keeps the app running there.
-- The sensor lists open and close.
-- "Use this profile": a kept profile can be applied.
-- Plainer words on several pages.
+Since preview 2:
+
+- Lighting: one colour and brightness for the lights, or off. The app asks first.
+- Overview: lower cards, and a button that turns control on or off.
+- Fans: less text, and a button that takes you to the sensor list.
+- Profiles: "Use this profile" is easy to find.
+- Settings: everything on one page.
+- Plainer questions and messages: what will change, how to get back, and what to do when something
+  fails.
+- If something fails while the window is hidden, it opens on the page that says what is wrong.
 
 ## Install
 
@@ -24,13 +25,14 @@ This is a preview for testing, with you at the computer. It is **not for everyda
 3. Windows asks whether to allow changes. Click **Yes**.
 4. Press **Install**, then **Finish** with "Open Alienware Tools" ticked.
 
-You should see the app window, with "Read-only" at the bottom right. Later, open it from the Start
+You should see the app window, with "Fan control off" at the bottom right. Later, open it from the Start
 menu.
 
-## Coming from preview 1
+## Coming from an older preview
 
 1. In the old copy, turn control off.
-2. Close its window.
+2. Close it. In preview 2 right-click the icon next to the clock and choose **Exit**: the X only
+   hides it. In preview 1 close the window.
 3. Run the setup program. It installs over the old copy. Your settings stay.
 
 Preview 1 cannot read settings saved by this version.
@@ -49,7 +51,8 @@ Read "Before every start" below first.
 3. Press **Full Gaming** and confirm. Listen and look: the fans should really go up.
 4. Press **Balanced** and confirm. Listen and look: the fans should calm down.
 
-If they do not, turn control off. If that does not help, restart the computer.
+If **Balanced** is grey, press **Turn control off** instead. If the fans stay loud, press the G-Mode
+key on the keyboard. If that does not help, restart the computer.
 
 ## If it crashes while it controls the fans
 
@@ -74,6 +77,9 @@ Fans page offers to put it back, with control on.
   Settings, the temperature limit and the memory profile. The last two stay when control is turned
   off. After a crash the app does not put the boost mode back by itself: the Fans page offers it,
   with control on.
+- One colour and brightness for the lights, on the Lighting page. The app asks first. It cannot
+  read the old colours, so it cannot put them back. The power button light stays as it is, and the
+  keyboard light may not change. Nobody has tried this on a real laptop yet.
 - Saving settings and keeping profiles. "Use this profile" sets its power mode and its fan
   choice, not its other settings.
 
@@ -81,13 +87,13 @@ Fans page offers to put it back, with control on.
 
 With preview 1, on one Alienware m16 R1, reading the values and Maximum fans worked.
 
-Everything new in this version ran only on made-up data: Full Gaming, the icon next to the clock,
-"Use this profile", the processor boost mode, the temperature limit, the memory profile and the
-crash helper. The setup program has not been tried on a normal PC.
+Everything newer ran only on made-up data: Full Gaming, the icon next to the clock,
+"Use this profile", changing the lights, the processor boost mode, the temperature limit, the
+memory profile and the crash helper. The setup program has not been tried on a normal PC.
 
 ## What does not work yet
 
-- Changing the lights.
+- Light effects, a colour for each light, and the power button light.
 - Starting with Windows, hotkeys and most other settings of the old app.
 
 ## Before every start

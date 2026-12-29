@@ -12,8 +12,9 @@ use crate::components::explain::{Explain, explain};
 use crate::components::explanations::profiles as texts;
 use crate::theme::size::*;
 
-/// Wider cards put a control too far from its label.
-pub(super) const DETAIL_WIDTH: Pixels = px(720.);
+/// Wide enough for the five choices in one row. Wider cards put a control too
+/// far from its label.
+pub(super) const DETAIL_WIDTH: Pixels = px(1100.);
 
 pub(super) fn section(title: &'static str, body: impl IntoElement, cx: &App) -> AnyElement {
     card(title, CardState::Ready(body.into_any_element()), cx).into_any_element()
@@ -57,10 +58,10 @@ impl Page {
             .max_w(DETAIL_WIDTH)
             .children(notice.map(|notice| div().text_color(warning).child(notice)))
             .child(self.naming(window, cx))
-            // The main thing to do here, so it is above the fold.
-            .child(self.use_section(&profile, window, cx))
+            // "Use this profile" needs a choice first, so it comes after the choices.
             .child(self.power(&profile, window, cx))
             .children(self.fans(&profile, window, cx))
+            .child(self.use_section(&profile, window, cx))
             .children(lights)
             .into_any_element()
     }

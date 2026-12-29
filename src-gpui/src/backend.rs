@@ -3,7 +3,9 @@
 
 use std::sync::Arc;
 
-use alien_backend::{CliBackend, MockBackend, ProcessLimits, ReadBackend, ThermalWriter};
+use alien_backend::{
+    CliBackend, LightingWriter, MockBackend, ProcessLimits, ReadBackend, ThermalWriter,
+};
 use gpui_kit::{App, Global};
 
 use crate::service::helper::Guardian;
@@ -24,6 +26,7 @@ pub(crate) fn hardware(tools: Tools) -> CliBackend {
 struct Backend {
     reader: Arc<dyn ReadBackend>,
     writer: Option<Arc<dyn ThermalWriter>>,
+    light_writer: Option<Arc<dyn LightingWriter>>,
     description: &'static str,
     processes: Processes,
     guardian: Option<Guardian>,
@@ -33,12 +36,16 @@ impl Global for Backend {}
 
 /// Call once before the service or any page is built.
 pub fn init(cx: &mut App) {
-    init_with_writer(Arc::new(MockBackend::default()), cx);
+    let mock = Arc::new(MockBackend::default());
+    init_with_writer(mock.clone(), cx);
+    set_light_writer(mock, cx);
 }
 
 /// The real computer, through the vendor tools. Only for `--hardware`.
 pub fn init_hardware(tools: Tools, cx: &mut App) {
-    init_with_writer(Arc::new(hardware(tools)), cx);
+    let real = Arc::new(hardware(tools));
+    init_with_writer(real.clone(), cx);
+    set_light_writer(real, cx);
     let backend = cx.global_mut::<Backend>();
     backend.description = "Hardware: the vendor tools";
     backend.processes = processes::of_this_computer();
@@ -51,6 +58,7 @@ pub fn init_with(reader: Arc<dyn ReadBackend>, cx: &mut App) {
     cx.set_global(Backend {
         reader,
         writer,
+        light_writer: None,
         description,
         processes: processes::none_to_fear(),
         guardian: None,
@@ -63,10 +71,17 @@ pub fn init_with_writer<B: ThermalWriter + 'static>(backend: Arc<B>, cx: &mut Ap
     cx.set_global(Backend {
         reader: backend.clone(),
         writer: Some(backend),
+        light_writer: None,
         description: MOCK,
         processes: processes::none_to_fear(),
         guardian: None,
     });
+}
+
+/// Call between the backend and the service. Without it lights cannot be
+/// changed.
+pub(crate) fn set_light_writer(writer: Arc<dyn LightingWriter>, cx: &mut App) {
+    cx.global_mut::<Backend>().light_writer = Some(writer);
 }
 
 const MOCK: &str = "Mock backend: no hardware is read";
@@ -112,6 +127,11 @@ pub fn backend(cx: &App) -> Arc<dyn ReadBackend> {
 /// For the service alone: every write goes through its control session.
 pub(crate) fn writer(cx: &App) -> Option<Arc<dyn ThermalWriter>> {
     cx.global::<Backend>().writer.clone()
+}
+
+/// For the service alone, which wraps it in the guarded control.
+pub(crate) fn light_writer(cx: &App) -> Option<Arc<dyn LightingWriter>> {
+    cx.global::<Backend>().light_writer.clone()
 }
 
 #[cfg(test)]

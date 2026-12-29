@@ -1,8 +1,11 @@
-//! Lighting page: colours and effects. It reads the lights and edits drafts; it has no
-//! way to write them.
+//! Lighting page: the lights the computer reports and one card that changes their
+//! colour. The effect editor is hidden: the app cannot write effects yet.
 
 mod advice;
 mod canvas;
+mod change;
+#[cfg(test)]
+mod change_tests;
 mod controls;
 mod data;
 mod draft;
@@ -23,11 +26,13 @@ use crate::components::explanations::lighting as texts;
 use crate::components::reveal::Reveal;
 use crate::service::Request;
 use crate::theme::size::*;
-use canvas::note;
+use change::Change;
 use controls::Controls;
 use data::{Lights, Status};
 use draft::{ChainDraft, PowerDraft};
-use editor::NO_WRITES;
+
+/// Whether the app can write effects. The editor shows only when it can.
+const CAN_WRITE_LIGHTS: bool = false;
 
 /// One per part of the page that scrolls.
 #[derive(Default)]
@@ -47,7 +52,10 @@ pub struct Page {
     power: PowerDraft,
     /// Whether the steps of the chain are on screen.
     effects_open: bool,
+    /// [`CAN_WRITE_LIGHTS`], which tests of the editor turn on.
+    can_write: bool,
     controls: Controls,
+    change: Change,
     reveals: Reveals,
     _service: Subscription,
 }
@@ -93,7 +101,9 @@ impl Page {
             zone: None,
             power: PowerDraft::default(),
             effects_open: false,
+            can_write: CAN_WRITE_LIGHTS,
             controls: Controls::new(window, cx),
+            change: Change::new(window, cx),
             reveals: Reveals::default(),
             _service: watch,
         };
@@ -110,6 +120,9 @@ impl Page {
     /// Takes over what the service last read. The service also reports fan and
     /// sensor readings, which must not reset the controls here.
     fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.send_waiting_lights(cx);
+        // The change card reads the service itself.
+        cx.notify();
         let lighting = crate::service::state(cx).read(cx).lighting();
         let lights = Lights::new(
             lighting.loading(),
@@ -122,7 +135,6 @@ impl Page {
         self.lights = lights;
         self.keep_zone_valid();
         self.sync_controls(window, cx);
-        cx.notify();
     }
 
     fn keep_zone_valid(&mut self) {
@@ -148,22 +160,14 @@ impl Page {
             .flex_none()
             .flex()
             .items_center()
-            .justify_between()
+            .justify_end()
             .gap(SPACE_3)
-            // Once for the whole page, where it is read first.
-            .child(div().children(self.writes_locked().then(|| note(NO_WRITES, cx))))
             .child(explain(
                 "explain-refresh",
                 "Refresh",
                 texts::REFRESH,
                 refresh,
             ))
-    }
-
-    /// Whether there are lights on screen whose changes cannot be applied.
-    fn writes_locked(&self) -> bool {
-        let empty = matches!(self.lights.status, Status::NoDevice | Status::Unsafe);
-        self.lights.inventory.is_some() && !empty
     }
 
     fn banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -234,25 +238,40 @@ impl Page {
                 .into_any_element(),
             };
         }
-        let rail = self.zone_rail(layout, window, cx).into_any_element();
+        // Zones are what the editor works on: without it a pick changes nothing.
+        let rail = self
+            .can_write
+            .then(|| self.zone_rail(layout, window, cx).into_any_element());
         let grid = self.light_grid(cx).into_any_element();
-        let strip = self.strip(layout, window, cx).into_any_element();
-        let strip = if layout.stacked {
+        let strip = self.can_write.then(|| {
+            let strip = self.strip(layout, window, cx).into_any_element();
+            if !layout.stacked {
+                return strip;
+            }
             let block = self.reveals.stack.block("reveal-strip", window, cx);
             block.flex_none().child(strip).into_any_element()
-        } else {
-            strip
-        };
-        let inspector = self.inspector(layout, window, cx);
+        });
+        let change = self.change_card(cx).map(|card| {
+            if !layout.stacked {
+                return card;
+            }
+            let block = self.reveals.stack.block("reveal-change", window, cx);
+            block.flex_none().child(card).into_any_element()
+        });
+        let inspector = self
+            .can_write
+            .then(|| self.inspector(layout, window, cx))
+            .flatten();
         let main = div()
             .flex_1()
             .min_w_0()
             .flex()
             .flex_col()
             .gap(layout.gap)
+            .children(change)
             .child(grid)
-            .child(strip);
-        let columns = div().flex().gap(layout.gap).child(rail).child(main);
+            .children(strip);
+        let columns = div().flex().gap(layout.gap).children(rail).child(main);
         if layout.stacked {
             div()
                 .id("lighting-stack")

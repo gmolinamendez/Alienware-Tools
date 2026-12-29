@@ -549,19 +549,84 @@ fn all_four_cards_work_at_the_first_start_of_a_measured_model(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
-fn unknown_modes_give_one_hint_and_no_card_repeats_it(cx: &mut TestAppContext) {
+fn unknown_modes_give_one_line_that_says_how_to_set_them_up(cx: &mut TestAppContext) {
     start(cx, crate::backend::init);
+    cx.update(service::single_copy_held);
 
     let (_, cx) = open(cx);
 
-    assert!(cx.debug_bounds("modes-hint").is_some());
-    // Only Full Gaming may give a reason of its own.
-    let own_reason = cx.update(|_, cx| {
-        let service = service::state(cx);
-        service.read(cx).full_gaming_refusal().is_some()
-    });
-    assert_eq!(cx.debug_bounds("card-reason").is_some(), own_reason);
+    assert!(cx.debug_bounds("set-up-modes").is_some());
     assert!(cx.debug_bounds("card-note").is_none(), "no curve is saved");
+}
+
+/// The line stays, as the reason, and offers nothing that cannot work.
+fn assert_only_the_reason(cx: &mut TestAppContext) {
+    let (_, cx) = open(cx);
+
+    assert!(cx.debug_bounds("modes-hint").is_some());
+    assert!(cx.debug_bounds("set-up-modes").is_none());
+    let why = cx.update(|_, cx| service::state(cx).read(cx).cannot_turn_on());
+    assert!(why.is_some());
+}
+
+#[gpui_kit::test]
+fn a_read_only_computer_is_not_asked_to_set_up_modes(cx: &mut TestAppContext) {
+    start(cx, |cx| {
+        crate::backend::init_with(Arc::new(MockBackend::default()), cx);
+    });
+    cx.update(service::single_copy_held);
+
+    assert_only_the_reason(cx);
+}
+
+#[gpui_kit::test]
+fn a_second_copy_is_not_asked_to_set_up_modes(cx: &mut TestAppContext) {
+    start(cx, crate::backend::init);
+
+    assert_only_the_reason(cx);
+}
+
+#[gpui_kit::test]
+fn with_every_mode_known_there_is_nothing_to_set_up(cx: &mut TestAppContext) {
+    start(cx, |cx| {
+        crate::backend::init_with_writer(Arc::new(MockBackend::like_the_m16_r1()), cx);
+    });
+    cx.update(service::single_copy_held);
+
+    let (_, cx) = open(cx);
+
+    assert!(cx.debug_bounds("modes-hint").is_none());
+}
+
+fn mode_list_focused(page: &Entity<Page>, cx: &mut VisualTestContext) -> bool {
+    cx.update(|window, cx| {
+        let page = page.read(cx);
+        let menu = page.mode_menu.as_ref();
+        menu.is_some_and(|menu| menu.focus_handle(cx).is_focused(window))
+    })
+}
+
+#[gpui_kit::test]
+fn setting_up_opens_custom_with_the_mode_list_focused(cx: &mut TestAppContext) {
+    start(cx, crate::backend::init);
+    let (page, cx) = open(cx);
+
+    cx.update(crate::choice_panel::set_up_power_modes);
+    cx.run_until_parked();
+
+    assert!(mode_list_focused(&page, cx));
+    assert!(!asking(cx), "nothing is tried by itself");
+}
+
+#[gpui_kit::test]
+fn setting_up_from_another_page_works_on_a_fans_page_made_after(cx: &mut TestAppContext) {
+    start(cx, crate::backend::init);
+    let empty = cx.add_empty_window();
+    empty.update(crate::choice_panel::set_up_power_modes);
+
+    let (page, cx) = open(cx);
+
+    assert!(mode_list_focused(&page, cx));
 }
 
 #[gpui_kit::test]

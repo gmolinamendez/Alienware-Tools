@@ -42,6 +42,7 @@ impl Page {
         let theme = cx.theme();
         let panel = div()
             .id("inspector")
+            .debug_selector(|| "inspector".into())
             .track_scroll(&self.reveals.inspector.scroll)
             .when(!layout.stacked, |panel| {
                 panel.w(layout.inspector).flex_none().overflow_y_scroll()

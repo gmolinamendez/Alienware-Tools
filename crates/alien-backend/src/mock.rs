@@ -7,6 +7,7 @@ use alien_core::{
     ThermalSnapshot,
 };
 
+use crate::control::SentLights;
 use crate::control::{
     Action, Command, PlanAction, PlanBoost, PlanWrite, Supply, ThermalWriter, Written,
 };
@@ -55,6 +56,11 @@ pub struct MockBackend {
     machine: Option<Machine>,
     /// Power modes by index, if not [`POWER_MODES`].
     modes: Option<&'static [(u8, &'static str)]>,
+    /// Lights other than the usual ones, for a test.
+    pub(crate) lights: Mutex<Option<LightingInventory>>,
+    /// What was sent to the lights, oldest first.
+    pub(crate) light_writes: Mutex<Vec<SentLights>>,
+    pub(crate) light_sends_fail: bool,
 }
 
 #[derive(Debug)]
@@ -88,6 +94,9 @@ impl MockBackend {
             state: Mutex::default(),
             machine: None,
             modes: None,
+            lights: Mutex::default(),
+            light_writes: Mutex::default(),
+            light_sends_fail: false,
         }
     }
 
@@ -189,6 +198,10 @@ impl ReadBackend for MockBackend {
             MockScenario::NoLightDevice => return Err(BackendError::NoLightDevice),
             MockScenario::Unavailable => return Err(BackendError::Unavailable),
             _ => {}
+        }
+        let lights = self.lights.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(lights) = lights.as_ref() {
+            return Ok(lights.clone());
         }
         Ok(LightingInventory {
             devices: vec![DetectedDevice {

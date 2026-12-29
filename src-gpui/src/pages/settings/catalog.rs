@@ -23,6 +23,8 @@ pub enum Control {
     Input(Number),
     /// Read-only text on the right.
     Text(&'static str),
+    /// An address without its scheme, with a button that copies it.
+    Link(&'static str),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

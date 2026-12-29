@@ -1,4 +1,4 @@
-//! The profile's cooling choice: four cards, and what "Custom" opens.
+//! The profile's cooling choice: five cards, and what "Custom" opens.
 
 use alien_core::{FanSettings, PowerModes, Profile};
 use gpui_kit::component::select::Select;
@@ -12,12 +12,12 @@ use super::words;
 use crate::components::button::secondary_button;
 use crate::components::explain::explain;
 use crate::components::explanations::profiles as texts;
-use crate::components::simple_choices::{
-    Blocked, Marks, Shown, SimpleChoice, choice_cards, choice_row,
-};
+use crate::components::simple_choices::{Blocked, Marks, Shown, SimpleChoice, choice_cards};
+use crate::theme::size::*;
 
-/// Narrower than three cards, so that the four stand two by two.
-const CARDS_WIDTH: Pixels = px(640.);
+/// From this window width a card in a row of five is wide enough for the
+/// longest name with its check mark. Narrower, the rows are three and two.
+const FIVE_IN_A_ROW: Pixels = px(1600.);
 const LABEL_WIDTH: Pixels = px(200.);
 const MENU_WIDTH: Pixels = px(240.);
 
@@ -84,11 +84,22 @@ impl Page {
             )
             .above();
             let why = unusable.or(no_g_mode.filter(|_| choice == SimpleChoice::FullGaming));
-            self.revealed(("reveal-choice", slot), with_reason(card, why), window, cx)
+            // A grid, so that the card fills the height of the row.
+            let block = self.reveal.block(("reveal-choice", slot), window, cx);
+            block.grid().grid_cols(1).child(with_reason(card, why))
         });
+        // The cards of a row are equally high, also beside one with a reason.
+        let columns = if window.viewport_size().width < FIVE_IN_A_ROW {
+            3
+        } else {
+            cards.len() as u16
+        };
         div()
-            .max_w(CARDS_WIDTH)
-            .child(choice_row(cards))
+            .debug_selector(|| "choice-cards".into())
+            .grid()
+            .grid_cols(columns)
+            .gap(SPACE_3)
+            .children(cards)
             .into_any_element()
     }
 

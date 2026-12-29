@@ -4,15 +4,16 @@ use alien_core::{CoolingChoice, FanSettings, PowerMode, SavedCurve, ThermalSnaps
 
 use super::{Forecast, PartForecast, PartResult};
 use crate::components::power_mode::PowerModeOption;
-use crate::components::simple_choices::{BALANCED, QUIET};
+use crate::components::simple_choices::{BALANCED, QUIET, absent_mode};
 use crate::service::{Phase, Service};
 
-const NOT_LEARNED: &str = "Not known yet. In Custom on the Fans page, use each power mode once.";
+pub const NOT_LEARNED: &str =
+    "Not known yet. In Custom on the Fans page, use each power mode once.";
 const KEEPS_G_MODE: &str =
     "This profile keeps G-Mode as its power mode. Choose Full Gaming or another mode for it.";
 const KEEPS_MANUAL: &str =
     "This profile keeps manual fan mode, which a profile cannot set. Choose another mode.";
-const NO_WAY_BACK: &str = "First apply a power mode in Custom, so there is one to go back to.";
+pub const NO_WAY_BACK: &str = "First apply a power mode in Custom, so there is one to go back to.";
 const NO_READING: &str = "No temperature sensor has a reading.";
 const MODE_REPLACED: &str = "G-Mode takes the place of the power mode.";
 const FULL_GAMING_BOOST: &str = "CPU boost when plugged in: Aggressive.";
@@ -109,7 +110,12 @@ impl Service {
             let why = match code {
                 PowerMode::G_MODE_RAW => KEEPS_G_MODE,
                 PowerMode::MANUAL_RAW => KEEPS_MANUAL,
-                _ => NOT_LEARNED,
+                _ => {
+                    let learned: Vec<_> = (1..count)
+                        .map(|index| self.control.mode_code(index))
+                        .collect();
+                    absent_mode(code, &learned).unwrap_or(NOT_LEARNED)
+                }
             };
             state.map_or_else(
                 || Mode::Skip(why.to_owned()),

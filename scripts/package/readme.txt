@@ -11,7 +11,7 @@ Install
 3. Windows asks whether to allow changes, from an unknown publisher. Click Yes.
 4. Press Install. On the last page leave "Open Alienware Tools" ticked and press Finish.
 
-You should see the app window, with "Read-only" at the bottom right. Later, open it from the Start
+You should see the app window, with "Fan control off" at the bottom right. Later, open it from the Start
 menu: "Alienware Tools (preview)". Nothing is set to start with Windows.
 
 To compare the download first: open the Downloads folder, right-click an empty space, choose "Open
@@ -20,10 +20,11 @@ in Terminal", paste this line and press Enter. The result must be the SHA-256 on
 
     (Get-FileHash .\alienware-tools-setup.exe).Hash
 
-Coming from preview 1
----------------------
+Coming from an older preview
+----------------------------
 1. In the old copy, turn control off.
-2. Close its window.
+2. Close it. In preview 2 right-click the icon next to the clock and choose Exit: the X only hides
+   it. In preview 1 close the window.
 3. Run the setup program. It installs over the old copy. Your settings stay.
 Preview 1 cannot read settings saved by this version.
 
@@ -39,7 +40,8 @@ Read "Before every start" below first.
 2. Turn control on.
 3. Press Full Gaming and confirm. Listen and look: the fans should really go up.
 4. Press Balanced and confirm. Listen and look: the fans should calm down.
-If they do not, turn control off. If that does not help, restart the computer.
+If Balanced is grey, press "Turn control off" instead. If the fans stay loud, press the G-Mode key
+on the keyboard. If that does not help, restart the computer.
 
 IMPORTANT
 ---------
@@ -56,14 +58,17 @@ Fans page offers to put it back, with control on.
 
 Turn control off before you close the lid or let the computer sleep.
 
-It runs as administrator, because reading temperatures and fan speeds needs it, and it starts
-read-only: it changes nothing until control is turned on in the app.
+It runs as administrator, because reading temperatures and fan speeds needs it. It starts with fan
+control off: it changes no fan and no power mode until control is turned on in the app.
 
 What works
 ----------
 Reading temperatures, fan speeds and the power mode. After you turn control on: Quiet, Balanced,
 Full Gaming, Maximum fans and Custom, where you pick a power mode and make your own fan curves.
 Full Gaming needs a computer with G-Mode, and raises the processor boost only when plugged in.
+The lights can be given one colour and brightness on the Lighting page. The app asks first. It
+cannot read the old colours, so it cannot put them back. The power button light stays as it is,
+and the keyboard light may not change. Nobody has tried this on a real laptop yet.
 A profile can be kept and used: it sets its power mode and its fan choice, not its other settings.
 The processor boost mode can be changed, and, with Overclocking controls on in Settings, the
 temperature limit and the memory profile. The last two stay when control is turned off. After a
@@ -72,9 +77,9 @@ crash the app does not put the boost mode back by itself: the Fans page offers i
 What was tried on a real computer
 ---------------------------------
 With preview 1, on one Alienware m16 R1, reading the values and Maximum fans worked.
-Everything new in this version ran only on made-up data: Full Gaming, the icon next to the clock,
-"Use this profile", the processor boost mode, the temperature limit, the memory profile and the
-crash helper. The setup program has not been tried on a normal PC.
+Everything newer ran only on made-up data: Full Gaming, the icon next to the clock,
+"Use this profile", changing the lights, the processor boost mode, the temperature limit, the
+memory profile and the crash helper. The setup program has not been tried on a normal PC.
 
 Before every start
 ------------------

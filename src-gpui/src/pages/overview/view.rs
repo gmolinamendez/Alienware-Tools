@@ -154,7 +154,9 @@ impl Page {
             Problem::Unavailable => "Hardware tool not found",
             Problem::NotAdministrator => NEEDS_ADMINISTRATOR,
             // Before the first reading the cards say this themselves.
-            _ if matches!(self.thermal, Some(Ok(_))) => "Fan data could not be read",
+            _ if matches!(self.thermal, Some(Ok(_))) => {
+                "Fan data could not be read. If Retry does not help, exit and start the app again."
+            }
             _ => return None,
         };
         let again = || Request::Refresh;

@@ -1,6 +1,8 @@
 //! What the icon's menu and hover text say. Plain data, so that it is tested
 //! without Windows.
 
+use alien_core::TemperatureReading;
+
 use crate::components::simple_choices::SimpleChoice;
 
 const APP: &str = "Alienware Tools";
@@ -69,6 +71,14 @@ pub(super) fn entries(state: State) -> Vec<Entry> {
     entries
 }
 
+/// The highest temperature that may be shown.
+pub(super) fn hottest(temperatures: &[TemperatureReading]) -> Option<f32> {
+    let degrees = temperatures
+        .iter()
+        .filter_map(TemperatureReading::shown_degrees);
+    degrees.reduce(f32::max)
+}
+
 pub(super) fn hover_text(state: State) -> String {
     let choice = state.in_force.map(|choice| choice.name().to_owned());
     let hottest = state
@@ -85,6 +95,7 @@ pub(super) fn hover_text(state: State) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alien_core::Celsius;
 
     fn labels(state: State) -> Vec<&'static str> {
         entries(state)
@@ -151,5 +162,16 @@ mod tests {
 
         assert_eq!(hover_text(State::default()), "Alienware Tools");
         assert_eq!(hover_text(both), "Alienware Tools\nQuiet · Hottest 54 °C");
+    }
+
+    #[test]
+    fn a_nonsense_reading_is_never_the_hottest() {
+        let reading = |degrees| TemperatureReading {
+            name: "SSD".to_owned(),
+            temperature: Celsius::new(degrees).ok(),
+        };
+
+        assert_eq!(hottest(&[reading(54.0), reading(130.0)]), Some(54.0));
+        assert_eq!(hottest(&[reading(130.0)]), None);
     }
 }

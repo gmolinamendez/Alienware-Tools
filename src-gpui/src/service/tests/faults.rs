@@ -15,7 +15,7 @@ use super::*;
 use crate::components::simple_choices::SimpleChoice;
 use crate::service::control::messages;
 use crate::service::timing::SLEEP_WAIT;
-use crate::service::{Control, LastWrite, Phase, Setting, WriteOutcome};
+use crate::service::{Control, LastWrite, LightPhase, Phase, Setting, WriteOutcome};
 use crate::tray::attention::Attention;
 
 const DEADLINE: Duration = Duration::from_secs(20);
@@ -163,6 +163,7 @@ fn ready(cx: &mut TestAppContext) -> Arc<Faulty> {
     let shared = backend.clone();
     cx.update(|cx| {
         crate::backend::init_with_writer(shared, cx);
+        crate::backend::set_light_writer(Arc::new(MockBackend::default()), cx);
         crate::service::init(None, cx);
         crate::service::single_copy_held(cx);
     });
@@ -278,6 +279,25 @@ cases! {
     closing_reaches_a_loop_stuck_in_a_mode_change: close_case, DuringTheChange;
     sleep_reaches_a_loop_stuck_before_a_mode_change: sleep_case, BeforeTheChange;
     sleep_reaches_a_loop_stuck_in_a_mode_change: sleep_case, DuringTheChange;
+}
+
+#[gpui_kit::test]
+fn control_that_ends_by_itself_takes_the_light_confirmation(cx: &mut TestAppContext) {
+    passes(lights_case(cx));
+}
+
+fn lights_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = running(cx)?;
+    ask(Request::ReadLighting, cx);
+    ask(Request::EnableLightWrites, cx);
+    let phase = |cx: &mut TestAppContext| cx.update(|cx| state(cx).read(cx).light_phase());
+    assert_eq!(phase(cx), LightPhase::On);
+
+    backend.gone.store(true, Ordering::SeqCst);
+    until(cx, stuck)?;
+
+    assert_eq!(phase(cx), LightPhase::Off);
+    Ok(())
 }
 
 #[gpui_kit::test]
@@ -470,7 +490,7 @@ fn times_brought_up(attention: Attention, cx: &mut TestAppContext) -> Arc<Atomic
     let mut attention = attention;
     cx.update(|cx| {
         cx.observe(&state(cx), move |service, cx| {
-            if attention.needed(service.read(cx)) {
+            if attention.needed(service.read(cx)).is_some() {
                 counted.fetch_add(1, Ordering::SeqCst);
             }
         })

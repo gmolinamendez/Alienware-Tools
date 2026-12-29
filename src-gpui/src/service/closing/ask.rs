@@ -33,7 +33,7 @@ pub(super) fn quit_in_manual_mode(window: &mut Window, cx: &mut App) {
     let question = Question {
         title: "Quit while manual fan mode may still be on?",
         detail: "A normal power mode could not be confirmed. Nothing watches the fans once the \
-                 app has quit."
+                 app has quit. If the fans stay loud, restart the computer."
             .into(),
         choices: &[
             (Choice::Stay, "Cancel"),

@@ -80,6 +80,8 @@ pub mod choices {
     pub const MAXIMUM_FANS: &str = "Holds every fan at full speed until you pick something else \
                                     or turn control off. Loud. You confirm first.";
     pub const CUSTOM: &str = "Goes to the detailed settings. That alone changes nothing.";
+    pub const SET_UP_MODES: &str =
+        "Goes to the list of power modes on the Fans tab. That alone changes nothing.";
 }
 
 /// For the Fans page, design section 4.2.
@@ -161,6 +163,11 @@ pub mod lighting {
         "Picks the power button colour for when the computer is plugged in.";
     pub const POWER_ON_BATTERY: &str = "Picks the power button colour for battery power.";
     pub const APPLY_TO_POWER: &str = "Sets these two colours on the power button.";
+    pub const PICK_COLOUR: &str = "Picks this colour. The lights change when you press the button.";
+    pub const OWN_COLOUR: &str = "Picks any other colour.";
+    pub const BRIGHTNESS: &str = "How bright the lights are. At 0 they are off.";
+    pub const CHANGE_LIGHTS: &str = "Sends the colour to the lights. You are asked first.";
+    pub const POWER_LIGHT_UNSET: &str = "The power button light.";
     pub const POWER_LIGHT: &str =
         "The power button light. Its colours are picked separately, under Power button.";
 }
@@ -188,6 +195,8 @@ pub mod profiles {
     pub const NAME: &str = "The name of this profile. Press Enter or leave the field to rename it.";
     pub const USE_PROFILE: &str =
         "Writes this profile's power mode and cooling to the computer. You are asked first.";
+    pub const SET_UP_MODES: &str =
+        "Goes to the list of power modes on the Fans page. Nothing changes until you pick one.";
     pub const USE_FANS_CURVES: &str = "Deletes the curves this profile keeps. You are asked first.";
     pub const PLUGGED_IN: &str =
         "The power mode this profile keeps for when the computer is plugged in.";

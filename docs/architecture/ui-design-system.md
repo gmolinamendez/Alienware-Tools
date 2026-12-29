@@ -30,7 +30,7 @@ home in the five tabs; the placement given is a proposal.
 | Power mode: BIOS modes, G-Mode (Manual only through curves) | Fans, mode bar; Overview, four choices | G-Mode only if supported |
 | Rename a power mode (not Manual, not G-Mode) | Fans, mode bar menu | |
 | Separate power mode on AC and on battery | Fans, mode bar | Backend field `powerStageDC` |
-| CPU boost mode, AC and battery | Fans, Processor card. **Flag** (Windows setting, not fan) | Off, Enabled, Aggressive, Efficient, Efficient aggressive |
+| CPU boost mode, AC and battery | Fans, Processor speed card. **Flag** (Windows setting, not fan) | Off, Enabled, Aggressive, Efficient, Efficient aggressive |
 | CPU temperature limit (TCC), in °C | Fans, Overclocking card. **Flag** | Range `maxTCC - maxOffset` to `maxTCC`. The device reports only the maximum: until a refused write names the range, the value is typed and no lowest value is guessed. A slider covers the range afterwards |
 | XMP memory profile | Fans, Overclocking card. **Flag** | 0, 1 or 2 |
 | Maximum boost calibration, stoppable | Fans, curve toolbar | Takes minutes; drives the fan |
@@ -284,9 +284,9 @@ Nothing loops while idle: no pulses, glows or shimmer. Spinners appear only duri
 
 Every interactive component has: rest, hover, pressed, focus-visible (2 px `ring`), disabled
 (45% opacity, not focusable), and where relevant selected, loading and error. A control locked
-by the read-only state is different: it **stays focusable**, ignores activation, and shows a lock
+because control is off is different: it **stays focusable**, ignores activation, and shows a lock
 icon and the tooltip "Control is off" on hover and on focus.
-Draft editing stays enabled in read-only state (section 6).
+Draft editing stays enabled while control is off (section 6).
 
 **Explanations.** Every new control gets one: one or two short sentences in plain words that say
 what it does and what changes for the user (noise, heat, speed). It shows on hover and on keyboard
@@ -386,6 +386,9 @@ out of 5, marked "Estimated" (section 4.2); there are none for Maximum fans, you
 without an estimate or an old reading. "Custom" goes to the Fans tab with its Custom part open. Before the first
 reading the card shows why it has nothing yet, and no choice.
 
+A choice card is as high as what is in it, at least 76 px: the name and two short lines. A reason
+or a note makes it higher, and on Overview and Fans the other cards of its row with it.
+
 A temperature tile says in words how the value stands, with the meter thresholds (section 3):
 "Normal", "Warm" from 80 °C, "Hot" from 95 °C, the last two also with colour and an icon. An
 old value gets no such word. "… Internal Thermistor" is shortened on the tile and given in full
@@ -449,7 +452,7 @@ back unless something else changed them. Windows has values beyond the five offe
 those as it is, without offering it. The safety helper of 6.6 does not put it back after a crash.
 Before writing, the app saves the old values in `cpu-boost.json` in its data folder, and writes
 nothing if that fails. After a crash nothing is changed at startup: while the plan still holds what
-the app set, the Processor card says so and offers one button that puts the old mode back, with
+the app set, the Processor speed card says so and offers one button that puts the old mode back, with
 control on.
 A write runs beside the other control requests, so a slow `powercfg` never holds up turning control
 off.
@@ -462,6 +465,23 @@ The Fans centre column (toolbar, plot, point table) is **not** a padded card: it
 header of its own, because the heights above only fit that way. The side columns are cards.
 
 ### 4.3 Lighting
+
+The app cannot write effects yet, so the zones rail, the editor strip and the inspector are hidden.
+The page shows the "Change lights" card and, under it, the lights:
+
+- Six colour buttons (White, Red, Orange, Green, Blue, Purple), each with a square of the colour and
+  its name, and "Own colour" with a picker. The chosen one has a tick and a thicker edge.
+- A brightness slider from 0 to 100 %. At 0 it says "Off". No mark claims what the lights show now:
+  the app cannot read it.
+- One button, "Change lights". The first press asks "Change the lights?": the present colours cannot
+  be read, so they cannot be put back; each light that is left out, with its reason; and, where the
+  names come from a list for the model, that they may not match. Later presses do not ask while the
+  permission holds. If what would change differs from what the question showed, nothing is written
+  and the next press asks again with the new list.
+- While it writes the button is off and says "Changing...", then the result shows beside it.
+- Where nothing can be changed the card says why and has no controls.
+
+Nothing is saved, and nothing is sent at startup.
 
 ```
 |                                                              [Refresh] |
@@ -525,11 +545,12 @@ be applied.
 
 ### 4.5 Settings
 
-A 200 wide section list (Application, Monitoring, Cooling, Lighting, Battery, Shortcuts, System,
-About) and one scrolling form column, maximum 720 wide, at both sizes. Each row is 48 high:
-label and help text left, control right.
+One scrolling form column, maximum 720 wide, at both sizes, with the sections under their headings
+(Application, Monitoring, Cooling, Lighting, Battery, Shortcuts, System, About). There is no section
+list. Each row is 48 high: label and help text left, control right. The homepage is copied, not
+opened: the app runs as administrator, and a browser it starts would too.
 
-A row that nothing acts on yet is not shown, and a section without rows is not listed. The page
+A row that nothing acts on yet is not shown, nor is a section without rows. The page
 shows the saved settings; while they load, or when the file cannot be used, it says so and changes nothing.
 
 ### 4.6 States
@@ -592,7 +613,7 @@ change its boost only, or move it away from the shared value; other points are n
 deliberate change.)
 
 **Refused saved curve.** A saved curve that breaks the curve rules is shown, not used. Its points
-appear read-only in the plot and the point table, **Apply** is locked, and no automatic path
+appear locked in the plot and the point table, **Apply** is locked, and no automatic path
 applies it. The app does not sort, clamp or complete it. A warning above the plot reads "This
 saved curve is not used: {reason}. It will not be applied." The only action is "Replace with a new
 curve", which asks for confirmation before the saved points are discarded.
@@ -644,8 +665,13 @@ user enables control. This is a deliberate change of behaviour.
 Quiet, Balanced, Maximum fans and Custom, each with an icon, its name and one sentence. The mark
 follows what the computer is doing, never the last press; the one in force is not greyed even when it
 cannot be pressed. A press asks once, and with control off also turns it on. Quiet (code 163) and
-Balanced (160) work only once their power state has been seen; while both are unknown one line under
-the row says so, with "Open Custom". Other reasons are written inside the card. With control off Maximum fans is offered when a way back
+Balanced (160) work only once their power state has been seen. While a card is off for that, or
+Maximum fans for want of a mode to go back to, and a power state is still unknown, the card says
+"Not set up yet." (the card of the mode in use shows only that it is in use) and one line under the row says how, with "Set up power modes". That button opens
+the Fans tab with Custom open and the power mode list focused; the user picks and confirms each mode,
+and the app never tries them by itself. Where control can never be turned on in this run, the line
+says only why, without the button. Other reasons are written inside the card. With every power state known and none of them Quiet or
+Balanced, that card says "This laptop has no Quiet mode." (or Balanced), and Profiles the same. With control off Maximum fans is offered when a way back
 is expected, and is checked again once control is on. Everything else
 opens under Custom and can be closed again; running user curves open it.
 
@@ -672,7 +698,7 @@ with "Turn control on", in a neutral colour, and gives the reason there when a s
 is on it says so, with "Turn control off". While starting or stopping there is no button. A service
 banner takes its place.
 
-**Status pill** (status bar, always visible): "Read-only" (lock icon) or "Control: cooling,
+**Status pill** (status bar, always visible): "Fan control off" (lock icon) or "Control: cooling,
 lighting" (`write_fg`). Clicking it opens a popover with "Turn control on" or "Turn control off".
 While a domain is enabled, its tab shows a slim `write_bg` banner with "Turn control off".
 
@@ -705,7 +731,7 @@ unchanged.
 **Paths with no dialog** (hotkeys, F17, F18, tray, profile auto switch, AC/battery change, resume
 from sleep, settings toggles that restart monitoring) act only inside enabled domains. Otherwise
 they change nothing and raise a notification: "Ignored: cooling control is off." Switching
-profile in read-only state changes what is shown, not the hardware.
+profile while control is off changes what is shown, not the hardware.
 
 **Failure.** A failed or unconfirmed write is reported in place and by a persistent toast; the UI
 shows the value read back from hardware, not the requested one.
@@ -741,7 +767,7 @@ machine to another normal mode. A write that did not land drops nothing.
 Until then, the boost inputs and curve **Apply** are locked, with this
 line above them on the Fans tab: "Before using manual fan control, choose a normal power mode. The
 app returns to it when you turn control off." This lock has its own tooltip, "Choose a normal power mode first.", not the
-read-only one. A profile applied by enabling control or by an automatic path skips its fan boost
+one with control off. A profile applied by enabling control or by an automatic path skips its fan boost
 and reports: "Skipped: fan boost. Choose a normal power mode on the Fans tab."
 
 ### 6.2 Turning control off

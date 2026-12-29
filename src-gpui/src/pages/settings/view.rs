@@ -1,4 +1,4 @@
-//! Layout: the section list on the left and the form on the right.
+//! Layout: one scrolling form, the sections under their headings.
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::NumberInput;
@@ -7,19 +7,23 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Context, FontWeight, KeyDownEvent, Pixels, SharedString, Window, div, px,
+    AnyElement, App, ClipboardItem, Context, FontWeight, Pixels, Role, SharedString, Window, div,
+    px,
 };
+
+use std::time::Duration;
 
 use super::Page;
 use super::catalog::{Control, Row, Section, Shown};
 use super::values::Toggle;
 use crate::components::banner::{BannerKind, banner};
 use crate::components::button::secondary_button;
+use crate::components::explain::explain;
 use crate::service::{self, Request};
 use crate::theme::size::*;
 
 const SAVED_BY_ITSELF: &str = "Changes here are saved automatically.";
-const LIST_WIDTH: Pixels = px(200.);
+const COPY_LINK: &str = "Copies the address, to paste into your browser.";
 const FORM_WIDTH: Pixels = px(720.);
 const ROW_HEIGHT: Pixels = px(48.);
 /// The line heights of the body and label text, so that a row with one line of
@@ -27,7 +31,8 @@ const ROW_HEIGHT: Pixels = px(48.);
 const LABEL_LINE: Pixels = px(20.);
 const HELP_LINE: Pixels = px(16.);
 const SELECT_WIDTH: Pixels = px(160.);
-const SELECTED_BAR: Pixels = px(2.);
+/// How long the button says that the address was copied.
+const COPIED_FOR: Duration = Duration::from_secs(2);
 
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -36,145 +41,78 @@ impl Render for Page {
         } else {
             SPACE_4
         };
-        div()
-            .size_full()
-            .flex()
-            .gap(padding)
-            .p(padding)
-            .bg(cx.theme().background)
-            .child(self.section_list(window, cx))
-            .child(self.form(window, cx))
-    }
-}
-
-impl Page {
-    fn section_list(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .w(LIST_WIDTH)
-            .flex_shrink_0()
-            .flex()
-            .flex_col()
-            .gap(SPACE_1)
-            // Arrows move inside the list and Tab leaves it.
-            .on_key_down(cx.listener(|page, event: &KeyDownEvent, window, cx| {
-                let step = match event.keystroke.key.as_str() {
-                    "up" => -1,
-                    "down" => 1,
-                    _ => return,
-                };
-                page.step_section(step, window, cx);
-                cx.stop_propagation();
-            }))
-            .children(
-                Section::listed()
-                    .map(|section| self.section_item(section, window, cx))
-                    .collect::<Vec<_>>(),
-            )
-    }
-
-    fn section_item(
-        &self,
-        section: Section,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let selected = section == self.section;
-        let focus = self.section_focus[section as usize]
-            .clone()
-            .tab_stop(selected);
-        let focused = focus.is_focused(window);
-        let theme = cx.theme();
-        div()
-            .id(section.title())
-            .track_focus(&focus)
-            .h(CONTROL_HEIGHT)
-            .flex()
-            .items_center()
-            .gap(SPACE_2)
-            .rounded(theme.radius)
-            .border_2()
-            .border_color(if focused {
-                theme.ring
-            } else {
-                gpui_kit::transparent_black()
-            })
-            .when(selected, |item| item.bg(theme.list_active))
-            .hover(|item| item.bg(theme.list_hover))
-            .child(
-                div()
-                    .w(SELECTED_BAR)
-                    .h_full()
-                    .when(selected, |bar| bar.bg(theme.primary)),
-            )
-            .child(section.title())
-            .on_click(cx.listener(move |page, _, window, cx| {
-                page.section_focus[section as usize].focus(window, cx);
-                page.show(section, cx);
-            }))
-    }
-
-    fn form(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let hardware = super::hardware(cx);
-        let shown = || {
-            let rows = self.section.rows().iter();
-            rows.filter(|row| row.shown == Shown::Always)
-        };
-        let failed = shown().any(|row| hardware.read_failed(row.need));
-        let rows: Vec<_> = shown()
-            .enumerate()
-            .map(|(index, row)| {
-                let row = self.form_row(row, cx);
-                let id = ("reveal-setting", index);
-                self.reveal
-                    .block(id, window, cx)
-                    .child(row)
-                    .into_any_element()
+        let mut rows_so_far = 0_usize;
+        let mut failed = false;
+        let sections: Vec<_> = Section::listed()
+            .map(|section| {
+                let shown = section
+                    .rows()
+                    .iter()
+                    .filter(|row| row.shown == Shown::Always);
+                let rows: Vec<_> = shown
+                    .map(|row| {
+                        failed |= hardware.read_failed(row.need);
+                        let id = ("reveal-setting", rows_so_far);
+                        rows_so_far += 1;
+                        let row = self.form_row(section, row, cx);
+                        self.reveal.block(id, window, cx).child(row)
+                    })
+                    .collect();
+                // No gap between rows: the dividers separate them.
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(heading(section))
+                    .children(rows)
             })
             .collect();
         div()
-            .id(("settings-form", self.section as usize))
+            .id("settings-form")
             .track_scroll(&self.reveal.scroll)
-            .flex_1()
-            .min_w_0()
-            .h_full()
+            .size_full()
             .overflow_y_scroll()
+            .p(padding)
+            .bg(cx.theme().background)
             .child(
                 div()
                     .max_w(FORM_WIDTH)
                     .flex()
                     .flex_col()
-                    .gap(SPACE_2)
-                    .child(self.heading(cx))
+                    .gap(SPACE_4)
+                    .children(self.about_saving(cx).map(|line| muted(line, cx)))
                     // One banner at a time, and the service's wins.
                     .when(failed && !service::has_banner(cx), |form| {
                         form.child(self.read_error(cx))
                     })
-                    // No gap between rows: the dividers separate them.
-                    .child(div().flex().flex_col().children(rows)),
+                    .children(sections),
             )
     }
+}
 
-    fn heading(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .text_size(TYPE_TITLE)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.section.title()),
-            )
-            .children(self.about_saving(cx).map(|line| muted(line, cx)))
-    }
+/// Unique among all rows, shown or not.
+pub(super) fn row_id(section: Section, row: &Row) -> String {
+    format!("{}: {}", section.title(), row.label)
+}
 
+fn heading(section: Section) -> impl IntoElement {
+    div()
+        .id(section.title())
+        .role(Role::Heading)
+        .aria_label(section.title())
+        .text_size(TYPE_TITLE)
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(section.title())
+}
+
+impl Page {
     /// Why nothing can be changed, or else that there is nothing to save by
-    /// hand. About has nothing to change, and the banner speaks for a save
-    /// that cannot be made.
+    /// hand. The banner speaks for a save that cannot be made.
     pub(super) fn about_saving(&self, cx: &App) -> Option<&'static str> {
         super::unavailable(cx).or_else(|| {
             let service = service::state(cx);
             let saves = service.read(cx).config().save_problem().is_none();
-            (saves && self.section != Section::About).then_some(SAVED_BY_ITSELF)
+            saves.then_some(SAVED_BY_ITSELF)
         })
     }
 
@@ -190,11 +128,27 @@ impl Page {
         )
     }
 
-    fn form_row(&self, row: &'static Row, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn form_row(
+        &self,
+        section: Section,
+        row: &'static Row,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let locked = super::hardware(cx).lock_reason(row.need);
         let disabled = locked.is_some() || super::unavailable(cx).is_some();
         let control = self.control(row, disabled, cx);
+        // Read as one, also a row of plain text, which has no control to name.
+        let name = match row.control {
+            Control::Text(value) | Control::Link(value) => {
+                format!("{}: {value}. {}", row.label, row.help)
+            }
+            _ => format!("{}. {}", row.label, row.help),
+        };
         div()
+            // Also scopes the ids of the control: some labels are in two sections.
+            .id(SharedString::from(row_id(section, row)))
+            .role(Role::Group)
+            .aria_label(name)
             .min_h(ROW_HEIGHT)
             .py(SPACE_1)
             .flex()
@@ -230,6 +184,7 @@ impl Page {
                 let input = div().w(NUMBER_INPUT_WIDTH).child(
                     NumberInput::new(self.fields.input(number))
                         .stepper(false)
+                        .accessibility_label(row.label)
                         .large()
                         .h(CONTROL_HEIGHT),
                 );
@@ -242,7 +197,40 @@ impl Page {
                     .into_any_element()
             }
             Control::Text(text) => muted(text, cx),
+            Control::Link(address) => self.link(address, cx),
         }
+    }
+
+    /// Copied rather than opened: the app runs as administrator, and a browser
+    /// it starts would too.
+    fn link(&self, address: &'static str, cx: &mut Context<Self>) -> AnyElement {
+        let label = if self.copied.is_some() {
+            "Copied"
+        } else {
+            "Copy link"
+        };
+        let copy = secondary_button("settings-copy-link", label, cx)
+            .debug_selector(|| "copy-link".into())
+            .on_click(cx.listener(move |page, _, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(format!("https://{address}")));
+                page.copied = Some(cx.spawn(async move |page, cx| {
+                    cx.background_executor().timer(COPIED_FOR).await;
+                    // The page is gone if the window closed.
+                    let _ = page.update(cx, |page, cx| {
+                        page.copied = None;
+                        cx.notify();
+                    });
+                }));
+                cx.notify();
+            }));
+        let copy = explain("explain-copy-link", "Copy link", COPY_LINK, copy).above();
+        div()
+            .flex()
+            .items_center()
+            .gap(SPACE_2)
+            .child(muted(address, cx))
+            .child(copy)
+            .into_any_element()
     }
 
     /// The state is written out as well as shown by the switch.

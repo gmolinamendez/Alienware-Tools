@@ -12,13 +12,21 @@ use gpui_kit::{AnyWindowHandle, App, AppContext as _, Entity, Global, Window};
 
 use self::attention::{Attention, may_hide};
 use self::menu::{Command, State};
+use crate::app::{ShowFans, ShowOverview, ShowProfiles};
 use crate::choice_panel::{ChoicePanel, Custom, request_for};
 use crate::components::simple_choices::SimpleChoice;
+use crate::pages::PageId;
 use crate::service::{self, Phase, Request};
 
 const STILL_RUNNING: &str = "Alienware Tools is still running";
 const HOW_TO_CLOSE: &str = "It stays next to the clock. To close it, right-click the icon and \
                             choose Exit.";
+
+/// Turning control off does not end a G-Mode the app did not turn on.
+const FULL_GAMING_STAYS: &str = "The fans stay on Full Gaming. To stop it, choose Balanced or \
+                                 press the G-Mode key on the keyboard.";
+const MAXIMUM_STAYS: &str = "The fans stay on Maximum fans until you turn control off or choose \
+                             Exit.";
 
 struct Tray {
     icon: win::Icon,
@@ -86,13 +94,33 @@ pub fn hide_to_icon(window: &mut Window, cx: &mut App) -> bool {
     if !may_hide(up, keeps_running(cx), closing, phase) {
         return false;
     }
+    let running = crate::choice_panel::choice_in_force(cx)
+        .and_then(|choice| still_running(choice, phase == Phase::On));
     win::hide_window(window);
     let tray = cx.global_mut::<Tray>();
     tray.hidden = true;
-    if !std::mem::replace(&mut tray.said_still_running, true) {
-        tray.icon.say(STILL_RUNNING, HOW_TO_CLOSE);
+    // Once says how to close. What keeps the fans busy is said every time.
+    let first = !std::mem::replace(&mut tray.said_still_running, true);
+    if first || running.is_some() {
+        let message = match running {
+            Some(running) => format!("{running} {HOW_TO_CLOSE}"),
+            None => HOW_TO_CLOSE.to_owned(),
+        };
+        tray.icon.say(STILL_RUNNING, &message);
     }
     true
+}
+
+/// What the fans go on doing behind the hidden window. Nothing to say of the
+/// choices where the computer runs them as usual. G-Mode may be on without
+/// control, turned on by its key; the rest runs only while control is on.
+fn still_running(choice: SimpleChoice, control_on: bool) -> Option<&'static str> {
+    match choice {
+        SimpleChoice::FullGaming => Some(FULL_GAMING_STAYS),
+        SimpleChoice::MaximumFans if control_on => Some(MAXIMUM_STAYS),
+        SimpleChoice::Custom if control_on => Some("The fans keep following your curve."),
+        _ => None,
+    }
 }
 
 /// Brings the window forward, also when it is hidden.
@@ -100,6 +128,17 @@ pub fn show(window: &mut Window, cx: &mut App) {
     win::show_window(window);
     if cx.has_global::<Tray>() {
         cx.global_mut::<Tray>().hidden = false;
+    }
+}
+
+/// Brings a hidden window up on the page that says what is wrong, not on the
+/// one it was hidden on.
+fn bring_up(page: PageId, window: &mut Window, cx: &mut App) {
+    show(window, cx);
+    match page {
+        PageId::Fans => window.dispatch_action(Box::new(ShowFans), cx),
+        PageId::Profiles => window.dispatch_action(Box::new(ShowProfiles), cx),
+        _ => window.dispatch_action(Box::new(ShowOverview), cx),
     }
 }
 
@@ -165,9 +204,9 @@ fn follow(cx: &mut App) {
     if written && hidden {
         cx.defer(|cx| service::state(cx).update(cx, |service, cx| service.read_now(cx)));
     }
-    if needed && hidden {
+    if let Some(page) = needed.filter(|_| hidden) {
         cx.defer(move |cx| {
-            let _ = handle.update(cx, |_, window, cx| show(window, cx));
+            let _ = handle.update(cx, |_, window, cx| bring_up(page, window, cx));
         });
     }
 }
@@ -178,10 +217,7 @@ fn read(cx: &App) -> State {
     let control = service.control();
     let fresh = service.old_reading_age().is_none();
     let snapshot = service.telemetry().snapshot().filter(|_| fresh);
-    let hottest = snapshot.and_then(|snapshot| {
-        let degrees = snapshot.temperatures.iter().filter_map(|t| t.degrees());
-        degrees.reduce(f32::max)
-    });
+    let hottest = snapshot.and_then(|snapshot| menu::hottest(&snapshot.temperatures));
     let busy = control.in_flight() || service.full_gaming_running();
     let locked = SimpleChoice::ALL.map(|choice| {
         choice != SimpleChoice::Custom && (busy || !matches!(request_for(choice, cx), Some(Ok(_))))
@@ -200,4 +236,56 @@ fn keeps_running(cx: &App) -> bool {
     let service = service::state(cx);
     let settings = &service.read(cx).config().config().settings;
     settings.application.keep_running_when_closed
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::TestAppContext;
+
+    use super::*;
+    use crate::app::{Shell, ShowSettings};
+
+    #[test]
+    fn closing_to_the_icon_names_only_what_keeps_the_fans_busy() {
+        for control_on in [true, false] {
+            assert_eq!(still_running(SimpleChoice::Quiet, control_on), None);
+            assert_eq!(still_running(SimpleChoice::Balanced, control_on), None);
+            // G-Mode stays whether or not the app turned it on.
+            assert_eq!(
+                still_running(SimpleChoice::FullGaming, control_on),
+                Some(FULL_GAMING_STAYS)
+            );
+        }
+        assert_eq!(
+            still_running(SimpleChoice::MaximumFans, true),
+            Some(MAXIMUM_STAYS)
+        );
+        assert!(still_running(SimpleChoice::Custom, true).is_some());
+        assert_eq!(still_running(SimpleChoice::Custom, false), None);
+    }
+
+    #[gpui_kit::test]
+    fn a_window_brought_up_for_a_problem_leaves_the_page_it_was_hidden_on(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::theme::init(cx);
+            crate::backend::init(cx);
+            crate::service::init(None, cx);
+        });
+        let (shell, cx) = cx.add_window_view(Shell::new);
+        cx.run_until_parked();
+
+        for page in [PageId::Fans, PageId::Overview, PageId::Profiles] {
+            cx.update(|window, cx| window.dispatch_action(Box::new(ShowSettings), cx));
+            cx.run_until_parked();
+            shell.update(cx, |shell, _| {
+                assert_eq!(shell.selected(), PageId::Settings)
+            });
+
+            cx.update(|window, cx| bring_up(page, window, cx));
+            cx.run_until_parked();
+
+            shell.update(cx, |shell, _| assert_eq!(shell.selected(), page));
+        }
+    }
 }

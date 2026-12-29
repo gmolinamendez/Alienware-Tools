@@ -52,7 +52,8 @@ fn content(phase: Phase, start_problem: Option<&str>) -> Option<Content> {
 }
 
 impl ControlUi {
-    /// Shown only when the service has no banner of its own.
+    /// The window shows it where there are choices: without a banner from the
+    /// service, and also under one while control is on.
     pub fn strip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let service = service::state(cx);
         // Nothing can be turned on, and the page's banner says why.

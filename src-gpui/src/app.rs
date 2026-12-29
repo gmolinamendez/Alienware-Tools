@@ -377,6 +377,43 @@ mod tests {
         let _ = std::fs::remove_dir_all(folder);
     }
 
+    /// With both modes known a card leads out, also while it cannot be pressed.
+    #[gpui_kit::test]
+    fn a_running_write_does_not_say_to_turn_control_off(cx: &mut TestAppContext) {
+        let (_shell, cx) = shell(cx);
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            service::single_copy_held(cx);
+            service::send(Request::EnableControl, cx);
+        });
+        until(cx, |service| service.control().phase() == Phase::On);
+        let count = cx.update(|_, cx| {
+            let service = service::state(cx);
+            let capabilities = service.read(cx).telemetry().capabilities();
+            capabilities.map_or(0, |known| known.power_state_count)
+        });
+        for index in 1..count {
+            cx.update(|_, cx| service::send(Request::ApplyPowerMode { index }, cx));
+            until(cx, |service| !service.control().in_flight());
+        }
+        cx.update(|_, cx| service::send(Request::ApplyFullGaming, cx));
+        until(cx, |service| {
+            let snapshot = service.telemetry().snapshot();
+            snapshot.is_some_and(|snapshot| snapshot.g_mode == Some(true))
+                && !service.full_gaming_running()
+                && !service.control().in_flight()
+        });
+
+        let now = cx.update(|_, cx| {
+            service::send(Request::ApplyPowerMode { index: 1 }, cx);
+            assert!(service::state(cx).read(cx).control().in_flight());
+            let panel = cx.new(|cx| ChoicePanel::new(Custom::OnFans, cx));
+            panel.read(cx).now(cx)
+        });
+
+        assert_eq!(now, "Now: Full Gaming");
+    }
+
     #[gpui_kit::test]
     fn pages_are_built_on_first_open_only(cx: &mut TestAppContext) {
         let (shell, cx) = shell(cx);

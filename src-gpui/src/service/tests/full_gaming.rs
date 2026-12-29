@@ -11,6 +11,7 @@ use super::config::passes;
 use super::control::{Mock, ask, curves, curves_confirmed, mode, read, until};
 use super::*;
 use crate::service::{Control, FullGaming, PartResult, Setting, WriteOutcome};
+use crate::tray::attention::Attention;
 
 const ENABLED: u32 = 1;
 const AGGRESSIVE: u32 = 2;
@@ -344,5 +345,89 @@ fn restored_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
         "the value from before control"
     );
     assert!(!boost_failed(cx));
+    Ok(())
+}
+
+/// How often a hidden window would be brought up from here on. No choice was
+/// made from the menu: the failure alone has to do it.
+fn times_brought_up(mut attention: Attention, cx: &mut TestAppContext) -> Arc<AtomicU32> {
+    let times = Arc::new(AtomicU32::new(0));
+    let counted = times.clone();
+    cx.update(|cx| {
+        cx.observe(&state(cx), move |service, cx| {
+            if attention.needed(service.read(cx)) {
+                counted.fetch_add(1, Ordering::SeqCst);
+            }
+        })
+        .detach();
+    });
+    times
+}
+
+/// Every boost mode write fails from here on: its record cannot be saved.
+fn break_the_boost_record(folder: &Folder) -> Result<(), BoxError> {
+    let record = folder.0.join("cpu-boost.json");
+    if record.is_file() {
+        std::fs::remove_file(&record)?;
+    }
+    std::fs::create_dir(&record)?;
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_boost_mode_not_put_back_brings_the_window_up_once(cx: &mut TestAppContext) {
+    passes(put_back_case(cx));
+}
+
+fn put_back_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let (_backend, folder) = rig(cx)?;
+    ask(Request::ApplyFullGaming, cx);
+    break_the_boost_record(&folder)?;
+    let times = times_brought_up(Attention::default(), cx);
+
+    ask(Request::ApplyPowerMode { index: 3 }, cx);
+    ask(Request::Refresh, cx);
+
+    assert_eq!(times.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_full_gaming_boost_that_fails_brings_the_window_up_each_time(cx: &mut TestAppContext) {
+    passes(turned_on_case(cx));
+}
+
+fn turned_on_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let (_backend, folder) = rig(cx)?;
+    break_the_boost_record(&folder)?;
+    let times = times_brought_up(Attention::default(), cx);
+
+    ask(Request::ApplyFullGaming, cx);
+    ask(Request::Refresh, cx);
+    assert_eq!(times.load(Ordering::SeqCst), 1);
+
+    // A new press that fails again is a new failure.
+    ask(Request::ForgetLastWrite, cx);
+    ask(Request::ApplyFullGaming, cx);
+    assert_eq!(times.load(Ordering::SeqCst), 2);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_menu_choice_with_a_failed_boost_brings_the_window_up_once(cx: &mut TestAppContext) {
+    passes(menu_boost_case(cx));
+}
+
+fn menu_boost_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let (_backend, folder) = rig(cx)?;
+    break_the_boost_record(&folder)?;
+    let mut attention = Attention::default();
+    attention.chose();
+    let times = times_brought_up(attention, cx);
+
+    ask(Request::ApplyFullGaming, cx);
+    ask(Request::Refresh, cx);
+
+    assert_eq!(times.load(Ordering::SeqCst), 1);
     Ok(())
 }

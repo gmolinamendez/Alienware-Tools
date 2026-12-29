@@ -464,6 +464,7 @@ impl Service {
     /// Ends control now, for sleep and quit. This is the one place where the
     /// UI thread waits, and for no longer than `wait`.
     pub(in crate::service) fn end_now(&mut self, wait: Duration, cx: &mut Context<Self>) {
+        self.drop_light_writes(cx);
         self.driver.sleeps.fetch_add(1, Ordering::SeqCst);
         self.driver.queue.clear();
         let Some(session) = self.driver.session.clone() else {

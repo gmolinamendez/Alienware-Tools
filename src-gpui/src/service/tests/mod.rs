@@ -6,6 +6,7 @@ mod control;
 mod curves;
 mod faults;
 mod full_gaming;
+mod lights;
 mod old_apps;
 mod problems;
 mod remembered;

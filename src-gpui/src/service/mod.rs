@@ -20,6 +20,7 @@ mod full_gaming;
 pub(crate) mod helper;
 pub mod instance;
 mod lighting;
+mod lights;
 pub mod options;
 pub(crate) mod processes;
 mod save_words;
@@ -30,8 +31,8 @@ pub(crate) mod timing;
 
 use std::sync::Arc;
 
-use alien_backend::{ReadBackend, ThermalWriter};
-use alien_core::{AppSettings, CpuBoostMode, Profiles, SavedCurve, XmpProfile};
+use alien_backend::ReadBackend;
+use alien_core::{AppSettings, CpuBoostMode, Profiles, Rgb, SavedCurve, XmpProfile};
 use alien_store::Store;
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task, Window};
 
@@ -43,6 +44,7 @@ pub use control::{Control, CurveRefusal, LastWrite, Phase, Setting, WriteOutcome
 pub use draft::{NameDraft, renamed};
 pub use full_gaming::{FULL_GAMING_CPU_NOTE, FullGaming};
 pub use lighting::Lighting;
+pub use lights::{LeftOut, LeftOutWhy, LightPhase, LightPlan, LightResult};
 pub use telemetry::Telemetry;
 
 use control::{Operation, Tuning};
@@ -113,6 +115,18 @@ pub enum Request {
     ApplyFullGaming,
     /// Put back the boost mode an earlier run changed and never restored.
     RestoreCpuBoost,
+    /// Send only once the user has confirmed that the lights may be changed.
+    /// Reads, and writes nothing. Holds until control is turned off, the
+    /// computer sleeps or the app ends.
+    EnableLightWrites,
+    /// One colour on every light that can be changed. `brightness` is in
+    /// percent, and 0 means off. Ignored until confirmed, and while a write
+    /// runs.
+    SetLights {
+        colour: Rgb,
+        brightness: u8,
+    },
+    DisableLightWrites,
 }
 
 pub struct Service {
@@ -120,6 +134,7 @@ pub struct Service {
     store: Option<Store>,
     telemetry: Telemetry,
     lighting: Lighting,
+    lights: lights::Lights,
     control: Control,
     driver: control::Driver,
     closing: closing::Closing,
@@ -148,9 +163,14 @@ impl Global for Handle {}
 pub fn init(store: Option<Store>, cx: &mut App) {
     let backend = crate::backend::backend(cx);
     let writer = crate::backend::writer(cx);
+    let light_writer = crate::backend::light_writer(cx);
     let processes = crate::backend::processes(cx);
     let guardian = crate::backend::take_guardian(cx);
-    let service = cx.new(|cx| Service::new(backend, writer, processes, guardian, store, cx));
+    let lights = lights::Lights::new(light_writer, processes.clone());
+    let service = cx.new(|cx| {
+        let driver = control::Driver::new(writer, processes, guardian);
+        Service::new(backend, driver, lights, store, cx)
+    });
     cx.set_global(Handle(service.clone()));
     let sleeping = service.clone();
     cx.on_system_sleep(move |cx| {
@@ -202,9 +222,8 @@ pub fn watch_window(window: &mut Window, cx: &mut App) {
 impl Service {
     fn new(
         backend: Arc<dyn ReadBackend>,
-        writer: Option<Arc<dyn ThermalWriter>>,
-        processes: processes::Processes,
-        guardian: Option<helper::Guardian>,
+        driver: control::Driver,
+        lights: lights::Lights,
         store: Option<Store>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -214,8 +233,9 @@ impl Service {
             store,
             telemetry: Telemetry::default(),
             lighting: Lighting::default(),
+            lights,
             control: Control::default(),
-            driver: control::Driver::new(writer, processes, guardian),
+            driver,
             closing: closing::Closing::default(),
             applying: apply_profile::Applying::default(),
             full_gaming: full_gaming::FullGamingState::default(),
@@ -266,7 +286,10 @@ impl Service {
             Request::KeepOldAndStartNew => self.keep_old_and_start_new(cx),
             Request::DismissKeptFile => self.dismiss_kept_file(cx),
             Request::EnableControl => self.enable_control(cx),
-            Request::DisableControl => self.push(Operation::Disable, cx),
+            Request::DisableControl => {
+                self.drop_light_writes(cx);
+                self.push(Operation::Disable, cx);
+            }
             Request::ForgetLastWrite => {
                 self.control.forget_last_write();
                 self.control.forget_boost_failure();
@@ -290,6 +313,9 @@ impl Service {
             Request::ApplyProfile { name } => self.apply_profile(name, cx),
             Request::ApplyFullGaming => self.press_full_gaming(cx),
             Request::RestoreCpuBoost => self.restore_cpu_boost(cx),
+            Request::EnableLightWrites => self.enable_light_writes(cx),
+            Request::SetLights { colour, brightness } => self.set_lights(colour, brightness, cx),
+            Request::DisableLightWrites => self.drop_light_writes(cx),
         }
     }
 }

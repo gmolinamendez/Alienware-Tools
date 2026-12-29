@@ -10,13 +10,14 @@ mod rules;
 mod tests;
 
 use std::fmt;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use alien_core::{EffectAction, LightAddress, LightWrite, LightingInventory, Rgb};
 
 use crate::{BackendError, ReadBackend};
 
+pub use mock::SentLights;
 pub use rules::{LightRefusal, effect_refusal, power_button_refusal, power_button_warning};
 
 /// What one status read shows right before a write.
@@ -118,6 +119,7 @@ pub struct LightingControl {
     writer: Arc<dyn LightingWriter>,
     /// Held for a whole write, so that writes never interleave.
     session: Mutex<Option<u64>>,
+    stopped: AtomicBool,
 }
 
 impl LightingControl {
@@ -125,6 +127,7 @@ impl LightingControl {
         Self {
             writer,
             session: Mutex::default(),
+            stopped: AtomicBool::new(false),
         }
     }
 
@@ -149,6 +152,12 @@ impl LightingControl {
     pub fn disable(&self) -> LightingDisabled {
         *self.session() = None;
         LightingDisabled
+    }
+
+    /// A write that has not reached the tool yet is dropped, and so is every
+    /// later one. A running tool is left to finish. Never blocks.
+    pub fn stop(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
     }
 
     /// Writes ordinary lights. `chosen` is the inventory the user chose from.
@@ -192,6 +201,10 @@ impl LightingControl {
             .map_err(LightWriteError::NotSent)?;
         rules::unchanged(chosen, &state.inventory, write)?;
         let command = LightCommand(build(&state.inventory)?);
+        // Looked at last: the read above may have waited.
+        if self.stopped.load(Ordering::SeqCst) {
+            return Err(LightWriteError::Off);
+        }
         self.writer.send(&command).map_err(send_error)?;
         Ok(LightsSent {
             dell_software_loaded: state.dell_software_loaded,

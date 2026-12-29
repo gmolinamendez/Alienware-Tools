@@ -34,7 +34,7 @@ pub use known_modes::KnownState;
 pub(crate) use lighting::Steps;
 pub use lighting::{
     LightCommand, LightRefusal, LightWriteError, LightingControl, LightingDisabled, LightingPermit,
-    LightingState, LightingWriter, LightsSent, effect_refusal, power_button_refusal,
+    LightingState, LightingWriter, LightsSent, SentLights, effect_refusal, power_button_refusal,
     power_button_warning,
 };
 pub use measured_modes::codes_on_start;

@@ -2,7 +2,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use alien_backend::{BackendError, MockBackend, MockScenario};
-use alien_core::CurvePoint;
+use alien_core::{Celsius, CurvePoint};
 use gpui_kit::{
     Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px, size,
 };
@@ -54,6 +54,63 @@ fn a_closed_sensor_list_keeps_the_sensors_that_drive_the_fan(cx: &mut TestAppCon
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds("sensor-row-0").is_some());
+}
+
+#[gpui_kit::test]
+fn a_nonsense_sensor_stays_listed_and_is_no_point_on_the_plot(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::FourFans, cx);
+    page.update_in(cx, |page, window, cx| {
+        page.draft.set_active(1, true);
+        page.after_edit(Ok(()), window, cx);
+        let Some(data) = page.data.clone() else {
+            panic!("no reading");
+        };
+        assert_eq!(page.scene(cx).markers.len(), 1);
+        let mut snapshot = data.snapshot.clone();
+        // One that drives this fan and one that does not.
+        for sensor in [1, 2] {
+            snapshot.temperatures[sensor].temperature = Celsius::new(130.).ok();
+        }
+        let capabilities = data.capabilities;
+        page.data = Some(Rc::new(Data {
+            capabilities,
+            snapshot,
+        }));
+        assert!(page.scene(cx).markers.is_empty());
+        // What the curves ask for still takes the raw value.
+        let asked = page.draft.demanded_boost(|sensor| page.temperature(sensor));
+        assert_eq!(asked, Some(100));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("sensor-row-2").is_some());
+    // The long line wraps inside its row.
+    let row = cx.debug_bounds("sensor-row-1").map(|row| row.right());
+    let line = cx.debug_bounds("sensor-reading-1").map(|line| line.right());
+    assert!(
+        row.is_some() && line.is_some() && line <= row,
+        "{line:?} {row:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn the_warning_of_a_ticked_unread_sensor_wraps_inside_its_row(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::FourFans, cx);
+    // The last sensor of this computer is never read.
+    page.update_in(cx, |page, window, cx| {
+        page.draft.set_active(10, true);
+        page.after_edit(Ok(()), window, cx);
+    });
+    cx.run_until_parked();
+
+    let row = cx.debug_bounds("sensor-row-10").map(|row| row.right());
+    let line = cx
+        .debug_bounds("sensor-reading-10")
+        .map(|line| line.right());
+    assert!(
+        row.is_some() && line.is_some() && line <= row,
+        "{line:?} {row:?}"
+    );
 }
 
 #[gpui_kit::test]

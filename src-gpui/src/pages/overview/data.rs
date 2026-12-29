@@ -156,7 +156,7 @@ impl Slot {
             self.series = Series::default();
         }
         self.series
-            .push(sensor.and_then(TemperatureReading::degrees));
+            .push(sensor.and_then(TemperatureReading::shown_degrees));
     }
 }
 
@@ -190,6 +190,19 @@ mod tests {
 
     fn read(scenario: MockScenario) -> Option<ThermalSnapshot> {
         MockBackend::new(scenario).thermal_snapshot().ok()
+    }
+
+    #[test]
+    fn a_nonsense_value_is_never_drawn_nor_picked_as_a_tile() {
+        let mut snapshot = read(MockScenario::FourFans).unwrap_or_else(|| unreachable!());
+        snapshot.temperatures[0].temperature = alien_core::Celsius::new(130.).ok();
+        let mut history = History::default();
+        history.record(Some(&snapshot));
+
+        let nonsense = snapshot.temperatures[0].name.as_str();
+        assert!(history.slots.iter().all(|slot| slot.name() != nonsense));
+        let drawn = history.slots.iter().flat_map(|slot| slot.series.known());
+        assert!(drawn.into_iter().all(|degrees| degrees <= 125.));
     }
 
     #[test]

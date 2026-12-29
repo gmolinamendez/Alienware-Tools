@@ -29,8 +29,8 @@ pub(super) fn held_back(phase: Phase) -> Option<&'static str> {
     }
 }
 
-/// A boost mode that could not be put back on leaving Full Gaming is reported
-/// here and nowhere else.
+/// A boost mode that could not be put back on leaving Full Gaming. The cards
+/// and Profiles say it, as the Processor section does.
 pub(crate) fn boost_problem(control: &Control) -> Option<String> {
     control
         .last_write_of(Setting::CpuBoost)

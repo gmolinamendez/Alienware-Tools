@@ -20,6 +20,27 @@ in Terminal", paste this line and press Enter. The result must be the SHA-256 on
 
     (Get-FileHash .\alienware-tools-setup.exe).Hash
 
+Coming from preview 1
+---------------------
+1. In the old copy, turn control off.
+2. Close its window.
+3. Run the setup program. It installs over the old copy. Your settings stay.
+Preview 1 cannot read settings saved by this version.
+
+Closing the app
+---------------
+The X keeps the app running next to the clock. To close it completely, right-click the icon and
+choose Exit. In Settings you can change what the X does.
+
+The first time with Full Gaming
+-------------------------------
+Read "Before every start" below first.
+1. Plug the computer in, and stay at it.
+2. Turn control on.
+3. Press Full Gaming and confirm. Listen and look: the fans should really go up.
+4. Press Balanced and confirm. Listen and look: the fans should calm down.
+If they do not, turn control off. If that does not help, restart the computer.
+
 IMPORTANT
 ---------
 Use it for testing with you at the computer, not for everyday fan control.
@@ -29,6 +50,10 @@ back. It has been tried only with made-up data. If the fans do not calm down wit
 the old AlienFan app, or restart the computer. In Task Manager never use "End process tree" on this
 app, because that ends the helper too.
 
+The helper does not cover Full Gaming. If the app crashes or is killed while Full Gaming is on, the
+fans may stay at full speed: restart the computer. The processor boost may also stay raised: the
+Fans page offers to put it back, with control on.
+
 Turn control off before you close the lid or let the computer sleep.
 
 It runs as administrator, because reading temperatures and fan speeds needs it, and it starts
@@ -37,10 +62,19 @@ read-only: it changes nothing until control is turned on in the app.
 What works
 ----------
 Reading temperatures, fan speeds and the power mode. After you turn control on: Quiet, Balanced,
-Maximum fans, the other power modes, and your own fan curves. A profile can be kept, but not used.
+Full Gaming, Maximum fans and Custom, where you pick a power mode and make your own fan curves.
+Full Gaming needs a computer with G-Mode, and raises the processor boost only when plugged in.
+A profile can be kept and used: it sets its power mode and its fan choice, not its other settings.
 The processor boost mode can be changed, and, with Overclocking controls on in Settings, the
 temperature limit and the memory profile. The last two stay when control is turned off. After a
 crash the app does not put the boost mode back by itself: the Fans page offers it, with control on.
+
+What was tried on a real computer
+---------------------------------
+With preview 1, on one Alienware m16 R1, reading the values and Maximum fans worked.
+Everything new in this version ran only on made-up data: Full Gaming, the icon next to the clock,
+"Use this profile", the processor boost mode, the temperature limit, the memory profile and the
+crash helper. The setup program has not been tried on a normal PC.
 
 Before every start
 ------------------
@@ -54,14 +88,13 @@ Two programs must not control the fans at the same time.
 When you are done with the app
 ------------------------------
 1. Turn control off, if it is on.
-2. Close Alienware Tools.
+2. Right-click the icon next to the clock and choose Exit.
 3. Open the old AlienFan app again. You can then tick "Restore power mode" and pick your own mode
    again, if you want to.
 
 Uninstall
 ---------
-1. Turn control off and close Alienware Tools. If it has an icon next to the clock, right-click it
-   and choose Exit.
+1. Turn control off. Right-click the icon next to the clock and choose Exit.
 2. Open Windows Settings > Apps > Installed apps, find "Alienware Tools (preview)" and choose
    Uninstall.
 3. It asks whether to remove your settings. "No" keeps them.
@@ -76,6 +109,7 @@ Only if you cannot use the setup program.
     cd "$HOME\Downloads\alienware-tools-preview\Alienware Tools"
     powershell -ExecutionPolicy Bypass -File .\install.ps1
 
-You should see "DONE". To remove such a copy, run this in "Terminal (Admin)":
+You should see "DONE". To remove such a copy, turn control off, choose Exit from the icon next to
+the clock, then run this in "Terminal (Admin)":
 
     powershell -ExecutionPolicy Bypass -File "$env:ProgramFiles\Alienware Tools\uninstall.ps1"

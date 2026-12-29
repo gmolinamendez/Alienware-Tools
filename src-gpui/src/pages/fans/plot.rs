@@ -125,7 +125,7 @@ impl Page {
             )
     }
 
-    fn scene(&self, cx: &Context<Self>) -> Scene {
+    pub(super) fn scene(&self, cx: &Context<Self>) -> Scene {
         let draft = &self.draft;
         let preview = self.drag_preview();
         let lines = draft
@@ -147,6 +147,9 @@ impl Page {
         let markers = draft
             .active_sensors()
             .filter_map(|(sensor, curve)| {
+                // A nonsense value is never drawn as a point.
+                let reading = self.data.as_ref()?.snapshot.temperatures.get(sensor)?;
+                reading.shown_degrees()?;
                 let degrees = self.temperature(sensor)?;
                 let boost = curve.boost_at(degrees);
                 Some(Marker {

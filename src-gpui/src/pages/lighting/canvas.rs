@@ -108,6 +108,7 @@ impl Page {
         let empty = rows.is_empty();
         panel(cx)
             .id("zones")
+            .debug_selector(|| "zones".into())
             .track_scroll(&self.reveals.rail.scroll)
             .w(layout.rail)
             .flex_none()
@@ -141,6 +142,7 @@ impl Page {
         };
         panel(cx)
             .id("light-grid")
+            .debug_selector(|| "light-grid".into())
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
@@ -152,7 +154,7 @@ impl Page {
                 grid.child(note(UNCHECKED_NAMES, cx))
             })
             .when(keyboard_not_found, |grid| grid.child(missing_keyboard(cx)))
-            .child(note(about_zones, cx))
+            .children(self.can_write.then(|| note(about_zones, cx)))
     }
 }
 

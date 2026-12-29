@@ -12,7 +12,7 @@ use gpui_kit::{AnyWindowHandle, App, AppContext as _, Entity, Global, Window};
 
 use self::attention::{Attention, may_hide};
 use self::menu::{Command, State};
-use crate::app::{ShowFans, ShowOverview};
+use crate::app::{ShowFans, ShowOverview, ShowProfiles};
 use crate::choice_panel::{ChoicePanel, Custom, request_for};
 use crate::components::simple_choices::SimpleChoice;
 use crate::pages::PageId;
@@ -111,6 +111,7 @@ fn bring_up(page: PageId, window: &mut Window, cx: &mut App) {
     show(window, cx);
     match page {
         PageId::Fans => window.dispatch_action(Box::new(ShowFans), cx),
+        PageId::Profiles => window.dispatch_action(Box::new(ShowProfiles), cx),
         _ => window.dispatch_action(Box::new(ShowOverview), cx),
     }
 }
@@ -229,7 +230,7 @@ mod tests {
         let (shell, cx) = cx.add_window_view(Shell::new);
         cx.run_until_parked();
 
-        for page in [PageId::Fans, PageId::Overview] {
+        for page in [PageId::Fans, PageId::Overview, PageId::Profiles] {
             cx.update(|window, cx| window.dispatch_action(Box::new(ShowSettings), cx));
             cx.run_until_parked();
             shell.update(cx, |shell, _| {

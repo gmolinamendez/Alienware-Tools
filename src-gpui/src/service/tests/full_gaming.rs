@@ -7,9 +7,13 @@ use alien_core::{
     AppConfig, CoolingChoice, CpuBoostMode, FanSettings, PowerMode, Profile, Profiles,
 };
 
+use gpui_kit::AppContext as _;
+
 use super::config::passes;
 use super::control::{Mock, ask, curves, curves_confirmed, mode, read, until};
 use super::*;
+use crate::choice_panel::{ChoicePanel, Custom, apply_now};
+use crate::components::simple_choices::SimpleChoice;
 use crate::pages::PageId;
 use crate::service::{Control, FullGaming, PartResult, Setting, WriteOutcome};
 use crate::tray::attention::Attention;
@@ -456,5 +460,56 @@ fn confirmed_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
 
     assert!(!boost_failed(cx));
     assert_eq!(listed(&pages), []);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_profile_whose_boost_fails_brings_the_window_up_on_profiles(cx: &mut TestAppContext) {
+    passes(profile_boost_case(cx));
+}
+
+fn profile_boost_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let (_backend, folder) = rig(cx)?;
+    let mut work = Profile::new("Work");
+    work.fans = Some(FanSettings::default().with_cooling(Some(CoolingChoice::FullGaming)));
+    let default = AppConfig::default().profiles;
+    let mut list = default.list().to_vec();
+    list.push(work);
+    let profiles = Profiles::new(list, default.default_name().to_owned())?;
+    ask(Request::ChangeProfiles(Box::new(profiles)), cx);
+    break_the_boost_record(&folder)?;
+    let pages = brought_up_on(Attention::default(), cx);
+
+    ask(
+        Request::ApplyProfile {
+            name: "Work".into(),
+        },
+        cx,
+    );
+    ask(Request::Refresh, cx);
+
+    assert_eq!(listed(&pages), [PageId::Profiles]);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn the_cards_say_that_the_boost_of_a_press_failed(cx: &mut TestAppContext) {
+    passes(said_case(cx));
+}
+
+fn said_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let (_backend, folder) = rig(cx)?;
+    break_the_boost_record(&folder)?;
+    let panel = cx.update(|cx| cx.new(|cx| ChoicePanel::new(Custom::OnFans, cx)));
+
+    cx.update(|cx| apply_now(SimpleChoice::FullGaming, cx));
+    cx.run_until_parked();
+
+    let said = cx.update(|cx| panel.read(cx).result_below_cards(cx));
+    assert!(
+        said.as_ref()
+            .is_some_and(|(text, confirmed)| text.contains("CPU boost failed") && !confirmed),
+        "{said:?}"
+    );
     Ok(())
 }

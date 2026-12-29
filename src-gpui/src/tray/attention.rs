@@ -41,8 +41,9 @@ impl Attention {
 
     /// Once for each boost mode that failed, whatever asked for it. Turning
     /// Full Gaming on reports it with the press, which Overview shows under its
-    /// cards. Everything else is a write of its own, which the Fans page shows
-    /// whether "Custom" is open or not.
+    /// cards, or with the profile that asked, which only Profiles shows.
+    /// Everything else is a write of its own, which the Fans page shows whether
+    /// "Custom" is open or not.
     fn boost_failed(&mut self, service: &Service) -> Option<PageId> {
         let written = service.control().last_write_of(Setting::CpuBoost);
         let written =
@@ -56,7 +57,14 @@ impl Attention {
         self.boost_write_failed = written;
         self.gaming_boost_failed = gaming;
         let written_page = new_write.then_some(PageId::Fans);
-        new_gaming.then_some(PageId::Overview).or(written_page)
+        // A press on a card or in the menu forgets the old profile result first.
+        let by_profile = service.applying().is_some() || service.last_profile_apply().is_some();
+        let pressed_page = if by_profile {
+            PageId::Profiles
+        } else {
+            PageId::Overview
+        };
+        new_gaming.then_some(pressed_page).or(written_page)
     }
 
     /// `true` once, when the result of a menu choice is in and it is not good.

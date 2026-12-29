@@ -90,8 +90,8 @@ impl Page {
             return None;
         }
         let save = state.has_store().then(|| {
+            // Not primary: "Use this profile" is the one primary action here.
             let save = secondary_button("profiles-save", "Save", cx)
-                .primary()
                 .on_click(cx.listener(|page, _, window, cx| page.save(window, cx)));
             // Above: the bar is at the bottom of the window.
             explain("explain-save", "Save", texts::SAVE, save).above()

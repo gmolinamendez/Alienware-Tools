@@ -1,5 +1,4 @@
 //! What "Use this profile" will do, and what it came to, in plain words.
-//!
 
 use crate::service::{PartForecast, PartResult};
 

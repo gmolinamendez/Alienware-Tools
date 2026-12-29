@@ -1,6 +1,6 @@
 //! What the panel shows: the cards, the mode the computer is in and the result.
 
-use alien_core::CurveData;
+use alien_core::{CurveData, PowerMode};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Context, IntoElement, Window, div};
@@ -87,21 +87,27 @@ impl ChoicePanel {
     }
 }
 
-/// The mode of a reading that can still be trusted.
-fn present_mode(cx: &App) -> Option<PowerModeOption> {
-    mode_code(cx)
-        .filter(|_| !reading_is_old(cx))
+/// The mode of a reading that can still be trusted. G-Mode, while on, is the
+/// mode whatever code is read beside it.
+pub(super) fn present_mode(cx: &App) -> Option<PowerModeOption> {
+    let code = if g_mode_on(cx) {
+        Some(PowerMode::G_MODE_RAW)
+    } else {
+        mode_code(cx)
+    };
+    code.filter(|_| !reading_is_old(cx))
         .map(PowerModeOption::from_raw)
 }
 
 /// The "Now:" line, which explains the mode, and the ratings of that mode.
-/// Curves and G-Mode have no estimate, whatever the last reading says.
+/// Curves have no estimate, whatever the last reading says, unless G-Mode has
+/// taken the fans from them.
 fn mode_lines(now: String, cx: &App) -> impl IntoElement + use<> {
     let mode = present_mode(cx);
     let curves_run = service::state(cx).read(cx).control().curves_running();
     let ratings = mode
         .as_ref()
-        .filter(|_| !curves_run && !g_mode_on(cx))
+        .filter(|_| !curves_run || g_mode_on(cx))
         .and_then(|mode| compact_ratings(mode, cx));
     let line = match &mode {
         Some(mode) => explain(

@@ -18,10 +18,12 @@ use super::catalog::{Control, Row, Section, Shown};
 use super::values::Toggle;
 use crate::components::banner::{BannerKind, banner};
 use crate::components::button::secondary_button;
+use crate::components::explain::explain;
 use crate::service::{self, Request};
 use crate::theme::size::*;
 
 const SAVED_BY_ITSELF: &str = "Changes here are saved automatically.";
+const COPY_LINK: &str = "Copies the address, to paste into your browser.";
 const FORM_WIDTH: Pixels = px(720.);
 const ROW_HEIGHT: Pixels = px(48.);
 /// The line heights of the body and label text, so that a row with one line of
@@ -53,7 +55,7 @@ impl Render for Page {
                         failed |= hardware.read_failed(row.need);
                         let id = ("reveal-setting", rows_so_far);
                         rows_so_far += 1;
-                        let row = self.form_row(row, cx);
+                        let row = self.form_row(section, row, cx);
                         self.reveal.block(id, window, cx).child(row)
                     })
                     .collect();
@@ -86,6 +88,11 @@ impl Render for Page {
                     .children(sections),
             )
     }
+}
+
+/// Unique among all rows, shown or not.
+pub(super) fn row_id(section: Section, row: &Row) -> String {
+    format!("{}: {}", section.title(), row.label)
 }
 
 fn heading(section: Section) -> impl IntoElement {
@@ -121,7 +128,12 @@ impl Page {
         )
     }
 
-    fn form_row(&self, row: &'static Row, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn form_row(
+        &self,
+        section: Section,
+        row: &'static Row,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let locked = super::hardware(cx).lock_reason(row.need);
         let disabled = locked.is_some() || super::unavailable(cx).is_some();
         let control = self.control(row, disabled, cx);
@@ -133,7 +145,8 @@ impl Page {
             _ => format!("{}. {}", row.label, row.help),
         };
         div()
-            .id(row.label)
+            // Also scopes the ids of the control: some labels are in two sections.
+            .id(SharedString::from(row_id(section, row)))
             .role(Role::Group)
             .aria_label(name)
             .min_h(ROW_HEIGHT)
@@ -210,6 +223,7 @@ impl Page {
                 }));
                 cx.notify();
             }));
+        let copy = explain("explain-copy-link", "Copy link", COPY_LINK, copy).above();
         div()
             .flex()
             .items_center()

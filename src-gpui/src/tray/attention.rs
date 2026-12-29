@@ -2,7 +2,7 @@
 //! otherwise be seen by nobody. And when closing may hide it at all.
 
 use crate::choice_panel::gaming_result;
-use crate::service::{Phase, Service, WriteOutcome};
+use crate::service::{PartResult, Phase, Service, Setting, WriteOutcome};
 
 #[derive(Debug, Default)]
 pub(crate) struct Attention {
@@ -12,6 +12,10 @@ pub(crate) struct Attention {
     choice_pending: bool,
     /// The service was in the middle of writing.
     writing: bool,
+    /// A boost mode write is on record as failed.
+    boost_write_failed: bool,
+    /// The boost mode failed as part of the latest Full Gaming press.
+    gaming_boost_failed: bool,
 }
 
 impl Attention {
@@ -21,12 +25,34 @@ impl Attention {
     }
 
     /// Call after every change of the service. `true` once for each new
-    /// message, and once for a menu choice that was not confirmed.
+    /// message or failed boost mode, and once for a menu choice that was not
+    /// confirmed.
     pub(crate) fn needed(&mut self, service: &Service) -> bool {
         let message = service.control_message();
         let began = message.is_some() && message != self.message;
         self.message = message;
-        began || self.choice_failed(service)
+        // Each is asked every time, so that none comes up a second time later.
+        let boost = self.boost_failed(service);
+        let choice = self.choice_failed(service);
+        began || boost || choice
+    }
+
+    /// `true` once for each boost mode that failed, whatever asked for it.
+    /// Turning Full Gaming on reports it with the press, everything else as a
+    /// write of its own.
+    fn boost_failed(&mut self, service: &Service) -> bool {
+        let written = service.control().last_write_of(Setting::CpuBoost);
+        let written =
+            written.is_some_and(|write| !matches!(write.outcome, WriteOutcome::Confirmed));
+        let gaming = service
+            .last_full_gaming()
+            .filter(|_| !service.full_gaming_running())
+            .is_some_and(|last| matches!(last.cpu_boost, PartResult::Failed(_)));
+        let new_write = written && !self.boost_write_failed;
+        let new_gaming = gaming && !self.gaming_boost_failed;
+        self.boost_write_failed = written;
+        self.gaming_boost_failed = gaming;
+        new_write || new_gaming
     }
 
     /// `true` once, when the result of a menu choice is in and it is not good.

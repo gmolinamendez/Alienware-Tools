@@ -178,10 +178,7 @@ fn read(cx: &App) -> State {
     let control = service.control();
     let fresh = service.old_reading_age().is_none();
     let snapshot = service.telemetry().snapshot().filter(|_| fresh);
-    let hottest = snapshot.and_then(|snapshot| {
-        let degrees = snapshot.temperatures.iter().filter_map(|t| t.degrees());
-        degrees.reduce(f32::max)
-    });
+    let hottest = snapshot.and_then(|snapshot| menu::hottest(&snapshot.temperatures));
     let busy = control.in_flight() || service.full_gaming_running();
     let locked = SimpleChoice::ALL.map(|choice| {
         choice != SimpleChoice::Custom && (busy || !matches!(request_for(choice, cx), Some(Ok(_))))

@@ -10,6 +10,7 @@ use super::Page;
 use super::availability::{FanSide, Hardware, LightSide, Need};
 use super::catalog::{Control, Section, Shown};
 use super::values::{Choice, Number, Toggle};
+use super::view::row_id;
 use crate::service::{self, Request};
 
 /// The library, the theme and a service that saves nowhere unless given a store.
@@ -502,4 +503,32 @@ fn tab_goes_down_the_page_and_keeps_each_stop_in_view(cx: &mut TestAppContext) {
         stops.windows(2).all(|pair| pair[0] < pair[1]),
         "not top to bottom: {stops:?}"
     );
+}
+
+#[test]
+fn every_row_has_an_id_of_its_own_also_where_labels_repeat() {
+    let ids: Vec<_> = Section::ALL
+        .into_iter()
+        .flat_map(|section| section.rows().iter().map(move |row| row_id(section, row)))
+        .collect();
+    let distinct: std::collections::HashSet<_> = ids.iter().collect();
+
+    assert_eq!(distinct.len(), ids.len());
+}
+
+#[gpui_kit::test]
+fn the_copy_button_explains_itself_on_hover(cx: &mut TestAppContext) {
+    let (_page, cx) = page(MockScenario::Normal, cx);
+    let Some(button) = cx.debug_bounds("copy-link").map(|bounds| bounds.center()) else {
+        panic!("no copy button");
+    };
+    assert!(cx.debug_bounds("explanation").is_none());
+
+    cx.simulate_mouse_move(button, None, Modifiers::none());
+    cx.run_until_parked();
+    cx.executor()
+        .advance_clock(crate::components::explain::HOVER_DELAY);
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("explanation").is_some());
 }

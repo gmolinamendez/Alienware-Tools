@@ -7,6 +7,7 @@ use std::time::Instant;
 
 use alien_core::{BoostChange, BoostRecord, CpuBoost, CpuBoostMode, Readback};
 
+use super::full_gaming::BeforeFullGaming;
 use super::{CoolingControl, CoolingPermit, DisableError, DisableReport};
 use crate::BackendError;
 use crate::power_cfg::CALL_TIMEOUT;
@@ -58,6 +59,7 @@ pub(super) struct BoostMemory {
     pub(super) unapplied: bool,
     /// A value was left alone and no report has said so yet.
     pub(super) left: bool,
+    pub(super) full_gaming: Option<BeforeFullGaming>,
 }
 
 impl BoostMemory {
@@ -96,7 +98,18 @@ impl CoolingControl {
             plugged_in: plugged_in.code().into(),
             on_battery: on_battery.code().into(),
         };
-        self.remember_and_record(&mut memory, &before, wanted)?;
+        self.write_boost(permit, &mut memory, &before, wanted)
+    }
+
+    /// Records the old values, writes `wanted` over `before` and reads it back.
+    pub(super) fn write_boost(
+        &self,
+        permit: &CoolingPermit,
+        memory: &mut BoostMemory,
+        before: &PlanBoost,
+        wanted: CpuBoost,
+    ) -> Result<Readback<CpuBoost>, BackendError> {
+        self.remember_and_record(memory, before, wanted)?;
         for supply in Supply::BOTH {
             let new = supply.of(wanted);
             if supply.of(before.boost) == new {
@@ -145,6 +158,8 @@ impl CoolingControl {
         if self.has_session() {
             return cooling;
         }
+        // The values from before the session cover the one from before this.
+        memory.full_gaming = None;
         let plans: Vec<String> = memory.plans.keys().cloned().collect();
         let boost = self.restore_cpu_boost(&mut memory);
         if boost.is_ok() {
@@ -163,6 +178,7 @@ impl CoolingControl {
             plans,
             unapplied,
             left,
+            ..
         } = memory;
         let mut failed = false;
         let mut stalled = false;

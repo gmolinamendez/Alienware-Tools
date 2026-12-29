@@ -16,6 +16,7 @@ mod closing;
 mod config;
 mod control;
 mod draft;
+mod full_gaming;
 pub(crate) mod helper;
 pub mod instance;
 mod lighting;
@@ -39,6 +40,7 @@ pub use banner::{banner, has_banner};
 pub use config::ConfigState;
 pub use control::{Control, CurveRefusal, LastWrite, Phase, Setting, WriteOutcome};
 pub use draft::{NameDraft, renamed};
+pub use full_gaming::{FULL_GAMING_CPU_NOTE, FullGaming};
 pub use lighting::Lighting;
 pub use telemetry::Telemetry;
 
@@ -106,6 +108,8 @@ pub enum Request {
     ApplyProfile {
         name: String,
     },
+    /// G-Mode on and CPU boost Aggressive while plugged in.
+    ApplyFullGaming,
     /// Put back the boost mode an earlier run changed and never restored.
     RestoreCpuBoost,
 }
@@ -119,6 +123,7 @@ pub struct Service {
     driver: control::Driver,
     closing: closing::Closing,
     applying: apply_profile::Applying,
+    full_gaming: full_gaming::FullGamingState,
     config: ConfigState,
     window_visible: bool,
     reading: bool,
@@ -203,6 +208,7 @@ impl Service {
             driver: control::Driver::new(writer, processes, guardian),
             closing: closing::Closing::default(),
             applying: apply_profile::Applying::default(),
+            full_gaming: full_gaming::FullGamingState::default(),
             window_visible: true,
             reading: false,
             polling: Task::ready(()),
@@ -230,6 +236,7 @@ impl Service {
 
     fn handle(&mut self, request: Request, cx: &mut Context<Self>) {
         self.interrupt_profile(&request);
+        self.interrupt_full_gaming(&request);
         match request {
             Request::Refresh => {
                 self.read(cx);
@@ -252,6 +259,7 @@ impl Service {
             Request::ForgetLastWrite => {
                 self.control.forget_last_write();
                 self.forget_profile_apply();
+                self.forget_full_gaming();
                 cx.notify();
             }
             Request::DismissControlMessage => {
@@ -268,6 +276,7 @@ impl Service {
             Request::ApplyXmp { profile } => self.apply_tuning(Tuning::Xmp(profile), cx),
             Request::ReadCpuBoost => self.read_cpu_boost(cx),
             Request::ApplyProfile { name } => self.apply_profile(name, cx),
+            Request::ApplyFullGaming => self.press_full_gaming(cx),
             Request::RestoreCpuBoost => self.restore_cpu_boost(cx),
         }
     }

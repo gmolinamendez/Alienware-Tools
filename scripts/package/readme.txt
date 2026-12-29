@@ -37,8 +37,8 @@ read-only: it changes nothing until control is turned on in the app.
 What works
 ----------
 Reading temperatures, fan speeds and the power mode. After you turn control on: Quiet, Balanced,
-Maximum fans, the other power modes, and your own fan curves. A profile can be kept, but not used.
-The processor boost mode can be changed, and, with Overclocking controls on in Settings, the
+Maximum fans, the other power modes, and your own fan curves. A profile can be kept and used: it
+sets its power mode and its fan choice, not its other settings. The processor boost mode can be changed, and, with Overclocking controls on in Settings, the
 temperature limit and the memory profile. The last two stay when control is turned off. After a
 crash the app does not put the boost mode back by itself: the Fans page offers it, with control on.
 

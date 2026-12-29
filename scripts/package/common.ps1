@@ -13,6 +13,13 @@ $PackageFiles = @(
 )
 
 # The owner's public key for updates, as 64 hexadecimal digits.
+# No file means a release that cannot update itself. A file that is there must be right.
+function Test-UpdateKey([string]$path) {
+    if (-not (Test-Path -LiteralPath $path)) { return $false }
+    Assert-PublicKey $path
+    return $true
+}
+
 function Assert-PublicKey([string]$path) {
     if (-not (Test-Path -LiteralPath $path) -or (Get-Content -Raw -LiteralPath $path).Trim() -notmatch '^[0-9a-fA-F]{64}$') {
         throw "a release needs the public key for updates in $path. It is not there, or is not 64 hexadecimal digits."

@@ -94,10 +94,12 @@ function Assert-Package([string]$program) {
     if ($difference.Count) { throw "unexpected package contents: $($found -join ', ')" }
 }
 
-# A release must be able to check the updates after it, so it needs the owner's public key.
+# With the owner's public key a release can update itself. Without the key it is still built.
 if ($PreviewNumber) {
     if ($PreviewNumber -notmatch '^[1-9][0-9]{0,3}$') { throw 'the preview number must be a whole number from 1.' }
-    Assert-PublicKey (Join-Path $root 'crates\alien-update\release-key.hex')
+    if (-not (Test-UpdateKey (Join-Path $root 'crates\alien-update\release-key.hex'))) {
+        Write-Host 'No key for updates: this version cannot update itself.'
+    }
     $env:ALIEN_PREVIEW = $PreviewNumber
 }
 

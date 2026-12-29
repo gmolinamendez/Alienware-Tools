@@ -66,6 +66,7 @@ pub(super) struct Steps {
 impl Steps {
     pub(super) fn forecast(self) -> Forecast {
         Forecast {
+            cpu_boost: PartForecast::Nothing,
             power_mode: match self.mode {
                 Mode::Set(_, line) => PartForecast::Write(line),
                 Mode::Skip(why) => PartForecast::Skip(why),

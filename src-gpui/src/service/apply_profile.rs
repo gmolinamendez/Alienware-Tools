@@ -36,6 +36,8 @@ pub enum PartForecast {
 pub struct Forecast {
     pub power_mode: PartForecast,
     pub fans: PartForecast,
+    /// Only a Full Gaming profile has this part.
+    pub cpu_boost: PartForecast,
 }
 
 /// How one part went.
@@ -53,6 +55,8 @@ pub struct ProfileApply {
     pub name: String,
     pub power_mode: PartResult,
     pub fans: PartResult,
+    /// Only a Full Gaming profile has this part.
+    pub cpu_boost: PartResult,
 }
 
 /// Which write of a profile is on its way.
@@ -110,6 +114,7 @@ impl Service {
                     name,
                     power_mode: PartResult::Failed(why),
                     fans: PartResult::Nothing,
+                    cpu_boost: PartResult::Nothing,
                 });
                 cx.notify();
                 return;
@@ -119,6 +124,7 @@ impl Service {
             name,
             power_mode: mode.result_without_write(),
             fans: fans.result_without_write(),
+            cpu_boost: PartResult::Nothing,
         };
         self.control.forget_last_write();
         if let Some(index) = mode.index() {

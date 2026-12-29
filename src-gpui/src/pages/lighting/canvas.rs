@@ -125,7 +125,10 @@ impl Page {
 
     pub(super) fn light_grid(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let devices = self.lights.inventory.iter().flat_map(|i| &i.devices);
-        let devices: Vec<_> = devices.map(|device| device_lights(device, cx)).collect();
+        let can_write = self.can_write;
+        let devices: Vec<_> = devices
+            .map(|device| device_lights(device, can_write, cx))
+            .collect();
         let inventory = self.lights.inventory.as_ref();
         let keyboard_not_found = inventory.is_some_and(|i| i.keyboard_not_found);
         let names_unchecked = inventory.is_some_and(|i| i.names_unchecked);
@@ -165,7 +168,7 @@ fn missing_keyboard(cx: &App) -> impl IntoElement {
         ))
 }
 
-fn device_lights(device: &DetectedDevice, cx: &App) -> impl IntoElement {
+fn device_lights(device: &DetectedDevice, can_write: bool, cx: &App) -> impl IntoElement {
     let present = device.is_present();
     let title = if present {
         device.name.clone()
@@ -187,14 +190,19 @@ fn device_lights(device: &DetectedDevice, cx: &App) -> impl IntoElement {
                     device
                         .lights
                         .iter()
-                        .map(|light| explained_cell(device, light, cx)),
+                        .map(|light| explained_cell(device, light, can_write, cx)),
                 ),
         )
 }
 
-/// The locked light says where it is set. A device that is not connected has no
-/// Power button panel to point at.
-fn explained_cell(device: &DetectedDevice, light: &DetectedLight, cx: &App) -> AnyElement {
+/// The locked light says where it is set. A device that is not connected, or a
+/// page without the editor, has no Power button panel to point at.
+fn explained_cell(
+    device: &DetectedDevice,
+    light: &DetectedLight,
+    can_write: bool,
+    cx: &App,
+) -> AnyElement {
     if !(light.power_button && device.is_present()) {
         return cell(light, cx).into_any_element();
     }
@@ -205,7 +213,12 @@ fn explained_cell(device: &DetectedDevice, light: &DetectedLight, cx: &App) -> A
     let cell = div()
         .debug_selector(|| "power-light".into())
         .child(cell(light, cx));
-    explain(id, light.name.clone(), texts::POWER_LIGHT, cell)
+    let text = if can_write {
+        texts::POWER_LIGHT
+    } else {
+        texts::POWER_LIGHT_UNSET
+    };
+    explain(id, light.name.clone(), text, cell)
         .tab_stop()
         .into_any_element()
 }

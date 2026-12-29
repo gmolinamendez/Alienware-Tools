@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use alien_backend::{BackendError, MockBackend, MockScenario, ReadBackend};
 use alien_core::{Capabilities, LightingInventory, ThermalSnapshot};
-use gpui_kit::{Entity, KeyUpEvent, Keystroke, TestAppContext, VisualTestContext, px, size};
+use gpui_kit::{
+    Entity, KeyUpEvent, Keystroke, Pixels, TestAppContext, VisualTestContext, px, size,
+};
 
 use super::*;
 
@@ -110,6 +112,37 @@ fn the_closed_page_fits_a_full_screen_window(cx: &mut TestAppContext) {
         });
     }
     assert!(cx.debug_bounds("sensor-list").is_none());
+}
+
+/// The height of each of the five power cards.
+fn card_heights(cx: &mut VisualTestContext) -> Vec<Pixels> {
+    [
+        "choice-card-0",
+        "choice-card-1",
+        "choice-card-2",
+        "choice-card-3",
+        "choice-card-4",
+    ]
+    .into_iter()
+    .filter_map(|card| cx.debug_bounds(card))
+    .map(|bounds| bounds.size.height)
+    .collect()
+}
+
+#[gpui_kit::test]
+fn the_power_cards_are_low_and_equal(cx: &mut TestAppContext) {
+    let (_, cx) = page(MockScenario::FourFans, cx);
+    // Wide enough for each sentence in the test font.
+    cx.simulate_resize(size(px(1920.), px(968.)));
+    cx.run_until_parked();
+    let plain = card_heights(cx);
+    assert_eq!(plain.len(), 5);
+    assert!(
+        plain
+            .iter()
+            .all(|&h| h == plain[0] && h >= px(44.) && h <= px(96.)),
+        "{plain:?}"
+    );
 }
 
 #[gpui_kit::test]

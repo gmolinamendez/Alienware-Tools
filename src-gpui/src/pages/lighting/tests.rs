@@ -13,8 +13,31 @@ fn page(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
         crate::service::init(None, cx);
     });
     let (page, cx) = cx.add_window_view(Page::new);
+    // Most tests are of the editor, which is hidden until lights can be written.
+    page.update(cx, |page, cx| {
+        page.can_write = true;
+        cx.notify();
+    });
     cx.run_until_parked();
     (page, cx)
+}
+
+#[gpui_kit::test]
+fn the_editor_is_hidden_while_lights_cannot_be_written(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    assert!(cx.debug_bounds("editor-strip").is_some());
+
+    page.update(cx, |page, cx| {
+        page.can_write = CAN_WRITE_LIGHTS;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("editor-strip").is_none());
+    assert!(cx.debug_bounds("inspector").is_none());
+    assert!(cx.debug_bounds("power-light").is_some());
 }
 
 #[gpui_kit::test]

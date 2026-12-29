@@ -595,3 +595,16 @@ fn every_control_reached_by_keyboard_explains_itself(cx: &mut TestAppContext) {
         );
     }
 }
+
+#[gpui_kit::test]
+fn the_choices_stand_above_use_this_profile(cx: &mut TestAppContext) {
+    let (_, cx) = page(cx);
+
+    let cards = cx.debug_bounds("choice-cards");
+    let button = cx.debug_bounds("profile-use");
+
+    let (Some(cards), Some(button)) = (cards, button) else {
+        panic!("cards {cards:?}, button {button:?}");
+    };
+    assert!(cards.bottom() <= button.top());
+}

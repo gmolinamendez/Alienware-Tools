@@ -12,6 +12,8 @@ use gpui_kit::{canvas, div, px};
 pub struct Reveal {
     pub scroll: ScrollHandle,
     shown: Rc<RefCell<Option<Shown>>>,
+    /// Set for one draw by [`Self::show_at_top`].
+    at_top: Rc<std::cell::Cell<bool>>,
     /// Where the block that holds the focus was last drawn.
     #[cfg(test)]
     pub focused_block: Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
@@ -27,6 +29,12 @@ struct Shown {
 }
 
 impl Reveal {
+    /// Moves the block that next holds the focus to the top of the view, also
+    /// after a press of the pointer, so that what opens below it is seen.
+    pub fn show_at_top(&self) {
+        self.at_top.set(true);
+    }
+
     /// A block that is scrolled into view when focus moves to a control in it.
     pub fn block(&self, id: impl Into<ElementId>, window: &mut Window, cx: &mut App) -> Div {
         let group = window
@@ -57,6 +65,7 @@ impl Reveal {
         self.focused_block.set(Some(bounds));
         let view = self.scroll.bounds();
         let mut offset = self.scroll.offset();
+        let at_top = self.at_top.replace(false);
         // Scrolls when focus moves, and when content around a control in view
         // moves it, for example a line above that goes away. A scroll by the
         // wheel is left alone.
@@ -74,8 +83,12 @@ impl Reveal {
         };
         let mut drawn = bounds;
         // A pressed control is already under the pointer and must not move.
-        if wanted && window.last_input_was_keyboard() {
-            let up = scroll_up(bounds, view);
+        if at_top || (wanted && window.last_input_was_keyboard()) {
+            let up = if at_top {
+                bounds.top() - view.top()
+            } else {
+                scroll_up(bounds, view)
+            };
             if up != px(0.) {
                 offset.y -= up;
                 drawn.origin.y -= up;

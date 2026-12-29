@@ -320,7 +320,7 @@ pub(super) const ABOUT: &[Row] = &[
         "Homepage",
         "Where the source code and new versions are.",
         Need::Nothing,
-        Control::Text("github.com/gmolinamendez/Alienware-Tools"),
+        Control::Link("github.com/gmolinamendez/Alienware-Tools"),
     ),
     row(
         "Check for updates now",

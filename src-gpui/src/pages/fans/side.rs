@@ -64,6 +64,33 @@ impl Page {
         card("Fans", CardState::Ready(body.into_any_element()), cx).into_any_element()
     }
 
+    /// Opens the sensor list from the empty curve, where its header is easy
+    /// to miss. `None` once there is nothing to open.
+    pub(super) fn choose_sensor(
+        &self,
+        data: &Data,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui_kit::Div> {
+        if self.sensors_open || data.snapshot.temperatures.is_empty() {
+            return None;
+        }
+        let button = secondary_button("choose-sensor", "Choose a sensor", cx)
+            .debug_selector(|| "choose-sensor".into())
+            .on_click(cx.listener(|page, _, window, cx| {
+                page.sensors_open = true;
+                // The button goes away: the focus moves to the list's header,
+                // and the list comes into view.
+                window.focus(&page.sensors_focus, cx);
+                page.reveal.show_at_top();
+                cx.notify();
+            }));
+        let text = texts::SENSOR_LIST;
+        let button = explain("explain-choose-sensor", "Choose a sensor", text, button);
+        let block = self.reveal.block("choose-sensor", window, cx);
+        Some(div().flex().justify_center().child(block.child(button)))
+    }
+
     pub(super) fn sensor_list(
         &self,
         data: &Data,
@@ -100,12 +127,12 @@ impl Page {
                 .child("Switched-off curves are not saved.")
         });
         let label = SharedString::from(format!("Sensors: {}", sensors.len()));
-        let header = section_header("sensors", label.clone(), self.sensors_open).on_click(
-            cx.listener(|page, _, _, cx| {
+        let header = section_header("sensors", label.clone(), self.sensors_open)
+            .track_focus(&self.sensors_focus)
+            .on_click(cx.listener(|page, _, _, cx| {
                 page.sensors_open = !page.sensors_open;
                 cx.notify();
-            }),
-        );
+            }));
         let header = explain(("sensors", 0usize), label, texts::SENSOR_LIST, header);
         let header = self
             .reveal

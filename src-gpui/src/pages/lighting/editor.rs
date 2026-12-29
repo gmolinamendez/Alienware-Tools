@@ -48,6 +48,7 @@ impl Page {
         let theme = cx.theme();
         div()
             .id("editor-strip")
+            .debug_selector(|| "editor-strip".into())
             .track_scroll(&reveal.scroll)
             // Closed, the strip is as tall as its two rows.
             .when(self.effects_open, |strip| strip.h(layout.strip))

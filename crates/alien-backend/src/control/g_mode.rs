@@ -61,11 +61,18 @@ impl CoolingControl {
                 mode.raw == PowerMode::G_MODE_RAW
             });
         }
-        let reached = self.settle_after_g_mode(&mut state, written)?;
-        if through_manual {
+        let settled = self.settle_after_g_mode(&mut state, written);
+        // Only a machine still in manual mode needs the helper from here.
+        let stuck = matches!(settled, Err(BackendError::StillInManualMode { .. }));
+        if through_manual && !stuck {
             self.release(&mut state);
         }
-        Ok(reached)
+        if matches!(&settled, Ok(Readback::Confirmed(mode) | Readback::Differs(mode))
+            if mode.raw != PowerMode::G_MODE_RAW)
+        {
+            state.forget_g_mode_request();
+        }
+        settled
     }
 
     fn settle_after_g_mode(

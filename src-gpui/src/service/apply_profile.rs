@@ -236,10 +236,7 @@ impl Service {
     pub(super) fn interrupt_profile(&mut self, request: &Request) {
         let takes_over = matches!(
             request,
-            Request::ApplyPowerMode { .. }
-                | Request::ApplyCurves(_)
-                | Request::ApplyFullGaming
-                | Request::DisableControl
+            Request::ApplyPowerMode { .. } | Request::ApplyCurves(_) | Request::DisableControl
         );
         if !takes_over {
             return;

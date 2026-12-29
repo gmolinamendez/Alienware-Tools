@@ -276,7 +276,7 @@ impl Service {
             Request::ApplyXmp { profile } => self.apply_tuning(Tuning::Xmp(profile), cx),
             Request::ReadCpuBoost => self.read_cpu_boost(cx),
             Request::ApplyProfile { name } => self.apply_profile(name, cx),
-            Request::ApplyFullGaming => self.apply_full_gaming(cx),
+            Request::ApplyFullGaming => self.press_full_gaming(cx),
             Request::RestoreCpuBoost => self.restore_cpu_boost(cx),
         }
     }

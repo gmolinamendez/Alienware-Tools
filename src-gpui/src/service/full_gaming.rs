@@ -82,6 +82,17 @@ impl Service {
         self.full_gaming.last.as_ref()
     }
 
+    /// The card. A profile in the middle of its writes is not cut off.
+    pub(super) fn press_full_gaming(&mut self, cx: &mut Context<Self>) {
+        if self.applying().is_some() {
+            let why = BUSY.to_owned();
+            let result = FullGaming::not_started(PartResult::Nothing, why);
+            self.finish_full_gaming(result, cx);
+            return;
+        }
+        self.apply_full_gaming(cx);
+    }
+
     pub(super) fn apply_full_gaming(&mut self, cx: &mut Context<Self>) {
         if self.full_gaming_running() {
             return;
@@ -175,10 +186,7 @@ impl Service {
     pub(super) fn interrupt_full_gaming(&mut self, request: &Request) {
         let takes_over = matches!(
             request,
-            Request::ApplyPowerMode { .. }
-                | Request::ApplyCurves(_)
-                | Request::ApplyProfile { .. }
-                | Request::DisableControl
+            Request::ApplyPowerMode { .. } | Request::ApplyCurves(_) | Request::DisableControl
         );
         if !takes_over {
             return;

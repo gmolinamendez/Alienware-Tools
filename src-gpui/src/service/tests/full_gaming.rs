@@ -198,13 +198,8 @@ fn overtaken_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     Ok(())
 }
 
-#[gpui_kit::test]
-fn a_profile_can_keep_it(cx: &mut TestAppContext) {
-    passes(profile_case(cx));
-}
-
-fn profile_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
-    let (backend, _folder) = rig(cx)?;
+/// A profile "Play" that keeps Full Gaming.
+fn keep_play(cx: &mut TestAppContext) -> Result<(), BoxError> {
     let mut work = Profile::new("Play");
     work.fans = Some(FanSettings::default().with_cooling(Some(CoolingChoice::FullGaming)));
     let default = AppConfig::default().profiles;
@@ -212,6 +207,17 @@ fn profile_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     list.push(work);
     let profiles = Profiles::new(list, default.default_name().to_owned())?;
     ask(Request::ChangeProfiles(Box::new(profiles)), cx);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_profile_can_keep_it(cx: &mut TestAppContext) {
+    passes(profile_case(cx));
+}
+
+fn profile_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let (backend, _folder) = rig(cx)?;
+    keep_play(cx)?;
 
     ask(
         Request::ApplyProfile {
@@ -223,6 +229,37 @@ fn profile_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     let result = cx.update(|cx| state(cx).read(cx).last_profile_apply().cloned());
     let parts = result.map(|result| (result.fans, result.cpu_boost));
     assert_eq!(parts, Some((PartResult::Done, PartResult::Done)));
+    assert_eq!(mode(&backend)?, G_MODE);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn asking_for_its_profile_twice_loses_nothing(cx: &mut TestAppContext) {
+    passes(twice_case(cx));
+}
+
+fn twice_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let (backend, _folder) = rig(cx)?;
+    keep_play(cx)?;
+
+    cx.update(|cx| {
+        send(
+            Request::ApplyProfile {
+                name: "Play".into(),
+            },
+            cx,
+        );
+        send(
+            Request::ApplyProfile {
+                name: "Play".into(),
+            },
+            cx,
+        );
+    });
+    cx.run_until_parked();
+
+    let result = cx.update(|cx| state(cx).read(cx).last_profile_apply().cloned());
+    assert_eq!(result.map(|result| result.fans), Some(PartResult::Done));
     assert_eq!(mode(&backend)?, G_MODE);
     Ok(())
 }

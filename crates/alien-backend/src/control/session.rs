@@ -40,6 +40,16 @@ pub(super) struct Changes {
     pub(super) g_mode: bool,
 }
 
+impl State {
+    /// G-mode was seen off after being asked for here: if it comes on again,
+    /// that was someone else.
+    pub(super) fn forget_g_mode_request(&mut self) {
+        if let Some(changes) = &mut self.changes {
+            changes.g_mode = false;
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct State {
     active: Option<u64>,

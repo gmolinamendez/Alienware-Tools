@@ -188,6 +188,9 @@ impl Service {
         if let Some(problem) = problem {
             return Err(problem.to_owned());
         }
+        if self.full_gaming_running() {
+            return Err("Wait until Full Gaming is on.".to_owned());
+        }
         if !self.driver.available() {
             return Err("Cooling control is not available.".to_owned());
         }

@@ -13,18 +13,23 @@ use crate::service::control::{LastWrite, Setting, WriteOutcome, other_apps};
 const BOOST_NOT_TRIED: &str = "Not set, because G-Mode cannot be turned on.";
 const SLEPT: &str = "Not turned on, because the computer went to sleep.";
 const CURVES_STILL_RUN: &str = "Not turned on, because the fan curves still run.";
+const NO_G_MODE: &str = "This computer does not report G-Mode.";
+const BAD_RETURN_SETTING: &str =
+    "The G-Mode setting of this computer for turning it off cannot be used.";
+const NO_RETURN_MODE: &str = "First apply a power mode in Custom, so there is one to go back to.";
+const SLEPT_LEAVING: &str = "Not sent, because the computer went to sleep.";
 const UNCONFIRMED: &str = "The computer did not confirm it.";
 
 /// The CPU boost part and the G-Mode part.
 pub(in crate::service::control) type Parts = (PartResult, PartResult);
 
 impl Session {
-    pub(super) fn full_gaming(&mut self, asked: u64, report: &mut Report) {
-        report.full_gaming = Some(self.turn_full_gaming_on(asked));
+    pub(super) fn full_gaming(&mut self, report: &mut Report) {
+        report.full_gaming = Some(self.turn_full_gaming_on());
         report.boost_changed = true;
     }
 
-    fn turn_full_gaming_on(&mut self, asked: u64) -> Parts {
+    fn turn_full_gaming_on(&mut self) -> Parts {
         let refused = |why: String| {
             let boost = PartResult::Skipped(BOOST_NOT_TRIED.to_owned());
             (boost, PartResult::Failed(why))
@@ -41,16 +46,20 @@ impl Session {
         // Before the boost write, so that nothing changes for a G-Mode that
         // cannot come on.
         if let Err(error) = self.control.check_g_mode(permit) {
-            return refused(error.to_string());
+            return refused(plain_refusal(error));
         }
         // A boost that fails does not hold G-Mode back: each part is said.
         let boost = part(self.control.set_full_gaming_boost(permit));
-        let g_mode = if asked == self.sleeps.load(Ordering::SeqCst) {
+        let g_mode = if !self.slept() {
             part(self.control.set_g_mode(permit, true))
         } else {
             PartResult::Skipped(SLEPT.to_owned())
         };
         (boost, g_mode)
+    }
+
+    fn slept(&self) -> bool {
+        self.asked != self.sleeps.load(Ordering::SeqCst)
     }
 
     /// Before any other choice: G-Mode goes off through its own command, and
@@ -75,7 +84,22 @@ impl Session {
             Ok(Some(_)) => Some(boost_write(WriteOutcome::Unconfirmed)),
             Err(error) => Some(boost_write(failed(error))),
         };
+        // powercfg takes a while, and nothing is started after a sleep.
+        if self.slept() {
+            let slept = WriteOutcome::NotStarted(SLEPT_LEAVING.to_owned());
+            return Err(slept);
+        }
         Ok(())
+    }
+}
+
+/// Why G-Mode cannot be turned on, in words for a card.
+pub(super) fn plain_refusal(error: BackendError) -> String {
+    match error {
+        BackendError::Unsupported(_) => NO_G_MODE.to_owned(),
+        BackendError::InvalidValue(_) => BAD_RETURN_SETTING.to_owned(),
+        BackendError::NoReturnMode => NO_RETURN_MODE.to_owned(),
+        other => other.to_string(),
     }
 }
 

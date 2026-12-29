@@ -10,6 +10,7 @@ mod boost_record;
 mod cpu_boost;
 mod cpu_boost_locks;
 mod disable;
+mod full_gaming;
 mod g_mode;
 mod loop_runner;
 mod loop_step;
@@ -44,6 +45,8 @@ struct Machine {
     interference: Option<(&'static str, u8)>,
     /// The banner lists no G-mode, TCC or XMP.
     bare: bool,
+    /// G-mode cannot be turned off.
+    g_mode_stays_on: bool,
     /// `setpower` ends in G-mode.
     power_lands_in_g_mode: bool,
     /// One per sensor. -1 is a failed read.
@@ -85,6 +88,7 @@ impl Machine {
                 return format!("Power mode set to Some (name) ({:x})", self.mode);
             }
             "setgmode" if number == 1 => self.mode = G_MODE,
+            "setgmode" if self.g_mode_stays_on => {}
             "setgmode" => self.mode = MODES.get(self.stage).copied().unwrap_or_default(),
             "setfans" if self.ignores_boost => {}
             "setfans" => {

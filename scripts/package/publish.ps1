@@ -7,8 +7,8 @@ param(
     # Made and signed by sign-update.ps1. There only when the app has a key for updates.
     [string]$Manifest,
     [string]$Signature,
-    # For tests: a made-up public key.
-    [string]$PublicKey = (Join-Path $PSScriptRoot '..\..\crates\alien-update\release-key.hex'),
+    # For tests: a made-up public key. Without it, the one in the app.
+    [string]$PublicKey,
     [Parameter(Mandatory)][string]$PreviewNumber,
     [Parameter(Mandatory)][string]$Repository,
     [Parameter(Mandatory)][string]$Ref,
@@ -20,6 +20,10 @@ param(
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
+# Not a default in param(): Windows PowerShell leaves $PSScriptRoot empty there under -File.
+if (-not $PSBoundParameters.ContainsKey('PublicKey')) {
+    $PublicKey = Join-Path $PSScriptRoot '..\..\crates\alien-update\release-key.hex'
+}
 
 # Named here and in every call, so that nothing can reach the project this one is forked from.
 $fork = 'gmolinamendez/Alienware-Tools'

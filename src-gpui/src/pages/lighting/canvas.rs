@@ -131,7 +131,6 @@ impl Page {
             .map(|device| device_lights(device, can_write, cx))
             .collect();
         let inventory = self.lights.inventory.as_ref();
-        let keyboard_not_found = inventory.is_some_and(|i| i.keyboard_not_found);
         let names_unchecked = inventory.is_some_and(|i| i.names_unchecked);
         let own_group =
             inventory.is_some_and(|i| i.zones.iter().any(|z| z.id == DetectedZone::ALL_LIGHTS));
@@ -153,21 +152,8 @@ impl Page {
             .when(names_unchecked, |grid| {
                 grid.child(note(UNCHECKED_NAMES, cx))
             })
-            .when(keyboard_not_found, |grid| grid.child(missing_keyboard(cx)))
             .children(self.can_write.then(|| note(about_zones, cx)))
     }
-}
-
-/// One item with no number: a guess could write to some other light.
-fn missing_keyboard(cx: &App) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_col()
-        .child(div().child("Keyboard: not found yet"))
-        .child(note(
-            "Its light number is not known on this model, so the app does not guess one.",
-            cx,
-        ))
 }
 
 fn device_lights(device: &DetectedDevice, can_write: bool, cx: &App) -> impl IntoElement {

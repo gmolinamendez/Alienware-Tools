@@ -46,7 +46,9 @@ pub use control::{Control, CurveRefusal, LastWrite, Phase, Setting, WriteOutcome
 pub use draft::{NameDraft, renamed};
 pub use full_gaming::{FULL_GAMING_CPU_NOTE, FullGaming};
 pub use lighting::Lighting;
-pub use lights::{LeftOut, LeftOutWhy, LightPhase, LightPlan, LightResult};
+pub use lights::{
+    LeftOut, LeftOutWhy, LightPhase, LightPlan, LightResult, PowerPlan, PowerResult, power_chain,
+};
 pub use telemetry::Telemetry;
 
 use control::{Operation, Tuning};
@@ -129,6 +131,13 @@ pub enum Request {
         brightness: u8,
     },
     DisableLightWrites,
+    /// Send only from its own confirmation dialog, which names both colours.
+    /// Saved in the laptop. `shown` is what the dialog was asked about.
+    SetPowerButton {
+        plugged_in: Rgb,
+        on_battery: Rgb,
+        shown: PowerPlan,
+    },
 }
 
 pub struct Service {
@@ -315,6 +324,11 @@ impl Service {
             Request::EnableLightWrites => self.enable_light_writes(cx),
             Request::SetLights { colour, brightness } => self.set_lights(colour, brightness, cx),
             Request::DisableLightWrites => self.drop_light_writes(cx),
+            Request::SetPowerButton {
+                plugged_in,
+                on_battery,
+                shown,
+            } => self.set_power_button(plugged_in, on_battery, shown, cx),
         }
     }
 }

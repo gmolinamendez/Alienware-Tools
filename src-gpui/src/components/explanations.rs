@@ -163,6 +163,10 @@ pub mod lighting {
         "Picks the power button colour for when the computer is plugged in.";
     pub const POWER_ON_BATTERY: &str = "Picks the power button colour for battery power.";
     pub const APPLY_TO_POWER: &str = "Sets these two colours on the power button.";
+    pub const POWER_SECTION: &str =
+        "The colours the power button keeps. Nothing changes until you confirm.";
+    pub const PICK_POWER_COLOUR: &str = "Picks this colour. Nothing is sent until you confirm.";
+    pub const SAVE_POWER: &str = "Saves both colours in the laptop. You are asked first.";
     pub const PICK_COLOUR: &str = "Picks this colour. The lights change when you press the button.";
     pub const OWN_COLOUR: &str = "Picks any other colour.";
     pub const BRIGHTNESS: &str = "How bright the lights are. At 0 they are off.";

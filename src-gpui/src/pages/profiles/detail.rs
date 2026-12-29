@@ -12,8 +12,9 @@ use crate::components::explain::{Explain, explain};
 use crate::components::explanations::profiles as texts;
 use crate::theme::size::*;
 
-/// Wider cards put a control too far from its label.
-pub(super) const DETAIL_WIDTH: Pixels = px(720.);
+/// Wide enough for the five choices in one row. Wider cards put a control too
+/// far from its label.
+pub(super) const DETAIL_WIDTH: Pixels = px(1100.);
 
 pub(super) fn section(title: &'static str, body: impl IntoElement, cx: &App) -> AnyElement {
     card(title, CardState::Ready(body.into_any_element()), cx).into_any_element()

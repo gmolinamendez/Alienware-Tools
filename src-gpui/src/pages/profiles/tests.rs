@@ -608,3 +608,61 @@ fn the_choices_stand_above_use_this_profile(cx: &mut TestAppContext) {
     };
     assert!(cards.bottom() <= button.top());
 }
+
+/// The page in a 1280 by 720 window, under the title and tabs and over the
+/// status bar.
+const PAGE_AT_720P: (f32, f32) = (1280., 608.);
+
+#[gpui_kit::test]
+fn use_this_profile_is_in_view_at_720p_for_a_profile_with_a_choice(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    cx.simulate_resize(size(px(PAGE_AT_720P.0), px(PAGE_AT_720P.1)));
+    // Picking also brings the save bar, which takes room below the page.
+    page.update(cx, |page, cx| page.pick_choice(SimpleChoice::Quiet, cx));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let view = page.update(cx, |page, _| page.reveal.scroll.bounds());
+    let button = cx.debug_bounds("profile-use");
+
+    assert!(
+        button.is_some_and(|button| button.bottom() <= view.bottom()),
+        "{button:?} is below {view:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn the_five_cards_share_one_row_and_height_also_with_a_reason(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    cx.simulate_resize(size(px(PAGE_AT_720P.0), px(PAGE_AT_720P.1)));
+    page.update(cx, |page, cx| {
+        page.hardware.g_mode = Some("This computer does not report G-Mode.");
+        cx.notify();
+    });
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let cards: Vec<_> = [
+        "choice-card-0",
+        "choice-card-1",
+        "choice-card-2",
+        "choice-card-3",
+        "choice-card-4",
+    ]
+    .into_iter()
+    .filter_map(|card| cx.debug_bounds(card))
+    .collect();
+
+    let [first, ..] = cards[..] else {
+        panic!("no cards");
+    };
+    assert_eq!(cards.len(), 5);
+    assert!(
+        cards
+            .iter()
+            .all(|card| card.top() == first.top() && card.size.height == first.size.height),
+        "{cards:?}"
+    );
+}

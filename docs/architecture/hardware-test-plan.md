@@ -51,6 +51,8 @@ G-Mode tests linked in step 7.
    - **In G-Mode, on this PC:** leave it **only with the keyboard G-Mode key**. `LastPowerStage` is
      256, so its byte 0 is 0, and `setgmode=0` would apply mode 0, which is `Manual`. The same holds
      for test `T3` in [`power-modes.md` §5](./power-modes.md#5-test-plan-for-the-owners-pc-not-run).
+     This is for commands typed by hand. The app's Full Gaming does send `setgmode=0` on such a
+     PC: it tells the crash helper first and applies a normal mode right after (Phase G).
    - If `getpower` still reports `Manual (0)` or cannot be read, immediately run
      `alienfan-cli setfans=100,100,100,100` (`AGENTS.md`; `crates/alien-backend/src/control/restore.rs:89-92,180-189`)
      and leave the fans at 100 % until a normal mode is restored.
@@ -489,6 +491,19 @@ alienfan-cli getpower
    restart, check the power mode before any heavy work.
 
 ---
+
+### Phase G: first use of Full Gaming
+
+With the owner at the PC, after Phase F. Not run yet.
+
+1. Turn control on in Balanced, then press Full Gaming. The card is marked only once G-Mode is
+   read as on. Check by ear and by the RPM readings that both fans really reach full speed.
+2. Leave it by another card. The app turns G-Mode off, which on this PC passes through `Manual`
+   for a moment, and applies the chosen mode. Check that the power mode reads as chosen, G-Mode as
+   off, the fans slow down and the CPU boost mode is the one from before.
+3. Press Full Gaming again and close the app. Check the same things with `alienfan-cli getpower`
+   and `alienfan-cli gmode`.
+4. If `getpower` reads `Manual` or cannot be read at any step, follow the global emergency stop.
 
 ## Open question for lighting writes
 

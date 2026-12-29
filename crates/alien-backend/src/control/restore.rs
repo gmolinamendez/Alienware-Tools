@@ -185,14 +185,21 @@ impl CoolingControl {
             if !self.can_leave_g_mode(state, capabilities) {
                 return ModeOutcome::NeedsKeyboard;
             }
+            let through_manual = self.hold_for_g_mode_off(state);
             // A failure shows in the read-back.
             let _ = self.send(Action::GMode(false));
             current = self.current_mode();
             // Still on: the restore setting must not turn that into success.
-            if current.is_none_or(|mode| mode == PowerMode::G_MODE_RAW) {
+            // An unreadable mode is not that: it counts as manual below.
+            if current == Some(PowerMode::G_MODE_RAW) {
+                if through_manual {
+                    self.release(state);
+                }
                 return ModeOutcome::Failed;
             }
-            state.forget_g_mode_request();
+            if current.is_some() {
+                state.forget_g_mode_request();
+            }
             if current == Some(previous) {
                 applied = Some((previous, ModeSource::Previous));
             }

@@ -294,7 +294,6 @@ impl Control {
         }
     }
 
-    /// Of the power mode or the curves.
     /// Why G-Mode could not be turned on, as far as control has asked.
     pub(super) fn g_mode_problem(&self) -> Option<&str> {
         self.g_mode_problem.as_deref()
@@ -304,6 +303,7 @@ impl Control {
         self.full_gaming.take()
     }
 
+    /// Of the power mode or the curves.
     pub fn last_write(&self) -> Option<&LastWrite> {
         self.last_write.as_ref()
     }

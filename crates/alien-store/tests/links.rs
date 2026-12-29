@@ -97,6 +97,26 @@ fn a_junction_in_place_of_the_temporary_file_is_refused() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn a_backup_is_never_written_through_a_link() -> TestResult {
+    let folder = Folder::new()?;
+    folder.store.save(&AppConfig::default())?;
+    let text = folder.text()?;
+    let damaged = text.replace("\"curves\": []", "\"curves\": [7]");
+    assert_ne!(damaged, text);
+    folder.write(&damaged)?;
+    let kept = |number| folder.path.join(format!("settings.json.kept-{number}"));
+    // Points at nothing, so a check that follows it finds the name free.
+    let elsewhere = folder.path.join("elsewhere");
+    junction(&kept(1), &elsewhere)?;
+
+    folder.store.save(&AppConfig::default())?;
+
+    assert!(!elsewhere.exists());
+    assert_eq!(fs::read_to_string(kept(2))?, damaged);
+    Ok(())
+}
+
 /// Making a symbolic link needs Developer Mode or administrator rights.
 #[cfg(windows)]
 #[test]

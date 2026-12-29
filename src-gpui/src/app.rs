@@ -14,6 +14,7 @@ use gpui_kit::{
 
 use crate::control_ui::ControlUi;
 use crate::pages::PageId;
+use crate::service::helper::{self, Guardian};
 use crate::service::instance::{self, Instance};
 use crate::service::options::{Options, Tools};
 use crate::theme::size::*;
@@ -43,9 +44,11 @@ pub fn start() -> ExitCode {
         refuse(&error.to_string());
         return ExitCode::FAILURE;
     }
-    let read = Options::read(std::env::args_os().skip(1))
-        .and_then(|options| Ok((options.tools(app.as_deref())?, options.store())));
-    let (tools, store) = match read {
+    let read = Options::read(std::env::args_os().skip(1)).and_then(|options| {
+        let tools = options.tools(app.as_deref())?;
+        Ok((tools, options.store(), options.watches()))
+    });
+    let (tools, store, watches) = match read {
         Ok(read) => read,
         Err(error) => {
             refuse(&error.to_string());
@@ -54,6 +57,15 @@ pub fn start() -> ExitCode {
     };
     let path = store.as_ref().map(Store::path);
     let folder = path.as_deref().and_then(std::path::Path::parent);
+    // Never the single copy: it only watches the one that started it.
+    if watches {
+        return helper::watch(tools, folder);
+    }
+    // For real hardware only: the mock has no fans to leave behind.
+    let guardian = match (&tools, &app, folder) {
+        (Some(tools), Some(app), Some(folder)) => Some(Guardian::new(app, tools, folder)),
+        _ => None,
+    };
     let guard = match folder.map(instance::claim) {
         Some(Ok(Instance::Second)) => return ExitCode::SUCCESS,
         Some(Ok(Instance::First(guard))) => Some(guard),
@@ -69,7 +81,7 @@ pub fn start() -> ExitCode {
         if let Some(guard) = guard {
             instance::watch(guard, cx);
         }
-        open(store, tools, cx);
+        open(store, tools, guardian, cx);
         if single_copy {
             crate::service::single_copy_held(cx);
         }
@@ -87,15 +99,20 @@ fn refuse(reason: &str) {
     }
 }
 
-fn open(store: Option<Store>, tools: Option<Tools>, cx: &mut App) {
+fn open(store: Option<Store>, tools: Option<Tools>, guardian: Option<Guardian>, cx: &mut App) {
     match tools {
         Some(tools) => crate::backend::init_hardware(tools, cx),
         None => crate::backend::init(cx),
     }
+    if let Some(guardian) = guardian {
+        crate::backend::set_guardian(guardian, cx);
+    }
     crate::service::init(store, cx);
     bind_tab_keys(cx);
     crate::window::open_or_quit(APP_NAME, cx, |window, cx| {
-        cx.new(|cx| Shell::new(window, cx))
+        let shell = cx.new(|cx| Shell::new(window, cx));
+        crate::tray::init(window, cx);
+        shell
     });
 }
 

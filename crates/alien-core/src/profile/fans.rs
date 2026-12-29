@@ -2,7 +2,7 @@
 //! have no place here: each needs its own confirmation.
 
 use super::ProfileError;
-use crate::{CurveError, CurvePoint, FanCurve};
+use crate::{CurveError, CurvePoint, FanCurve, TemperatureReading};
 
 /// A curve as it was saved. A refused one is kept as it was, to be shown
 /// read-only until the user replaces it. It is never repaired or applied.
@@ -63,6 +63,23 @@ pub struct SavedCurve {
     pub curve: CurveData,
 }
 
+impl SavedCurve {
+    /// Where the sensor of this name is now: at its old position, or else the
+    /// only one of that name.
+    pub fn position_in(&self, sensors: &[TemperatureReading]) -> Option<usize> {
+        let named = |sensor: &TemperatureReading| sensor.name == self.sensor_name;
+        if sensors.get(self.sensor).is_some_and(named) {
+            return Some(self.sensor);
+        }
+        let mut found = sensors
+            .iter()
+            .enumerate()
+            .filter(|(_, sensor)| named(sensor));
+        let (position, _) = found.next()?;
+        found.next().is_none().then_some(position)
+    }
+}
+
 /// Raw mode codes, as the machine reports them. What manual mode and G-mode
 /// may do is for the backend to decide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,8 +89,26 @@ pub struct PowerModes {
     pub battery: Option<u8>,
 }
 
+/// The one cooling choice the user made. It is stored, never worked out from
+/// the modes and curves beside it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoolingChoice {
+    /// The quiet power mode. No curves run.
+    Quiet,
+    /// The balanced power mode. No curves run.
+    Balanced,
+    /// Every fan at full. The curves are built when applied, none are stored.
+    Maximum,
+    /// The settings' own curves, else the shared ones.
+    Custom,
+    /// G-mode on and CPU boost Aggressive while plugged in.
+    FullGaming,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FanSettings {
+    /// `None` is not chosen yet, and never starts curves.
+    cooling: Option<CoolingChoice>,
     power_modes: Option<PowerModes>,
     curves: Vec<SavedCurve>,
 }
@@ -95,9 +130,20 @@ impl FanSettings {
             }
         }
         Ok(Self {
+            cooling: None,
             power_modes,
             curves,
         })
+    }
+
+    #[must_use]
+    pub fn with_cooling(mut self, cooling: Option<CoolingChoice>) -> Self {
+        self.cooling = cooling;
+        self
+    }
+
+    pub fn cooling(&self) -> Option<CoolingChoice> {
+        self.cooling
     }
 
     pub fn power_modes(&self) -> Option<PowerModes> {

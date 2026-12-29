@@ -164,20 +164,26 @@ impl ProcessRunner {
     }
 }
 
-fn spawn<A: AsRef<OsStr>>(program: &Path, args: &[A]) -> Result<Child, ProcessError> {
+/// A command that sees nothing of the caller's surroundings, starts in the
+/// program's own folder and opens no console window.
+pub fn clean_command(program: &Path) -> Command {
     let mut command = Command::new(program);
-    command
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .env_clear()
-        .envs(environment::system_variables());
+    command.env_clear().envs(environment::system_variables());
     // An absolute program always has one.
     if let Some(folder) = program.parent() {
         command.current_dir(folder);
     }
     hide_console_window(&mut command);
+    command
+}
+
+fn spawn<A: AsRef<OsStr>>(program: &Path, args: &[A]) -> Result<Child, ProcessError> {
+    let mut command = clean_command(program);
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     command.spawn().map_err(|source| ProcessError::Spawn {
         program: program.to_path_buf(),
         source,

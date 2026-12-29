@@ -27,11 +27,11 @@ home in the five tabs; the placement given is a proposal.
 | Per fan, choose which sensors drive it | Fans, sensor list | Checkbox per sensor |
 | Edit the fan curve per fan and sensor | Fans, curve editor | Section 5 |
 | Remove all curves for the selected fan | Fans, curve toolbar | Confirmed |
-| Power mode: BIOS modes, G-Mode (Manual only through curves) | Fans, mode bar; Overview (display only) | G-Mode only if supported |
+| Power mode: BIOS modes, G-Mode (Manual only through curves) | Fans, mode bar; Overview, four choices | G-Mode only if supported |
 | Rename a power mode (not Manual, not G-Mode) | Fans, mode bar menu | |
 | Separate power mode on AC and on battery | Fans, mode bar | Backend field `powerStageDC` |
 | CPU boost mode, AC and battery | Fans, Processor card. **Flag** (Windows setting, not fan) | Off, Enabled, Aggressive, Efficient, Efficient aggressive |
-| CPU temperature limit (TCC), in °C | Fans, Overclocking card. **Flag** | Range `maxTCC - maxOffset` to `maxTCC`. The device reports only the maximum, so the minimum is an estimate (maximum - 15, or the current value if lower) until a refused write names it |
+| CPU temperature limit (TCC), in °C | Fans, Overclocking card. **Flag** | Range `maxTCC - maxOffset` to `maxTCC`. The device reports only the maximum: until a refused write names the range, the value is typed and no lowest value is guessed. A slider covers the range afterwards |
 | XMP memory profile | Fans, Overclocking card. **Flag** | 0, 1 or 2 |
 | Maximum boost calibration, stoppable | Fans, curve toolbar | Takes minutes; drives the fan |
 | Restore default boost | Fans, curve toolbar | Sets the fan's maximum boost to 100 |
@@ -349,25 +349,49 @@ still reports control.
 
 ```
 | tile CPU | tile GPU | tile Board | tile Fans |        row A
-| power modes                                  |        row B
-| temperature history (8 cols)   | cooling summary |    row C
-| lighting summary               | (4 cols)        |    row D
+| four choices                                 |        row B
+| > Sensors: 11, hottest CPU at 72 °C          |        row C
+| temperature history (8 cols)   | cooling summary |    row D
+| lighting summary               | (4 cols)        |    row E
 ```
 
 | | 1280 x 720 | 1920 x 1080 |
 |---|---|---|
-| Row A | 4 tiles 303 x 132 | 4 tiles 456 x 176 |
-| Row C and D left | width 828 | width 1240 |
+| Row A | 4 tiles 303 x 108 | 4 tiles 456 x 108 |
+| Row D and E left | width 828 | width 1240 |
 | Right column | 408 wide | 616 wide |
+| History plot | 173 high | 144 high |
 
-The power modes come second because they matter most; the page scrolls.
+The four choices come second because they matter most. With the sensor list closed, the page fits
+a maximised 1920 x 1080 window. At 1280 x 720 the history and cooling
+cards start below the fold and the page scrolls.
+
+**Sensor list.** One button, closed at first: "Sensors: 11, hottest CPU at 72 °C", with an arrow
+that points right when closed and down when open; a screen reader hears expanded or collapsed. Open,
+it lists every sensor, hottest first, name left and temperature right, in 2, 3 or 4 columns by
+window width. A sensor without a reading, or with one above 125 °C, says "No reading" and comes
+last. Whether it is open is
+kept while the app runs.
+
+**Nonsense readings.** A value above 125 °C is never shown: not in a list, a tile, the history, the
+line above the choices, the maximum or as a point on the curve plot, and such a sensor is not picked
+as a tile. This is a display rule only. The fan loop takes the raw value, so while curves run it
+drives every fan to full speed, whether or not the sensor is ticked, and "Curves ask for" still
+counts it.
+
+The "Power mode" card holds the four choices of the Fans tab (section 4.2), with the same one
+confirmation and result line. Under the cards, "Now:" names the mode the computer is in, also when
+it is none of the four. Below it, three short bars rate that mode for noise, performance and heat
+out of 5, marked "Estimated" (section 4.2); there are none for Maximum fans, your own curves, a mode
+without an estimate or an old reading. "Custom" goes to the Fans tab with its Custom part open. Before the first
+reading the card shows why it has nothing yet, and no choice.
 
 A temperature tile says in words how the value stands, with the meter thresholds (section 3):
 "Normal", "Warm" from 80 °C, "Hot" from 95 °C, the last two also with colour and an icon. An
 old value gets no such word. "… Internal Thermistor" is shortened on the tile and given in full
 with its explanation. A sensor that never had a reading gets no tile.
 
-Cooling summary: power mode, G-Mode, each fan with RPM and meter. Lighting summary: device
+Cooling summary: G-Mode, each fan with RPM and meter. Lighting summary: device
 count; lights on/off, brightness and effects once they can be read. Both link to their tab.
 
 ### 4.2 Fans
@@ -391,6 +415,13 @@ The point table is horizontal: a 72 wide label column ("°C", "%"), then one 56 
 point with two 28 high number inputs and a remove button in a 24 high footer. It scrolls
 sideways and keeps the selected point visible.
 
+**Sensor list.** Closed at first: the count, the hottest sensor, and only the sensors that drive the
+selected fan, without tick boxes. Open, all sensors with their tick boxes, in the order the
+computer gives them, so that a tick box never moves. A sensor with a nonsense reading says "No
+reading. While curves run, this sensor keeps every fan at full speed." and stays listed when closed.
+A ticked sensor without a reading says "No reading. While this sensor drives a fan, all curves stop
+after a few tries.", as the fan loop gives the fans back after three steps without it.
+
 **Power mode list.** Names follow the raw firmware ID, never the list position. See
 [power-modes.md](power-modes.md) for the ID table and what is not yet proven on the owner's PC.
 
@@ -407,14 +438,25 @@ could not be read.
 fastest and hottest. Ratings say "Estimated" until measured on this machine. An unknown ID has no
 rating. "Max" is G-Mode, shown as "Max (G-Mode)" and only if supported; it is not a separate mode.
 
-**Fan readings.** A fan reads "2400 RPM · 46 % of BIOS maximum". The percentage is speed
-relative to the maximum the BIOS reports and can exceed 100. It is not the boost value, and the
-interface never calls it calibrated. Without a maximum, show the RPM alone.
+**Fan readings.** A fan reads "2400 RPM · 46 % of listed speed". The percentage is speed
+relative to the maximum the BIOS lists. Fans can spin faster than that, so from 100 on a fan reads
+"8982 RPM · Full speed" and no percentage, and its explanation says why. It is not the boost value,
+and the interface never calls it calibrated. Without a maximum, show the RPM alone.
 
 **CPU boost mode** is a Windows power plan setting with one value plugged in and one on battery.
 It is read with `powercfg`, read back after a write, and turning control off puts the old values
 back unless something else changed them. Windows has values beyond the five offered; show one of
-those as it is, without offering it.
+those as it is, without offering it. The safety helper of 6.6 does not put it back after a crash.
+Before writing, the app saves the old values in `cpu-boost.json` in its data folder, and writes
+nothing if that fails. After a crash nothing is changed at startup: while the plan still holds what
+the app set, the Processor card says so and offers one button that puts the old mode back, with
+control on.
+A write runs beside the other control requests, so a slow `powercfg` never holds up turning control
+off.
+
+**Temperature limit and XMP** stay as set when control is turned off. Each is refused if the
+overclocking setting is off, now or when control was turned on, and neither is sent once a sleep is
+coming.
 
 The Fans centre column (toolbar, plot, point table) is **not** a padded card: it has no padding or
 header of its own, because the heights above only fit that way. The side columns are cards.
@@ -473,6 +515,14 @@ says what to change, in the user's words, not the write guard's.
 
 Device effects is a section under the general column.
 
+**Power and fans.** A profile keeps one cooling choice, shown as the four cards of the Fans tab,
+two by two: Quiet, Balanced, Maximum fans, Custom. The marked card is what the profile keeps,
+never what the computer is doing, and picking one changes nothing on the computer. Until a choice
+is made no card is marked and the page asks for one. Quiet and Balanced set the plugged-in mode
+and leave the profile's curves where they are. Custom opens the plugged-in mode menu and lists the
+profile's curves, or says that the shared ones are used. No battery mode is offered until it can
+be applied.
+
 ### 4.5 Settings
 
 A 200 wide section list (Application, Monitoring, Cooling, Lighting, Battery, Shortcuts, System,
@@ -488,7 +538,7 @@ Tabs are never hidden. A missing capability shows an empty state in place.
 
 | State | Overview | Fans | Lighting | Profiles | Settings |
 |---|---|---|---|---|---|
-| Loading (probing) | skeleton tiles; "Monitoring is off" if it is off | skeleton lists and plot | skeleton grid | skeleton list | renders at once |
+| Loading (probing) | skeleton tiles; if monitoring is off, one banner with "Open Settings" and "No reading" in the cards | skeleton lists and plot | skeleton grid | skeleton list | renders at once |
 | Empty | "No history yet" | No curve: "Select a sensor to create a curve" | No zones: "Add a zone" | only Default: hint to add one | n/a |
 | Read error | last values with their age, a gap in the chart; "--" plus Retry before the first reading | banner, last values marked stale | banner, preview frozen | inline error | row error |
 | Backend unavailable | banner "Hardware tool not found" | read and write disabled | same | profiles still editable | hardware rows disabled |
@@ -573,7 +623,7 @@ non-drag alternative and the screen-reader view of the curve.
 **Toolbar.** Sensor name, Undo, Redo, Revert, **Apply** (primary), and a menu: clear all curves
 for this fan, calibrate maximum boost, restore default boost. Deactivating a sensor keeps its
 curve in the draft for the session; legacy does not save inactive curves, so the label says
-"Unused curves are not saved".
+"Switched-off curves are not saved".
 
 Applying curves puts the computer in Manual mode. A note under the editor says so while the mode is
 not Manual: "Apply switches to Manual mode, which the app watches."
@@ -599,9 +649,16 @@ the row says so, with "Open Custom". Other reasons are written inside the card. 
 is expected, and is checked again once control is on. Everything else
 opens under Custom and can be closed again; running user curves open it.
 
-**First version.** Drawn curves are not saved, and a line beside the curve Apply says so. The
-Overclocking card is hidden and the CPU boost Apply is locked with "Changing this is not available
-yet.", until the app can write them. Curve Apply is locked while a fan has no curve.
+**Saved curves.** A curve in use is saved by itself a moment after a change, as part of the shared
+fan settings. Opening the app puts it back and applies nothing. A damaged one, or one whose sensor
+has moved, is named on the page, left out, and kept in the file until a new curve takes its place.
+
+**First version.** Curve Apply is locked while a fan has no curve.
+
+**CPU settings.** The Overclocking card shows only with the setting on, on a computer that has a
+temperature limit or XMP. Each of its confirmations says that the value stays after control is
+turned off, that whether it stays after a restart is not known, and how to put the old value back.
+The old value is remembered while the app runs.
 
 **Power mode menu.** The modes the machine reports, without Manual: manual fan mode is reached only
 through Maximum fans and curves. While curves run nothing is preselected.
@@ -815,9 +872,8 @@ override every other rule in this document, including the pause-when-hidden rule
   notification says why: "Cooling control was turned off before sleep." or "Cooling control was
   turned off on battery power."
 
-**Applying a curve** asks first and needs a normal power mode to go back to (6.1). Until the
-service writes them, the Apply buttons for CPU boost mode, TCC and XMP stay locked while control is
-on, with the tooltip "Not ready yet".
+**Applying a curve** asks first and needs a normal power mode to go back to (6.1). The CPU boost
+Apply needs a mode for both supplies, and is locked while a boost write runs.
 
 **Turning off "Read temperatures and fan speeds"** (Settings) while cooling control is enabled
 first turns control off through disable. Monitoring stops only after the computer has left manual
@@ -827,6 +883,29 @@ The setting stays locked on for as long as the computer is, or may be, in manual
 this session, also after a failed disable, when control already reads off. Its tooltip reads
 "Monitoring stays on until a normal power mode is confirmed." It unlocks when a retry of disable
 succeeds or a later reading shows a normal power mode.
+
+### 6.6 If the app dies or hangs
+
+When control is turned on with real hardware, the app starts a second process of itself that only
+watches. It gets its orders from the pipe it was started with and nothing else. The fan loop, not
+the window, tells it before manual mode is set and then at every step.
+
+It leaves manual mode, the same way turning control off does, if the app dies while manual mode is
+held or the app says nothing for 30 seconds. A sleep starts that count again. It writes only if
+the machine is in manual mode at that moment, and after the
+app's death leaves the machine to a new copy that has control on. When control ends normally it
+writes nothing and ends.
+
+While it gives the fans back, after a death or a hang, the helper holds a lock of its own. Turning
+control on, and starting or changing curves, waits a few seconds for that lock and is otherwise
+refused with a reason. A second lock, held by a copy while control is on, keeps the helper of a dead
+app away from a new copy's fans.
+
+After a hang the helper stays. It watches again as soon as the app speaks, and leaves only when the
+app's pipe closes. If the way back fails while the app hangs, it tries again after the same silence.
+Without a helper that has said it watches, control stays off. One that died is
+replaced when curves next start or change, or control is next turned on, and is told what is held.
+A helper that dies while curves run steadily is not noticed until then.
 
 ## 7. Accessibility
 

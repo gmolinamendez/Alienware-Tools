@@ -9,6 +9,7 @@ use gpui_kit::{Entity, TestAppContext, VisualTestContext, px, size};
 
 use super::Page;
 use super::draft::Command;
+use crate::service::{self, Request};
 
 /// More steps than there are controls, so that every one is visited.
 const STEPS: usize = 120;
@@ -33,7 +34,7 @@ fn page(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
     let Some(page) = page else {
         panic!("no page");
     };
-    page.update(cx, |page, _| page.custom_open = true);
+    page.update(cx, |page, cx| page.open_custom(cx));
     cx.run_until_parked();
     (page, cx)
 }
@@ -44,6 +45,7 @@ fn tab_keeps_the_focused_control_in_view_with_four_fans(cx: &mut TestAppContext)
     cx.simulate_resize(size(px(1024.), px(PAGE_HEIGHT)));
     page.update_in(cx, |page, window, cx| {
         window.activate_window();
+        page.sensors_open = true;
         page.draft.set_active(0, true);
         for _ in 0..6 {
             let result = page.draft.run(Command::Insert);
@@ -57,6 +59,11 @@ fn tab_keeps_the_focused_control_in_view_with_four_fans(cx: &mut TestAppContext)
     let mut outside = Vec::new();
     for backwards in [false, true] {
         for step in 0..STEPS {
+            // A reading turns old by the wall clock, and this run takes longer
+            // than that. Read again, as the running app does, so that the page
+            // does not change under the test.
+            cx.update(|_, cx| service::send(Request::Refresh, cx));
+            cx.run_until_parked();
             page.update(cx, |page, _| page.reveal.focused_block.set(None));
             cx.update(|window, cx| {
                 if backwards {

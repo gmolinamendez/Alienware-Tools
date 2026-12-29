@@ -31,7 +31,9 @@ impl fmt::Display for PlaceError {
             ),
             Self::NotInstalled(folder) => write!(
                 to,
-                "this program only starts from \"{}\". Run install.ps1 from the package.",
+                "this copy of the program is not the installed one. Open Alienware Tools from the \
+                 Start menu. If it is not there, run alienware-tools-setup.exe.\n\n\
+                 (It only starts from \"{}\".)",
                 folder.display()
             ),
             Self::Link(error) => write!(to, "the program's folder cannot be trusted: {error}"),

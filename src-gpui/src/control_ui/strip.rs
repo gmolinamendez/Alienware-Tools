@@ -55,6 +55,10 @@ impl ControlUi {
     /// Shown only when the service has no banner of its own.
     pub fn strip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let service = service::state(cx);
+        // Nothing can be turned on, and the page's banner says why.
+        if service.read(cx).turn_on_blocked().is_some() {
+            return None;
+        }
         let control = service.read(cx).control();
         let shown = content(control.phase(), control.start_problem())?;
         let button = shown.offer.map(|offer| match offer {

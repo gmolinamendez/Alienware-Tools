@@ -9,14 +9,20 @@ use std::sync::mpsc::{self, Receiver};
 
 use alien_backend::{
     BackendError, CoolingControl, CoolingPermit, DisableError, DisableReport, FanLoop, FanPlan,
-    KnownState, LoopEvent, LoopReport, LoopSettings, Restore, StartError, StopRequest,
-    ThermalWriter,
+    KnownState, LoopEvent, LoopReport, LoopSettings, OverclockingConfirmer, Restore, StartError,
+    StopRequest, ThermalWriter,
 };
 use alien_core::{PowerMode, Readback, RememberedModes};
 
+mod full_gaming;
+mod tuning;
+
 use super::{LastWrite, Setting, WriteOutcome, other_apps};
+use crate::service::helper::Guardian;
 use crate::service::processes::Processes;
 use crate::service::timing::{LOOP_INTERVAL, MAX_READING_GAP};
+
+pub(in crate::service) use tuning::Tuning;
 
 const CHANGING: &str = "The power mode is still changing.";
 /// The first of the tool's power states.
@@ -38,6 +44,9 @@ pub(in crate::service) enum Operation {
     EndForSleep,
     PowerMode(usize),
     Curves(FanPlan),
+    Tune(Tuning),
+    /// The writes of Full Gaming. Curves have been left before.
+    FullGaming,
     /// The loop has ended by itself: let go of it.
     Reap,
 }
@@ -56,6 +65,8 @@ pub(super) struct Report {
     /// The power modes known after it. `None` while a loop holds the fans.
     pub(super) modes: Option<KnownState>,
     pub(super) enabled: bool,
+    /// Control was enabled with overclocking controls on.
+    pub(super) guarded: bool,
     /// A loop is held, running or waiting to be reaped.
     pub(super) curves_running: bool,
     /// An old app was running when the ended loop was let go of.
@@ -65,32 +76,55 @@ pub(super) struct Report {
     pub(super) plan: Option<u32>,
     /// The loop was asked to leave for a power mode and has not yet.
     pub(super) leaving: bool,
+    /// How the writes of Full Gaming went.
+    pub(super) full_gaming: Option<full_gaming::Parts>,
+    /// A boost mode that could not be put back on leaving Full Gaming.
+    pub(super) boost_left: Option<LastWrite>,
+    /// A boost mode was written, or may have been.
+    pub(super) boost_changed: bool,
+    /// Why G-Mode could not be turned on, asked while control is on.
+    pub(super) g_mode_problem: Option<String>,
 }
 
 pub(super) struct Session {
     control: Arc<CoolingControl>,
-    permit: Option<CoolingPermit>,
+    /// Shared only with a CPU boost write, which the control checks again.
+    permit: Option<Arc<CoolingPermit>>,
+    /// Kept with the permit, if overclocking controls were on.
+    confirmer: Option<OverclockingConfirmer>,
     fans: Option<FanLoop>,
     processes: Processes,
+    /// The helper process, on real hardware.
+    guardian: Option<Guardian>,
     /// The loop was asked to leave for a power mode.
     leaving: bool,
     /// Raised each time the computer is about to sleep.
     sleeps: Arc<AtomicU64>,
+    /// The sleep count when the running operation was asked for.
+    asked: u64,
 }
 
 impl Session {
     pub(super) fn new(
         backend: Arc<dyn ThermalWriter>,
         processes: Processes,
+        guardian: Option<Guardian>,
         sleeps: Arc<AtomicU64>,
     ) -> Self {
+        let control = Arc::new(CoolingControl::new(backend));
+        if let Some(guardian) = &guardian {
+            control.watch(guardian.watch());
+        }
         Self {
-            control: Arc::new(CoolingControl::new(backend)),
+            control,
+            guardian,
             permit: None,
+            confirmer: None,
             fans: None,
             processes,
             leaving: false,
             sleeps,
+            asked: 0,
         }
     }
 
@@ -108,7 +142,11 @@ impl Session {
         asked: u64,
         restore_previous: bool,
     ) -> Report {
+        self.asked = asked;
         let stale = asked != self.sleeps.load(Ordering::SeqCst);
+        if let Some(guardian) = &self.guardian {
+            guardian.restores_previous(restore_previous);
+        }
         let mut report = Report::default();
         match operation {
             Operation::Disable => self.disable(StopRequest::User, restore_previous, &mut report),
@@ -126,11 +164,24 @@ impl Session {
             }
             Operation::PowerMode(index) => self.power_mode(index, &mut report),
             Operation::Curves(plan) => self.curves(plan, restore_previous, &mut report),
+            Operation::Tune(tuning) => self.tune(tuning, &mut report),
+            Operation::FullGaming => self.full_gaming(&mut report),
         }
         report.enabled = self.permit.is_some();
+        report.guarded = self.confirmer.is_some();
         report.curves_running = self.fans.is_some();
+        if self.permit.is_none()
+            && self.fans.is_none()
+            && let Some(guardian) = &mut self.guardian
+        {
+            guardian.control_ended();
+        }
         // A running loop may hold the state for as long as a write takes.
         report.modes = self.fans.is_none().then(|| self.control.known_state());
+        if let Some(permit) = self.permit.as_ref().filter(|_| self.fans.is_none()) {
+            let problem = self.control.check_g_mode(permit).err();
+            report.g_mode_problem = problem.map(full_gaming::plain_refusal);
+        }
         report
     }
 
@@ -142,22 +193,36 @@ impl Session {
             report.start_problem = Some(refusal.to_owned());
             return;
         }
+        // First, so that no helper of an earlier copy writes beside this one.
+        if let Some(guardian) = &mut self.guardian
+            && let Err(problem) = guardian.control_begins()
+        {
+            report.start_problem = Some(problem.to_owned());
+            return;
+        }
         match self.control.enable(overclocking) {
-            // Nothing sends TCC or XMP yet, so the confirmer is not kept.
-            Ok((permit, _)) => self.permit = Some(permit),
+            Ok((permit, confirmer)) => {
+                self.permit = Some(Arc::new(permit));
+                self.confirmer = confirmer;
+            }
             Err(error) => report.start_problem = Some(error.to_string()),
         }
     }
 
     /// Also the retry after a failed disable, when there is no permit.
     fn disable(&mut self, request: StopRequest, restore_previous: bool, report: &mut Report) {
-        self.permit = None;
+        self.let_go();
         self.leaving = false;
         let stopped = self.fans.take().map(|fans| fans.stop(request).restore);
         report.disabled = Some(match stopped {
             Some(Restore::Disabled(result) | Restore::DisabledAfterPanic(result)) => result,
             _ => self.disable_without_loop(restore_previous),
         });
+    }
+
+    fn let_go(&mut self) {
+        self.permit = None;
+        self.confirmer = None;
     }
 
     /// A panic on the way leaves the machine's state unknown, which counts as
@@ -186,7 +251,7 @@ impl Session {
             report.normal_mode = Some(mode);
         }
         if let Restore::Disabled(result) | Restore::DisabledAfterPanic(result) = ended.restore {
-            self.permit = None;
+            self.let_go();
             report.disabled = Some(result);
         }
     }
@@ -218,7 +283,10 @@ impl Session {
                 }
                 Err(error) => not_started(error),
             },
-            None => self.set_power_mode(index, report),
+            None => match self.leave_full_gaming(report) {
+                Ok(()) => self.set_power_mode(index, report),
+                Err(outcome) => outcome,
+            },
         };
         report.write = Some(power_write(outcome));
     }
@@ -275,6 +343,12 @@ impl Session {
         if let Some(refused) = self.held_back() {
             return Some(refused);
         }
+        // Again too: a helper that died meanwhile is replaced.
+        if let Some(guardian) = &mut self.guardian
+            && let Err(problem) = guardian.control_begins()
+        {
+            return Some(WriteOutcome::NotStarted(problem.to_owned()));
+        }
         if let Some(fans) = self.fans.as_mut().filter(|fans| fans.is_running()) {
             if self.leaving {
                 return Some(not_now());
@@ -286,6 +360,9 @@ impl Session {
                 }
                 Err(error) => Some(not_started(error)),
             };
+        }
+        if let Err(outcome) = self.leave_full_gaming(report) {
+            return Some(outcome);
         }
         let permit = self.permit.as_ref()?;
         let settings = LoopSettings {

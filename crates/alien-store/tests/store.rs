@@ -24,6 +24,7 @@ fn temporary(folder: &Folder) -> std::path::PathBuf {
 fn settings() -> Result<AppSettings, Box<dyn std::error::Error>> {
     Ok(AppSettings {
         application: ApplicationSettings {
+            keep_running_when_closed: false,
             start_with_windows: true,
             start_minimised: true,
             check_for_updates: false,
@@ -158,10 +159,15 @@ fn a_version_1_file_loads() -> TestResult {
     let folder = Folder::new()?;
     folder.write(VERSION_1)?;
 
-    let before_modes_were_saved = AppConfig {
+    let mut before_modes_were_saved = AppConfig {
         remembered_modes: None,
         ..config()?
     };
+    // A switch the file is too old to have starts on.
+    before_modes_were_saved
+        .settings
+        .application
+        .keep_running_when_closed = true;
     assert_eq!(folder.store.load()?, Some(before_modes_were_saved));
     Ok(())
 }
@@ -181,6 +187,62 @@ fn a_bad_saved_mode_drops_its_entry_and_not_the_file() -> TestResult {
 
     let kept = loaded.remembered_modes.ok_or("no modes")?;
     assert_eq!(kept.codes().iter().collect::<Vec<_>>(), [(&1, &0xa0)]);
+    Ok(())
+}
+
+/// The settings as saved, with another section in place of the saved modes.
+fn saved_with_modes(folder: &Folder, section: &str) -> TestResult {
+    folder.store.save(&config()?)?;
+    let text = folder.text()?;
+    let start = text.find("\"remembered_modes\"").ok_or("no section")?;
+    // The section is the last thing in the file.
+    let changed = format!("{}\"remembered_modes\": {section}\n}}", &text[..start]);
+    folder.write(&changed)?;
+    Ok(())
+}
+
+fn section(codes: &str) -> String {
+    format!(
+        "{{\"model\": \"Alienware m16 R1\", \"bios\": \"1.37.0\", \
+         \"power_states\": 5, \"codes\": {codes}}}"
+    )
+}
+
+#[test]
+fn a_bad_section_of_modes_is_dropped_and_the_rest_loads() -> TestResult {
+    let folder = Folder::new()?;
+    let without_modes = AppConfig {
+        remembered_modes: None,
+        ..config()?
+    };
+    let bad = [
+        "7".to_owned(),
+        "[]".to_owned(),
+        "{\"model\": \"Alienware m16 R1\"}".to_owned(),
+        section("\"none\""),
+        section("[[1]]"),
+        section("[[1, 160.5]]"),
+        section("[[1, 160]], \"newer\": true"),
+        // Longer than a true list can be.
+        section(&format!("[{}]", ["[1, 160]"; 257].join(", "))),
+    ];
+    for bad in bad {
+        saved_with_modes(&folder, &bad)?;
+
+        assert_eq!(folder.store.load()?.as_ref(), Some(&without_modes), "{bad}");
+        fs::remove_file(folder.store.path())?;
+    }
+
+    saved_with_modes(
+        &folder,
+        &section(&format!("[{}]", ["[1, 160]"; 256].join(", "))),
+    )?;
+    let kept = folder
+        .store
+        .load()?
+        .and_then(|loaded| loaded.remembered_modes);
+    let codes = kept.ok_or("no modes")?;
+    assert_eq!(codes.codes().iter().collect::<Vec<_>>(), [(&1, &0xa0)]);
     Ok(())
 }
 
@@ -209,7 +271,7 @@ fn a_damaged_file_is_kept_until_it_is_set_aside() -> TestResult {
 fn a_file_from_another_version_is_refused_and_not_changed() -> TestResult {
     let folder = Folder::new()?;
     for (version, text) in [
-        (3, "{\"version\": 3, \"something_new\": true}"),
+        (6, "{\"version\": 6, \"something_new\": true}"),
         (0, "{\"version\": 0}"),
     ] {
         folder.write(text)?;

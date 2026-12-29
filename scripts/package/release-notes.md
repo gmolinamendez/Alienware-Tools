@@ -2,69 +2,93 @@
 
 This is a preview for testing, with you at the computer. It is **not for everyday fan control**.
 
+{UPDATES}
+
+## What is new
+
+- One setup program installs everything with a double-click.
+- Five choices, on Overview too, with a short explanation of each: Quiet, Balanced, Full Gaming,
+  Maximum fans and Custom.
+- The processor boost mode, temperature limit and memory profile can be set on the Fans page.
+- Full Gaming: one choice that runs the fans with G-Mode and raises the processor boost.
+- An icon next to the clock, to control the app from there. The X now keeps the app running there.
+- The sensor lists open and close.
+- "Use this profile": a kept profile can be applied.
+- Plainer words on several pages.
+
+## Install
+
+1. Download `alienware-tools-setup.exe` below.
+2. Double-click it. It is not signed, so Windows may show "Windows protected your PC", unknown
+   publisher: click "More info", then "Run anyway", only for the file from this page.
+3. Windows asks whether to allow changes. Click **Yes**.
+4. Press **Install**, then **Finish** with "Open Alienware Tools" ticked.
+
+You should see the app window, with "Read-only" at the bottom right. Later, open it from the Start
+menu.
+
+## Coming from preview 1
+
+1. In the old copy, turn control off.
+2. Close its window.
+3. Run the setup program. It installs over the old copy. Your settings stay.
+
+Preview 1 cannot read settings saved by this version.
+
+## Closing the app
+
+The X keeps the app running next to the clock. **To close it completely, right-click the icon and
+choose Exit.** In Settings you can change what the X does.
+
+## The first time with Full Gaming
+
+Read "Before every start" below first.
+
+1. Plug the computer in, and stay at it.
+2. Turn control on.
+3. Press **Full Gaming** and confirm. Listen and look: the fans should really go up.
+4. Press **Balanced** and confirm. Listen and look: the fans should calm down.
+
+If they do not, turn control off. If that does not help, restart the computer.
+
 ## If it crashes while it controls the fans
 
-The helper that gives the fans back after a crash is not in yet. If the app crashes or is killed
-while Maximum fans or fan curves run: **open the old AlienFan app at once, or restart the computer.**
+A small helper gives the fans back if the app crashes or is killed while Maximum fans or fan curves
+run. **It has been tried only with made-up data.** If the fans do not calm down within a minute:
+**open the old AlienFan app, or restart the computer.** In Task Manager never use "End process tree"
+on this app, because that ends the helper too.
+
+**The helper does not cover Full Gaming.** If the app crashes or is killed while Full Gaming is on,
+the fans may stay at full speed: restart the computer. The processor boost may also stay raised: the
+Fans page offers to put it back, with control on.
 
 **Turn control off before you close the lid or let the computer sleep.**
 
 ## What works
 
 - Reading temperatures, fan speeds and the current power mode.
-- After you turn control on: Quiet, Balanced, Maximum fans, the other power modes, and your own
-  fan curves.
-- Saving settings and keeping profiles. A profile can be kept, but not used.
+- After you turn control on: Quiet, Balanced, Full Gaming, Maximum fans and Custom, where you
+  pick a power mode and make your own fan curves. Full Gaming needs a computer with G-Mode, and
+  raises the processor boost only when plugged in.
+- After you turn control on: the processor boost mode, and, with Overclocking controls on in
+  Settings, the temperature limit and the memory profile. The last two stay when control is turned
+  off. After a crash the app does not put the boost mode back by itself: the Fans page offers it,
+  with control on.
+- Saving settings and keeping profiles. "Use this profile" sets its power mode and its fan
+  choice, not its other settings.
 
-It has been tested with made-up data. Only reading the values was tried on one Alienware m16 R1,
-with the old tool, not with this app.
+## What was tried on a real computer
+
+With preview 1, on one Alienware m16 R1, reading the values and Maximum fans worked.
+
+Everything new in this version ran only on made-up data: Full Gaming, the icon next to the clock,
+"Use this profile", the processor boost mode, the temperature limit, the memory profile and the
+crash helper. The setup program has not been tried on a normal PC.
 
 ## What does not work yet
 
-- The processor boost mode, the temperature limit and the memory profile. Their Apply is locked.
 - Changing the lights.
-- Using a profile.
-- Your own fan curves are not kept when you close the app.
 - Starting with Windows, hotkeys and most other settings of the old app.
-
-## Install
-
-1. Download `alienware-tools-preview.zip`. You should see it in your Downloads folder.
-2. Open the Downloads folder, right-click an empty space and choose "Open in Terminal".
-   You should see a dark window with a line ending in `>`.
-3. Paste this line and press Enter:
-
-   ```
-   (Get-FileHash .\alienware-tools-preview.zip).Hash
-   ```
-
-   You should see one long line of letters and numbers.
-4. Compare it with the SHA-256 at the bottom of this page. Capital and small letters do not matter.
-   If it differs, stop and delete the file. If it matches, close the window.
-5. Right-click the zip, choose "Extract All...", then "Extract".
-   A new window opens with one folder, "Alienware Tools".
-6. Double-click "Alienware Tools". You should see "install" and "README".
-7. Right-click the Start button, choose "Terminal (Admin)" and click Yes.
-   You should see a window whose title says Administrator.
-8. Paste this line and press Enter:
-
-   ```
-   cd "$HOME\Downloads\alienware-tools-preview\Alienware Tools"
-   ```
-
-   The line should now end in `Alienware Tools>`.
-9. Paste this line and press Enter:
-
-   ```
-   powershell -ExecutionPolicy Bypass -File .\install.ps1
-   ```
-
-   You should see "Installed to C:\Program Files\Alienware Tools" and "DONE". Close the window.
-   You are done.
-
-**Red text at step 8 or 9?** Nothing was installed. If the folder is not in Downloads: in the window
-of step 6, click the empty part of the address bar and press Ctrl+C. In the administrator window type
-`cd "`, press Ctrl+V, type `"` and press Enter. Then do step 9.
 
 ## Before every start
 
@@ -76,38 +100,43 @@ Two programs must not control the fans at the same time.
    disappear.
 4. If AlienRGB Control is open, choose "Exit" there too.
 
-## Start
-
-1. Open the Start menu and click "Alienware Tools (preview)".
-2. The program is not signed, so Windows may show "Windows protected your PC", unknown publisher.
-   Only if the SHA-256 matched: click "More info", then "Run anyway".
-3. Windows asks whether to allow changes, from an unknown publisher. Click Yes.
-4. You should see the app window, with "Read-only" at the bottom right. You are done.
-
 ## Uninstall
 
-1. Close Alienware Tools.
-2. Right-click the Start button, choose "Terminal (Admin)" and click Yes.
-3. Paste this line and press Enter:
+1. Turn control off. Right-click the icon next to the clock and choose Exit.
+2. Open Windows Settings > Apps > Installed apps, find "Alienware Tools (preview)" and choose
+   Uninstall.
+3. It asks whether to remove your settings. "No" keeps them.
 
-   ```
-   powershell -ExecutionPolicy Bypass -File "$env:ProgramFiles\Alienware Tools\uninstall.ps1"
-   ```
+## The second way: the zip
 
-4. If it asks whether to remove your settings, type `n` to keep them or `y` to remove them, and
-   press Enter.
-5. You should see "Alienware Tools was removed." and "DONE". You are done.
+Only if you cannot use the setup program. Download `alienware-tools-preview.zip`, right-click it
+and choose "Extract All...". Then right-click the Start button, choose "Terminal (Admin)", and paste
+these two lines, pressing Enter after each:
 
-## The file
+```
+cd "$HOME\Downloads\alienware-tools-preview\Alienware Tools"
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+The README in that folder says how to remove such a copy. Turn control off and choose Exit first.
+
+## The files
 
 Version {TAG}, built from commit {COMMIT}. The programs are not signed.
+
+SHA-256 of `alienware-tools-setup.exe`:
+
+```
+{SETUP_SHA256}
+```
 
 SHA-256 of `alienware-tools-preview.zip`:
 
 ```
-{SHA256}
+{ZIP_SHA256}
 ```
 
-**Compare it before you unzip** (steps 2 to 4 of Install).
+To compare a download: in the Downloads folder right-click an empty space, choose "Open in
+Terminal", and run `(Get-FileHash .\alienware-tools-setup.exe).Hash` (or the zip's name).
 
 The licences of everything in the package are in `LICENSE` and `THIRD-PARTY-NOTICES.txt`.

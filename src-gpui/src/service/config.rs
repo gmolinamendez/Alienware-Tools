@@ -1,24 +1,28 @@
-//! The settings and profiles. Changed settings are saved by themselves shortly
-//! after. Changed profiles and fan curves wait for [`Request::SaveConfig`].
+//! The settings and profiles. Changed settings and fan curves are saved by
+//! themselves shortly after. Changed profiles wait for
+//! [`Request::SaveConfig`].
 //!
 //! Nothing here acts on a saved value: the file can be edited by a normal
 //! program, so what it asks of Windows or the machine needs a click in the app.
 //!
 //! [`Request::SaveConfig`]: super::Request::SaveConfig
 
+use super::save_words::save_problem;
 use super::{NameDraft, renamed};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use alien_core::{AppConfig, AppSettings, FanSettings, Profiles, RememberedModes};
-use alien_store::{LoadError, SaveError, Store};
+use alien_core::{AppConfig, AppSettings, FanSettings, Profiles, RememberedModes, SavedCurve};
+use alien_store::{LoadError, Loaded, SaveError, Store};
 use gpui_kit::{AppContext as _, Context, Task};
 
 use super::{Operation, Phase, Service};
 
 const NO_FOLDER: &str =
-    "Windows gives no app data folder inside your profile, so nothing can be saved.";
-const NOT_MOVED: &str = "The old file could not be moved. Another program may have it open.";
+    "Your changes are not saved: Windows gives the app no folder to keep them in.";
+const NOT_MOVED: &str = "The old settings file could not be moved. Close programs that may be using \
+                         it, then try again.";
 /// How long after the last change the settings are saved.
 pub(super) const AUTOSAVE_DELAY: Duration = Duration::from_secs(1);
 
@@ -36,12 +40,16 @@ pub struct ConfigState {
     saved: AppConfig,
     loading: bool,
     has_store: bool,
+    /// Saved curves that could not be read.
+    lost_curves: usize,
     load_problem: Option<Arc<LoadError>>,
     save_problem: Option<String>,
     /// What the latest failed save was writing.
     failed: Option<Scope>,
     saving: Option<Scope>,
     save_next: Option<Scope>,
+    /// The name an unusable file was kept under, until the user has read it.
+    kept_file: Option<String>,
     autosave: Task<()>,
     name_draft: Option<NameDraft>,
 }
@@ -53,11 +61,13 @@ impl ConfigState {
             saved: AppConfig::default(),
             loading: has_store,
             has_store,
+            lost_curves: 0,
             load_problem: None,
             save_problem: (!has_store).then(|| NO_FOLDER.to_owned()),
             failed: None,
             saving: None,
             save_next: None,
+            kept_file: None,
             autosave: Task::ready(()),
             name_draft: None,
         }
@@ -72,17 +82,22 @@ impl ConfigState {
         self.loading
     }
 
-    /// Profiles or fan curves differ from the file, and are lost unless saved.
+    /// How many saved curves were damaged and left out when loading.
+    pub fn lost_curves(&self) -> usize {
+        self.lost_curves
+    }
+
+    /// Profiles differ from the file, and are lost unless saved.
     pub fn unsaved(&self) -> bool {
-        self.name_draft.is_some()
-            || self.config.profiles != self.saved.profiles
-            || self.config.shared_fans != self.saved.shared_fans
+        self.name_draft.is_some() || self.config.profiles != self.saved.profiles
     }
 
     /// Anything, settings too, differs from the file.
     pub(super) fn unsaved_at_all(&self) -> bool {
         // What the app learned is not an edit of the user's.
-        self.unsaved() || self.config.settings != self.saved.settings
+        self.unsaved()
+            || self.config.settings != self.saved.settings
+            || self.config.shared_fans != self.saved.shared_fans
     }
 
     pub(super) fn set_name_draft(&mut self, draft: Option<NameDraft>) {
@@ -155,6 +170,11 @@ impl ConfigState {
         matches!(&self.load_problem, Some(problem) if !matches!(**problem, LoadError::Folder(_)))
     }
 
+    /// Where the unusable file went, to be told once.
+    pub fn kept_file(&self) -> Option<&str> {
+        self.kept_file.as_deref()
+    }
+
     /// Why the latest save failed. [`RetrySave`](super::Request) tries again.
     pub fn save_problem(&self) -> Option<&str> {
         self.save_problem.as_deref()
@@ -165,6 +185,7 @@ impl ConfigState {
             Scope::All => self.config.clone(),
             Scope::Settings => AppConfig {
                 settings: self.config.settings.clone(),
+                shared_fans: self.config.shared_fans.clone(),
                 remembered_modes: self.config.remembered_modes.clone(),
                 ..self.saved.clone()
             },
@@ -174,6 +195,7 @@ impl ConfigState {
     /// What has been asked for, or is due, and is not yet known to be done.
     fn outstanding(&self) -> Option<Scope> {
         let changed = self.config.settings != self.saved.settings
+            || self.config.shared_fans != self.saved.shared_fans
             || self.config.remembered_modes != self.saved.remembered_modes;
         let due = changed.then_some(Scope::Settings);
         due.max(self.saving).max(self.save_next)
@@ -195,7 +217,7 @@ impl Service {
             self.restart_polling(cx);
             return;
         };
-        let loaded = cx.background_spawn(async move { store.load() });
+        let loaded = cx.background_spawn(async move { store.load_reporting() });
         cx.spawn(async move |service, cx| {
             let loaded = loaded.await;
             // Fails only if the service is gone.
@@ -208,12 +230,13 @@ impl Service {
         .detach();
     }
 
-    fn loaded(&mut self, loaded: Result<Option<AppConfig>, LoadError>) {
+    fn loaded(&mut self, loaded: Result<Option<Loaded>, LoadError>) {
         let state = &mut self.config;
         state.loading = false;
         match loaded {
             Ok(saved) => {
-                state.config = saved.unwrap_or_default();
+                state.lost_curves = saved.as_ref().map_or(0, |saved| saved.lost_curves);
+                state.config = saved.map(|saved| saved.config).unwrap_or_default();
                 state.saved = state.config.clone();
             }
             Err(error) => state.load_problem = Some(Arc::new(error)),
@@ -228,14 +251,23 @@ impl Service {
         self.change_config(config, cx);
     }
 
-    pub(super) fn change_profiles(
-        &mut self,
-        profiles: Profiles,
-        shared_fans: FanSettings,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn change_profiles(&mut self, profiles: Profiles, cx: &mut Context<Self>) {
         let config = AppConfig {
             profiles,
+            ..self.config.config.clone()
+        };
+        self.change_config(config, cx);
+    }
+
+    /// The power modes beside the curves stay as they were.
+    pub(super) fn change_curves(&mut self, curves: Vec<SavedCurve>, cx: &mut Context<Self>) {
+        let old = &self.config.config.shared_fans;
+        // Refused only for two curves in one place, which the page cannot make.
+        let Ok(shared_fans) = FanSettings::new(old.power_modes(), curves) else {
+            return;
+        };
+        let shared_fans = shared_fans.with_cooling(old.cooling());
+        let config = AppConfig {
             shared_fans,
             ..self.config.config.clone()
         };
@@ -270,12 +302,13 @@ impl Service {
         if self.config.loading || self.config.config == config {
             return;
         }
-        let settings_changed = self.config.config.settings != config.settings
+        let autosaved = self.config.config.settings != config.settings
+            || self.config.config.shared_fans != config.shared_fans
             || self.config.config.remembered_modes != config.remembered_modes;
         let monitoring_changed =
             self.config.config.settings.monitoring != config.settings.monitoring;
         self.config.config = config;
-        if settings_changed {
+        if autosaved {
             self.schedule_autosave(cx);
         }
         if monitoring_changed {
@@ -360,7 +393,7 @@ impl Service {
             Err(SaveError::ExistingFile(error)) => state.load_problem = Some(Arc::new(error)),
             Err(error) => {
                 state.failed = state.failed.max(Some(scope));
-                state.save_problem = Some(describe(&error));
+                state.save_problem = Some(save_problem(&error).to_owned());
             }
         }
         if let Some(scope) = state.save_next.take() {
@@ -403,10 +436,17 @@ impl Service {
         .detach();
     }
 
-    fn moved_aside<T>(&mut self, moved: std::io::Result<T>, cx: &mut Context<Self>) {
+    pub(super) fn dismiss_kept_file(&mut self, cx: &mut Context<Self>) {
+        self.config.kept_file = None;
+        cx.notify();
+    }
+
+    fn moved_aside(&mut self, moved: std::io::Result<PathBuf>, cx: &mut Context<Self>) {
         self.config.saving = None;
         match moved {
-            Ok(_) => {
+            Ok(kept) => {
+                let name = kept.file_name();
+                self.config.kept_file = name.map(|name| name.to_string_lossy().into_owned());
                 self.config.load_problem = None;
                 self.config.save_problem = None;
                 self.config.failed = None;

@@ -4,7 +4,7 @@
 
 mod ask;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, Context, Window};
+use gpui_kit::{AnyWindowHandle, App, AppContext as _, Context, Window};
 
 use super::control::{Control, Operation, Phase};
 use super::{ConfigState, Service};
@@ -79,6 +79,15 @@ pub(super) fn next_step(control: &Control, config: &ConfigState, answers: Answer
     }
 }
 
+/// Exit from the icon next to the clock: the same questions and the same way
+/// back as closing the window.
+pub(crate) fn close_for_real(window: &mut Window, cx: &mut App) {
+    let service = crate::service::state(cx);
+    if service.update(cx, |service, cx| service.should_close(window, cx)) {
+        window.remove_window();
+    }
+}
+
 impl Service {
     /// The answer to the window asking whether it may close.
     pub(super) fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -128,6 +137,11 @@ impl Service {
             Step::AskSaveFailed(problem) => ask::save_failed(problem, window, cx),
             Step::AskCannotSave(name) => ask::cannot_save(name, window, cx),
         }
+    }
+
+    /// Whether a close has been asked for and is being worked through.
+    pub(crate) fn is_closing(&self) -> bool {
+        self.closing.window.is_some()
     }
 
     /// What to say while a close waits for control to end.

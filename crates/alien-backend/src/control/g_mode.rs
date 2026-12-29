@@ -41,14 +41,44 @@ impl CoolingControl {
                 BackendError::GModeNeedsKeyboard
             });
         }
-        let written = self.send(Action::GMode(on))?;
+        // Marked first: what was turned on here is turned off with control.
+        state.changes(permit)?.g_mode |= on;
+        let through_manual = !on && self.hold_for_g_mode_off(&mut state);
+        let written = self.send(Action::GMode(on)).inspect_err(|_| {
+            if through_manual {
+                self.release(&mut state);
+            }
+        })?;
         state.changes(permit)?.mode = true;
         if on {
             return judge(written, power_mode, |mode| {
                 mode.raw == PowerMode::G_MODE_RAW
             });
         }
-        self.settle_after_g_mode(&mut state, written)
+        let settled = self.settle_after_g_mode(&mut state, written);
+        // Only a machine still in manual mode needs the helper from here.
+        let stuck = matches!(settled, Err(BackendError::StillInManualMode { .. }));
+        if through_manual && !stuck {
+            self.release(&mut state);
+        }
+        if matches!(&settled, Ok(Readback::Confirmed(mode) | Readback::Differs(mode))
+            if mode.raw != PowerMode::G_MODE_RAW)
+        {
+            state.forget_g_mode_request();
+        }
+        settled
+    }
+
+    /// Call before every command that turns G-mode off. With index 0 stored it
+    /// goes by way of manual mode, so the helper is told first, in case the app
+    /// does not get to the end of it. `true` if the helper was told.
+    pub(super) fn hold_for_g_mode_off(&self, state: &mut State) -> bool {
+        let through_manual = self.backend.g_mode_return_index() == 0;
+        if through_manual {
+            state.manual = true;
+            self.tell_holding(state);
+        }
+        through_manual
     }
 
     fn settle_after_g_mode(

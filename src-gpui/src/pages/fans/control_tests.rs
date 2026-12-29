@@ -7,7 +7,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::{Entity, TestAppContext, VisualTestContext};
 
 use super::Page;
-use super::maximum::flat_out;
+use crate::components::maximum_fans::flat_out;
 use crate::service::{self, Control, Phase, Request};
 
 const DEADLINE: Duration = Duration::from_secs(20);
@@ -68,7 +68,7 @@ fn page(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
     let Some(page) = page else {
         panic!("no page");
     };
-    page.update(cx, |page, _| page.custom_open = true);
+    page.update(cx, |page, cx| page.open_custom(cx));
     cx.run_until_parked();
     (page, cx)
 }

@@ -9,15 +9,20 @@
 //! let readings = service.read(cx).telemetry();
 //! ```
 
+mod apply_profile;
 mod banner;
+mod boost_record;
 mod closing;
 mod config;
 mod control;
 mod draft;
+mod full_gaming;
+pub(crate) mod helper;
 pub mod instance;
 mod lighting;
 pub mod options;
 pub(crate) mod processes;
+mod save_words;
 mod telemetry;
 #[cfg(test)]
 mod tests;
@@ -26,18 +31,21 @@ pub(crate) mod timing;
 use std::sync::Arc;
 
 use alien_backend::{ReadBackend, ThermalWriter};
-use alien_core::{AppSettings, CpuBoostMode, FanSettings, Profiles, SavedCurve, XmpProfile};
+use alien_core::{AppSettings, CpuBoostMode, Profiles, SavedCurve, XmpProfile};
 use alien_store::Store;
 use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task, Window};
 
+pub use apply_profile::{Forecast, PartForecast, PartResult, ProfileApply};
 pub use banner::{banner, has_banner};
+pub(crate) use closing::close_for_real;
 pub use config::ConfigState;
 pub use control::{Control, CurveRefusal, LastWrite, Phase, Setting, WriteOutcome};
 pub use draft::{NameDraft, renamed};
+pub use full_gaming::{FULL_GAMING_CPU_NOTE, FullGaming};
 pub use lighting::Lighting;
 pub use telemetry::Telemetry;
 
-use control::Operation;
+use control::{Operation, Tuning};
 
 /// Something a page asks for. The result shows up in [`Service`]. Every check
 /// is made by the service, whoever sends the request.
@@ -50,13 +58,13 @@ pub enum Request {
     /// Replace the settings in memory. They are saved by themselves. Ignored
     /// while loading, as is the next request.
     ChangeSettings(Box<AppSettings>),
-    /// Replace the profiles and shared fan settings in memory, which wait for
+    /// Replace the profiles in memory, which wait for
     /// [`SaveConfig`](Self::SaveConfig). Apart from the settings, so that a
     /// page with an old copy of one cannot undo a change to the other.
-    ChangeProfiles {
-        profiles: Box<Profiles>,
-        shared_fans: Box<FanSettings>,
-    },
+    ChangeProfiles(Box<Profiles>),
+    /// Replace the user's own fan curves. They are saved by themselves, and
+    /// nothing is applied.
+    ChangeCurves(Vec<SavedCurve>),
     SaveConfig,
     /// A profile name still being typed, or `None` once it is applied or
     /// dropped. It counts as unsaved, and saving on close applies it.
@@ -66,6 +74,8 @@ pub enum Request {
     /// For a file that cannot be used: keep it under another name and save
     /// the configuration in memory in its place.
     KeepOldAndStartNew,
+    /// Close the message that says where the old file went.
+    DismissKeptFile,
     /// Send only from the enable dialog, once the user has confirmed.
     EnableControl,
     /// Also the retry after a disable that failed, and how curves are stopped.
@@ -95,6 +105,14 @@ pub enum Request {
     },
     /// Read the CPU boost mode. It is never polled.
     ReadCpuBoost,
+    /// Use the profile of this name, as it is in memory.
+    ApplyProfile {
+        name: String,
+    },
+    /// G-Mode on and CPU boost Aggressive while plugged in.
+    ApplyFullGaming,
+    /// Put back the boost mode an earlier run changed and never restored.
+    RestoreCpuBoost,
 }
 
 pub struct Service {
@@ -105,10 +123,20 @@ pub struct Service {
     control: Control,
     driver: control::Driver,
     closing: closing::Closing,
+    applying: apply_profile::Applying,
+    full_gaming: full_gaming::FullGamingState,
     config: ConfigState,
     window_visible: bool,
+    read_while_hidden: bool,
     reading: bool,
     polling: Task<()>,
+}
+
+impl Service {
+    /// What control has to say in the banner, if anything.
+    pub(crate) fn control_message(&self) -> Option<String> {
+        control::messages::contents(&self.control).map(|(message, _)| message)
+    }
 }
 
 struct Handle(Entity<Service>);
@@ -121,7 +149,8 @@ pub fn init(store: Option<Store>, cx: &mut App) {
     let backend = crate::backend::backend(cx);
     let writer = crate::backend::writer(cx);
     let processes = crate::backend::processes(cx);
-    let service = cx.new(|cx| Service::new(backend, writer, processes, store, cx));
+    let guardian = crate::backend::take_guardian(cx);
+    let service = cx.new(|cx| Service::new(backend, writer, processes, guardian, store, cx));
     cx.set_global(Handle(service.clone()));
     let sleeping = service.clone();
     cx.on_system_sleep(move |cx| {
@@ -159,7 +188,8 @@ pub fn watch_window(window: &mut Window, cx: &mut App) {
     let service = state(cx);
     let closing = service.clone();
     window.on_window_should_close(cx, move |window, cx| {
-        closing.update(cx, |service, cx| service.should_close(window, cx))
+        !crate::tray::hide_to_icon(window, cx)
+            && closing.update(cx, |service, cx| service.should_close(window, cx))
     });
     window
         .observe_window_visibility(move |visibility, _, cx| {
@@ -174,6 +204,7 @@ impl Service {
         backend: Arc<dyn ReadBackend>,
         writer: Option<Arc<dyn ThermalWriter>>,
         processes: processes::Processes,
+        guardian: Option<helper::Guardian>,
         store: Option<Store>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -184,12 +215,16 @@ impl Service {
             telemetry: Telemetry::default(),
             lighting: Lighting::default(),
             control: Control::default(),
-            driver: control::Driver::new(writer, processes),
+            driver: control::Driver::new(writer, processes, guardian),
             closing: closing::Closing::default(),
+            applying: apply_profile::Applying::default(),
+            full_gaming: full_gaming::FullGamingState::default(),
             window_visible: true,
+            read_while_hidden: false,
             reading: false,
             polling: Task::ready(()),
         };
+        boost_record::keep(&service.driver, service.store.clone());
         service.load_config(cx);
         service
     }
@@ -211,14 +246,17 @@ impl Service {
     }
 
     fn handle(&mut self, request: Request, cx: &mut Context<Self>) {
+        self.interrupt_profile(&request);
+        self.interrupt_full_gaming(&request);
         match request {
-            Request::Refresh => self.read(cx),
+            Request::Refresh => {
+                self.read(cx);
+                self.reread_cpu_boost(cx);
+            }
             Request::ReadLighting => self.read_lighting(cx),
             Request::ChangeSettings(settings) => self.change_settings(*settings, cx),
-            Request::ChangeProfiles {
-                profiles,
-                shared_fans,
-            } => self.change_profiles(*profiles, *shared_fans, cx),
+            Request::ChangeProfiles(profiles) => self.change_profiles(*profiles, cx),
+            Request::ChangeCurves(curves) => self.change_curves(curves, cx),
             Request::SaveConfig => self.save_config(cx),
             Request::NameDraft(draft) => {
                 self.config.set_name_draft(draft);
@@ -226,10 +264,14 @@ impl Service {
             }
             Request::RetrySave => self.retry_save(cx),
             Request::KeepOldAndStartNew => self.keep_old_and_start_new(cx),
+            Request::DismissKeptFile => self.dismiss_kept_file(cx),
             Request::EnableControl => self.enable_control(cx),
             Request::DisableControl => self.push(Operation::Disable, cx),
             Request::ForgetLastWrite => {
                 self.control.forget_last_write();
+                self.control.forget_boost_failure();
+                self.forget_profile_apply();
+                self.forget_full_gaming();
                 cx.notify();
             }
             Request::DismissControlMessage => {
@@ -238,11 +280,16 @@ impl Service {
             }
             Request::ApplyPowerMode { index } => self.push(Operation::PowerMode(index), cx),
             Request::ApplyCurves(curves) => self.apply_curves(&curves, cx),
-            // Not carried out yet.
-            Request::ApplyCpuBoost { .. }
-            | Request::ApplyTcc { .. }
-            | Request::ApplyXmp { .. }
-            | Request::ReadCpuBoost => {}
+            Request::ApplyCpuBoost {
+                plugged_in,
+                on_battery,
+            } => self.apply_cpu_boost(plugged_in, on_battery, cx),
+            Request::ApplyTcc { celsius } => self.apply_tuning(Tuning::Tcc(celsius), cx),
+            Request::ApplyXmp { profile } => self.apply_tuning(Tuning::Xmp(profile), cx),
+            Request::ReadCpuBoost => self.read_cpu_boost(cx),
+            Request::ApplyProfile { name } => self.apply_profile(name, cx),
+            Request::ApplyFullGaming => self.press_full_gaming(cx),
+            Request::RestoreCpuBoost => self.restore_cpu_boost(cx),
         }
     }
 }

@@ -1,8 +1,10 @@
 //! Writes. Nothing here runs unless the user enables them: thermal and power
 //! through [`CoolingControl`], lights through [`LightingControl`].
 
+mod boost_record;
 mod cpu_boost;
 mod fan_loop;
+mod full_gaming;
 mod g_mode;
 mod hurry;
 mod known_modes;
@@ -13,6 +15,7 @@ mod restore;
 mod session;
 #[cfg(test)]
 mod tests;
+mod watch;
 
 use std::time::Duration;
 
@@ -20,6 +23,7 @@ use alien_core::{Machine, ThermalSnapshot, XmpProfile};
 
 use crate::{BackendError, ReadBackend};
 
+pub use boost_record::BoostKeeper;
 pub(crate) use cpu_boost::{PlanAction, Supply};
 pub use cpu_boost::{PlanBoost, PlanWrite};
 pub use fan_loop::{
@@ -37,6 +41,7 @@ pub use measured_modes::codes_on_start;
 pub use permit::{CoolingPermit, OverclockingConfirmer, TccConfirmation, XmpConfirmation};
 pub use restore::{DisableError, DisableReport, ModeSource};
 pub use session::{CoolingControl, EnableError};
+pub use watch::{GivenBack, ManualHold, ManualWatch};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Action {

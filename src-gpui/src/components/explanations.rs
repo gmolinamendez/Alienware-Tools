@@ -8,6 +8,7 @@
 use alien_core::PowerMode;
 
 pub mod overview {
+    pub const SENSOR_LIST: &str = "Shows or hides the temperature of every sensor, hottest first.";
     /// One text for all three tiles: the sensor in a place is not always the
     /// processor or graphics card.
     pub const TEMPERATURE: &str =
@@ -28,12 +29,13 @@ pub mod overview {
         "The speed of the fastest fan, in turns per minute. Faster fans are usually louder.";
     pub const TEMPERATURE_HISTORY: &str =
         "Recent temperatures of each sensor. Use it to see if heat is rising or falling.";
-    pub const POWER_MODE: &str =
-        "The setting that balances speed, heat and fan noise. This page only shows it.";
     pub const G_MODE: &str =
         "The computer's maximum setting: fans at full speed and faster performance. It is loud.";
-    pub const FAN: &str = "How fast this fan spins. A percentage compares it with the highest \
-                           speed the computer reports, and can pass 100.";
+    pub const FAN: &str = "How fast this fan spins. The BIOS lists a lower speed than these \
+                           fans can reach, so full speed can read above it. The app never asks \
+                           for more than 100 % fan power.";
+    pub const LIGHT_DEVICES: &str =
+        "How many lighting devices the app found. One device can hold many lights.";
     pub const OPEN_FANS: &str = "Goes to the Fans page. Nothing on the computer changes.";
     pub const OPEN_LIGHTING: &str = "Goes to the Lighting page. The lights do not change.";
     pub const DETECT_LIGHTS: &str = "Looks for lighting devices again.";
@@ -65,6 +67,21 @@ pub fn power_mode(raw: u8) -> &'static str {
     }
 }
 
+/// For the four big choices: more than the sentence on each card says. They
+/// are read on the Fans page and on Overview.
+pub mod choices {
+    pub const QUIET: &str =
+        "Asks the computer to keep fan noise low. Heavy work can take longer. You confirm first.";
+    pub const BALANCED: &str =
+        "The everyday setting: the computer decides how fast the fans spin. You confirm first.";
+    pub const FULL_GAMING: &str = "Turns G-Mode on, runs the fans at the highest speed and sets \
+                                   the CPU boost to Aggressive. Choosing another button puts the \
+                                   old CPU setting back. You confirm first.";
+    pub const MAXIMUM_FANS: &str = "Holds every fan at full speed until you pick something else \
+                                    or turn control off. Loud. You confirm first.";
+    pub const CUSTOM: &str = "Goes to the detailed settings. That alone changes nothing.";
+}
+
 /// For the Fans page, design section 4.2.
 pub mod fans {
     pub const POWER_MODE_LIST: &str =
@@ -74,6 +91,8 @@ pub mod fans {
     pub const RENAME_POWER_MODE: &str =
         "Gives this power mode your own name. Only the name changes.";
     pub const FAN_LIST: &str = "Picks which fan you are editing.";
+    pub const SENSOR_LIST: &str =
+        "Shows every temperature sensor, or only those that drive this fan.";
     pub const SENSOR_DRIVES_FAN: &str =
         "Lets this temperature control the fan. With several, the highest boost wins.";
     pub const RENAME_SENSOR: &str =
@@ -86,9 +105,13 @@ pub mod fans {
         "The fan boost at this temperature. Higher usually means louder and cooler.";
     pub const ADD_POINT: &str = "Adds a point to the curve.";
     pub const REMOVE_POINT: &str = "Removes this point from the curve.";
+    pub const APPLY_MODE: &str = "Uses the power mode you picked, after you confirm.";
+    pub const EDIT_CURVE: &str = "Shows this sensor's curve, so that you can change it.";
+    pub const COPY_TO_ALL: &str = "Gives every other fan the same sensors and curves as this one.";
     pub const UNDO: &str = "Takes back your last change to the curve.";
     pub const REDO: &str = "Puts back the change you took back.";
-    pub const REVERT: &str = "Drops your unapplied changes to the curve.";
+    pub const REVERT: &str =
+        "Puts this curve back to how it was when you opened the app. You are asked first.";
     pub const APPLY_CURVE: &str =
         "Sends the curve to the computer after you confirm. Fan noise and temperature can change.";
     pub const CLEAR_CURVES: &str = "Removes every curve of this fan after you confirm.";
@@ -138,6 +161,8 @@ pub mod lighting {
         "Picks the power button colour for when the computer is plugged in.";
     pub const POWER_ON_BATTERY: &str = "Picks the power button colour for battery power.";
     pub const APPLY_TO_POWER: &str = "Sets these two colours on the power button.";
+    pub const POWER_LIGHT: &str =
+        "The power button light. Its colours are picked separately, under Power button.";
 }
 
 /// For the Profiles page, design sections 1.3 and 4.4.
@@ -150,7 +175,8 @@ pub mod profiles {
     pub const PRIORITY: &str = "Marks this as the priority profile.";
     pub const DIM_LIGHTS: &str = "Makes the lights darker while this profile is used.";
     pub const SOFTWARE_EFFECTS: &str = "Allows effects run by the app while this profile is used.";
-    pub const KEEP_FAN_SETTINGS: &str = "Saves fan settings as part of this profile.";
+    pub const KEEP_CHOICE: &str =
+        "Keeps this choice in the profile. The computer does not change now.";
     pub const REFRESH_RATE: &str = "The screen refresh rate used with this profile.";
     pub const TRIGGERS: &str =
         "Chooses when this profile turns on, for example on battery or with an app.";
@@ -160,9 +186,11 @@ pub mod profiles {
     pub const DEVICE_EFFECTS: &str = "Effects the keyboard runs on its own with this profile.";
     pub const PROFILE: &str = "Shows what this profile holds. It does not use the profile.";
     pub const NAME: &str = "The name of this profile. Press Enter or leave the field to rename it.";
+    pub const USE_PROFILE: &str =
+        "Writes this profile's power mode and cooling to the computer. You are asked first.";
+    pub const USE_FANS_CURVES: &str = "Deletes the curves this profile keeps. You are asked first.";
     pub const PLUGGED_IN: &str =
         "The power mode this profile keeps for when the computer is plugged in.";
-    pub const ON_BATTERY: &str = "The power mode this profile keeps for battery power.";
     pub const RESET_LIGHTS: &str =
         "Removes the light colours this profile keeps. You are asked first.";
     pub const SAVE: &str = "Writes your changes to the settings file, so they are there next time.";

@@ -93,9 +93,9 @@ fn nothing_is_written_after_control_is_turned_off() -> TestResult {
 }
 
 #[test]
-fn the_power_warning_names_both_stored_colours() -> TestResult {
-    let stored = "Plugged in: #010203. On battery: #040506. The device uses these for charging, \
-                  sleep and low battery too. This is saved in the device and stays after a restart.";
+fn the_power_warning_says_the_colours_stay_in_the_device() -> TestResult {
+    let stored = "The device uses these colours for charging, sleep and low battery too. \
+                  This is saved in the device and stays after a restart.";
     let charging = " While charging, the battery colour can look different on this device.";
 
     assert_eq!(power_button_warning(&chain(&colours())?, Some(3))?, stored);

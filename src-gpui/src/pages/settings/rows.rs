@@ -10,6 +10,12 @@ const FORCED_CONTROL_LOCK: Need = Need::Locked(
 
 pub(super) const APPLICATION: &[Row] = &[
     switch(
+        "Keep running next to the clock when I close the window",
+        "To close the app completely, right-click the icon and choose Exit.",
+        Need::Nothing,
+        Toggle::KeepRunning,
+    ),
+    switch(
         "Start with Windows",
         "Open the app when you sign in.",
         Need::Nothing,
@@ -94,11 +100,11 @@ pub(super) const COOLING: &[Row] = &[
     .not_yet(),
     switch(
         "Overclocking controls",
-        "Show TCC and XMP on the Fans tab. Each change still asks for confirmation.",
-        Need::Fans,
+        "Shows the CPU temperature limit and the memory profile on the Fans page. For experienced \
+         users. Each change asks first.",
+        Need::Overclocking,
         Toggle::Overclocking,
-    )
-    .not_yet(),
+    ),
 ];
 
 pub(super) const LIGHTING: &[Row] = &[

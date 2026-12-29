@@ -11,7 +11,9 @@ mod settings;
 mod telemetry;
 mod units;
 
-pub use control::{CpuBoost, CpuBoostMode, Readback, XmpProfile};
+pub use control::{
+    BoostChange, BoostRecord, BoostReturn, CpuBoost, CpuBoostMode, Readback, XmpProfile,
+};
 pub use error::UnitError;
 pub use fan_curve::{
     CurveEditor, CurveError, CurvePoint, FanCurve, MAX_BOOST, MAX_TEMPERATURE, highest_boost,
@@ -22,9 +24,9 @@ pub use lighting::{
 };
 pub use power_modes::{Machine, RememberedModes};
 pub use profile::{
-    AppConfig, ApplicationPath, Applications, CurveData, FanSettings, LightSetting,
+    AppConfig, ApplicationPath, Applications, CoolingChoice, CurveData, FanSettings, LightSetting,
     MAX_APPLICATIONS, MAX_PATH_CHARACTERS, PowerModes, Profile, ProfileError, ProfileLights,
-    Profiles, SavedCurve, TriggerError, Triggers,
+    Profiles, SavedCurve, TriggerError, Triggers, flat_out,
 };
 pub use sensors::{FeaturedSensor, SensorKind, featured_sensors};
 pub use settings::{

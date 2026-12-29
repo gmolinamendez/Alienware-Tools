@@ -9,14 +9,18 @@ use std::thread;
 use std::time::Duration;
 
 use alien_backend::{
-    CoolingControl, DisableError, LoopEvent, LoopExit, LoopReport, Restore, ThermalWriter,
+    BackendError, CoolingControl, DisableError, LoopEvent, LoopExit, LoopReport, Restore,
+    ThermalWriter,
 };
 use alien_core::{CurveData, Machine, SavedCurve};
 use gpui_kit::{AppContext as _, Context, Task};
 
-use super::session::{Disabled, Operation, Report, Session};
+mod boost;
+
+use super::session::{Disabled, Operation, Report, Session, Tuning};
 use super::{LastWrite, Setting, WriteOutcome, plan};
 use crate::service::Service;
+use crate::service::helper::Guardian;
 use crate::service::processes::Processes;
 use crate::service::timing;
 
@@ -25,8 +29,9 @@ const LOOP_REPORTS_EVERY: Duration = Duration::from_millis(200);
 
 const NOT_AVAILABLE: &str = "Cooling control is not available.";
 const OTHER_COPY: &str = "Another copy of the app may be running, so control stays off.";
-const NOT_MONITORING: &str = "Turn monitoring on first.";
+pub(super) const NOT_MONITORING: &str = "Turn monitoring on first.";
 const STILL_LOADING: &str = "The settings are still loading.";
+const OVERCLOCKING_OFF: &str = "Overclocking controls are off in Settings";
 
 #[derive(Default)]
 pub(in crate::service) struct Driver {
@@ -58,11 +63,13 @@ impl Driver {
     pub(in crate::service) fn new(
         backend: Option<Arc<dyn ThermalWriter>>,
         processes: Processes,
+        guardian: Option<Guardian>,
     ) -> Self {
         let sleeps = Arc::<AtomicU64>::default();
         // A registry read on the real computer: quick enough for the UI thread.
         let machine = backend.as_ref().and_then(|backend| backend.machine());
-        let session = backend.map(|backend| Session::new(backend, processes, sleeps.clone()));
+        let session =
+            backend.map(|backend| Session::new(backend, processes, guardian, sleeps.clone()));
         let cooling = session.as_ref().map(Session::cooling);
         Self {
             session: session.map(|session| Arc::new(Mutex::new(session))),
@@ -72,6 +79,25 @@ impl Driver {
             machine,
             ..Self::default()
         }
+    }
+
+    pub(in crate::service) fn drop_queued_full_gaming(&mut self) {
+        self.queue
+            .retain(|(operation, _)| !matches!(operation, Operation::FullGaming));
+    }
+
+    pub(in crate::service) fn forget_pending_curves(&mut self) {
+        self.curves_pending = None;
+    }
+
+    /// Whether there is anything to write with.
+    pub(in crate::service) fn available(&self) -> bool {
+        self.session.is_some()
+    }
+
+    /// Only the service's own control writes the boost mode.
+    pub(in crate::service) fn cooling(&self) -> Option<&Arc<CoolingControl>> {
+        self.cooling.as_ref()
     }
 
     /// What the saved power modes are kept for, if it can be told.
@@ -96,6 +122,13 @@ fn locked(session: &Mutex<Session>) -> MutexGuard<'_, Session> {
 impl Service {
     pub(in crate::service) fn set_single_copy(&mut self) {
         self.driver.single_copy = true;
+    }
+
+    /// Why control cannot be turned on now. `None` once it is on, so that the
+    /// way back is never locked.
+    pub fn turn_on_blocked(&self) -> Option<&'static str> {
+        let monitoring = self.config.config().settings.monitoring.enabled;
+        (self.control.phase() == super::Phase::Off && !monitoring).then_some(NOT_MONITORING)
     }
 
     pub(in crate::service) fn enable_control(&mut self, cx: &mut Context<Self>) {
@@ -139,6 +172,23 @@ impl Service {
                 self.control.last_write = Some(curves_write(WriteOutcome::CurvesRefused(refusal)))
             }
         }
+        cx.notify();
+    }
+
+    /// The setting is checked as it is now, not as control was enabled with.
+    pub(in crate::service) fn apply_tuning(&mut self, tuning: Tuning, cx: &mut Context<Self>) {
+        if self.config.config().settings.cooling.overclocking_controls {
+            self.push(Operation::Tune(tuning), cx);
+            return;
+        }
+        let setting = match tuning {
+            Tuning::Tcc(_) => Setting::Tcc,
+            Tuning::Xmp(_) => Setting::Xmp,
+        };
+        self.control.wrote(LastWrite {
+            setting,
+            outcome: WriteOutcome::NotStarted(OVERCLOCKING_OFF.to_owned()),
+        });
         cx.notify();
     }
 
@@ -187,6 +237,7 @@ impl Service {
                     service.take_in(report, cx);
                 } else {
                     service.control.settle();
+                    service.advance_profile(cx);
                 }
                 service.run_next(cx);
                 service.continue_closing(cx);
@@ -201,7 +252,10 @@ impl Service {
         let control = &mut self.control;
         control.expect_mode(&report);
         control.enabled = report.enabled;
+        control.guarded = report.guarded;
         control.curves_running = report.curves_running;
+        let restored = report.disabled.is_some();
+        let boost_changed = report.boost_changed;
         if report.start_problem.is_some() {
             control.start_problem = report.start_problem;
         }
@@ -233,8 +287,33 @@ impl Service {
             control.last_write = None;
         }
         if let Some(write) = report.write {
-            self.driver.mode_pending = false;
-            control.last_write = Some(write);
+            // Another setting says nothing about a mode still on its way.
+            if matches!(write.setting, Setting::PowerMode | Setting::Curves) {
+                self.driver.mode_pending = false;
+            }
+            if let WriteOutcome::Failed(error) = &write.outcome
+                && let BackendError::TccOutOfRange { min, max } = **error
+            {
+                control.tcc_range = Some((min, max));
+            }
+            control.wrote(write);
+        }
+        match report.boost_left {
+            // Put back: nothing to announce, only an earlier failure to drop.
+            Some(write) if matches!(write.outcome, WriteOutcome::Confirmed) => {
+                control.forget_boost_failure();
+            }
+            Some(write) => control.wrote(write),
+            None => {}
+        }
+        if report.full_gaming.is_some() {
+            control.full_gaming = report.full_gaming;
+        }
+        if report.curves_running || !report.enabled {
+            // A loop holds the state, so the question waits; off has none.
+            control.g_mode_problem.take_if(|_| !report.enabled);
+        } else {
+            control.g_mode_problem = report.g_mode_problem;
         }
         if let Some(events) = report.events {
             self.driver.events = Some(events);
@@ -248,6 +327,11 @@ impl Service {
         self.give_up_on_the_mode();
         self.control.settle();
         self.remember_modes(remembered, cx);
+        // Turning control off puts the old values back.
+        if restored || boost_changed {
+            self.reread_cpu_boost(cx);
+        }
+        self.advance_profile(cx);
     }
 
     fn watch_loop(&mut self, cx: &mut Context<Self>) {
@@ -294,6 +378,7 @@ impl Service {
             Err(TryRecvError::Disconnected) => self.ending_lost(),
             Err(TryRecvError::Empty) => return,
         }
+        self.advance_profile(cx);
         cx.notify();
     }
 
@@ -341,6 +426,7 @@ impl Service {
             }
             LoopEvent::Ended(report) => self.loop_ended(report, cx),
         }
+        self.advance_profile(cx);
     }
 
     fn loop_ended(&mut self, report: LoopReport, cx: &mut Context<Self>) {
@@ -414,7 +500,10 @@ impl Service {
                 self.control.ending = false;
                 self.take_in(report, cx);
             }
-            Err(RecvTimeoutError::Disconnected) => self.ending_lost(),
+            Err(RecvTimeoutError::Disconnected) => {
+                self.ending_lost();
+                self.advance_profile(cx);
+            }
             Err(RecvTimeoutError::Timeout) => {
                 self.driver.late = Some(received);
                 self.watch_loop(cx);
@@ -437,6 +526,12 @@ impl Service {
         self.control.settle();
         self.driver.late = Some(received);
         self.watch_loop(cx);
+    }
+
+    /// Tells whether the session is free, also from inside a backend call.
+    pub(in crate::service) fn session_probe(&self) -> Option<impl Fn() -> bool + Send + use<>> {
+        let session = self.driver.session.clone()?;
+        Some(move || session.try_lock().is_ok())
     }
 
     /// Holds the session, as a slow vendor tool would, until the returned
@@ -474,12 +569,13 @@ impl super::Control {
     /// A success from before says nothing about a computer control has left.
     /// A failure stays, also when it is what ended control.
     fn disabled(&mut self, result: Disabled) {
-        if let Some(LastWrite {
-            outcome: WriteOutcome::Confirmed,
-            ..
-        }) = self.last_write
-        {
-            self.last_write = None;
+        // The boost mode is put back too. The guarded values stay as set.
+        for write in [&mut self.last_write, &mut self.boost_write] {
+            write.take_if(|write| matches!(write.outcome, WriteOutcome::Confirmed));
+        }
+        // Turning control off put the boost mode back.
+        if result.is_ok() {
+            self.forget_boost_failure();
         }
         self.stuck = match &result {
             Err(alien_backend::DisableError::StillInManualMode { fans_at_full }) => {

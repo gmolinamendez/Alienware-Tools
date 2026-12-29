@@ -11,13 +11,13 @@ mod session;
 
 use std::collections::BTreeMap;
 
-use alien_backend::{DisableError, DisableReport, LoopExit, codes_on_start};
-use alien_core::PowerMode;
+use alien_backend::{BackendError, DisableError, DisableReport, LoopExit, codes_on_start};
+use alien_core::{BoostReturn, CpuBoost, PowerMode, SavedCurve, ThermalSnapshot};
 
-use super::Service;
+use super::{PartResult, Service};
 pub(super) use driver::Driver;
 pub use outcome::{CurveRefusal, LastWrite, Setting, WriteOutcome};
-pub(super) use session::Operation;
+pub(super) use session::{Operation, Tuning};
 
 /// Where cooling control stands. It is never enabled when the app starts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -78,6 +78,14 @@ impl Service {
     }
 }
 
+/// Why `curves` could not be started on what `snapshot` shows.
+pub(super) fn curve_refusal(
+    curves: &[SavedCurve],
+    snapshot: &ThermalSnapshot,
+) -> Option<CurveRefusal> {
+    plan::plan(curves, Some(snapshot)).err()
+}
+
 #[derive(Debug, Default)]
 pub struct Control {
     phase: Phase,
@@ -91,7 +99,16 @@ pub struct Control {
     return_mode: Option<u8>,
     start_problem: Option<String>,
     disable_result: Option<Result<DisableReport, DisableError>>,
+    /// Of the power mode or the curves, which the pages report together. Each
+    /// other setting has its own slot, so that it cannot hide this one.
     last_write: Option<LastWrite>,
+    /// How the writes of the latest Full Gaming went, until the service
+    /// takes them.
+    full_gaming: Option<(PartResult, PartResult)>,
+    g_mode_problem: Option<String>,
+    tcc_write: Option<LastWrite>,
+    xmp_write: Option<LastWrite>,
+    boost_write: Option<LastWrite>,
     tcc_range: Option<(u8, u8)>,
     /// An old app was running when the loop ended.
     old_app_running: bool,
@@ -102,6 +119,7 @@ pub struct Control {
     modes_seeded: bool,
     /// A session holds control, so writes are allowed.
     enabled: bool,
+    guarded: bool,
     /// Manual mode could not be left. Holds whether the fans are at full.
     stuck: Option<Option<bool>>,
     /// The app last left the machine in a normal power mode, control on.
@@ -111,6 +129,14 @@ pub struct Control {
     /// How many reports said the app wrote the mode. A reading started before
     /// the latest of them says nothing about the machine now.
     mode_writes: u64,
+    /// A CPU boost write runs, beside whatever [`in_flight`](Self::in_flight)
+    /// says.
+    boost_writing: bool,
+    boost_reading: bool,
+    /// Asked for while it could not be read.
+    boost_wanted: bool,
+    cpu_boost: Option<Result<CpuBoost, BackendError>>,
+    boost_unrestored: Option<BoostReturn>,
 }
 
 impl Control {
@@ -118,9 +144,32 @@ impl Control {
         self.phase
     }
 
+    /// Whether the temperature limit and the memory profile can be written:
+    /// only if overclocking controls were on when control was turned on.
+    pub fn guarded_writes(&self) -> bool {
+        self.guarded
+    }
+
     /// Whether a request is being carried out. It can take minutes.
     pub fn in_flight(&self) -> bool {
         self.in_flight
+    }
+
+    /// Whether a CPU boost write runs. Turning control off stays possible.
+    pub fn boost_writing(&self) -> bool {
+        self.boost_writing
+    }
+
+    /// The CPU boost mode as last read, once it was asked for with
+    /// [`ReadCpuBoost`](super::Request).
+    pub fn cpu_boost(&self) -> Option<&Result<CpuBoost, BackendError>> {
+        self.cpu_boost.as_ref()
+    }
+
+    /// Whether, when last read, the active power plan still held a boost mode
+    /// that an earlier run set and never put back.
+    pub fn boost_unrestored(&self) -> Option<BoostReturn> {
+        self.boost_unrestored
     }
 
     /// Whether the app is holding the fans on curves.
@@ -179,6 +228,13 @@ impl Control {
         self.last_write = None;
     }
 
+    /// A boost mode that failed is about an earlier action. Only a new one
+    /// forgets it: between the steps of one action it still has to be said.
+    pub(super) fn forget_boost_failure(&mut self) {
+        self.boost_write
+            .take_if(|write| !matches!(write.outcome, WriteOutcome::Confirmed));
+    }
+
     pub(super) fn dismiss(&mut self) {
         if std::mem::take(&mut self.manual_not_ours) {
             self.expects_normal = false;
@@ -190,6 +246,7 @@ impl Control {
     /// What the app itself just did decides which mode to expect.
     fn expect_mode(&mut self, report: &session::Report) {
         let wrote_mode = report.leaving
+            || report.full_gaming.is_some()
             || report.plan.is_some()
             || report.disabled.is_some()
             || matches!(
@@ -244,8 +301,38 @@ impl Control {
         }
     }
 
+    /// Why G-Mode could not be turned on, as far as control has asked.
+    pub(super) fn g_mode_problem(&self) -> Option<&str> {
+        self.g_mode_problem.as_deref()
+    }
+
+    pub(super) fn take_full_gaming(&mut self) -> Option<(PartResult, PartResult)> {
+        self.full_gaming.take()
+    }
+
+    /// Of the power mode or the curves.
     pub fn last_write(&self) -> Option<&LastWrite> {
         self.last_write.as_ref()
+    }
+
+    pub fn last_write_of(&self, setting: Setting) -> Option<&LastWrite> {
+        let write = match setting {
+            Setting::PowerMode | Setting::Curves => &self.last_write,
+            Setting::Tcc => &self.tcc_write,
+            Setting::Xmp => &self.xmp_write,
+            Setting::CpuBoost => &self.boost_write,
+        };
+        write.as_ref().filter(|write| write.setting == setting)
+    }
+
+    fn wrote(&mut self, write: LastWrite) {
+        let slot = match write.setting {
+            Setting::PowerMode | Setting::Curves => &mut self.last_write,
+            Setting::Tcc => &mut self.tcc_write,
+            Setting::Xmp => &mut self.xmp_write,
+            Setting::CpuBoost => &mut self.boost_write,
+        };
+        *slot = Some(write);
     }
 
     /// The lowest and highest temperature limit, known once the tool has

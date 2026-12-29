@@ -12,6 +12,20 @@ $PackageFiles = @(
     'THIRD-PARTY-NOTICES.txt', 'README.txt', 'install.ps1', 'uninstall.ps1', 'common.ps1'
 )
 
+# The owner's public key for updates, as 64 hexadecimal digits.
+# No file means a release that cannot update itself. A file that is there must be right.
+function Test-UpdateKey([string]$path) {
+    if (-not (Test-Path -LiteralPath $path)) { return $false }
+    Assert-PublicKey $path
+    return $true
+}
+
+function Assert-PublicKey([string]$path) {
+    if (-not (Test-Path -LiteralPath $path) -or (Get-Content -Raw -LiteralPath $path).Trim() -notmatch '^[0-9a-fA-F]{64}$') {
+        throw "a release needs the public key for updates in $path. It is not there, or is not 64 hexadecimal digits."
+    }
+}
+
 # Not Get-FileHash: it is missing when this shell was started from PowerShell 7.
 function Get-Sha256([string]$path) {
     $stream = [IO.File]::OpenRead($path)
@@ -54,6 +68,16 @@ function Assert-NotRunning {
         if (Get-Process -Name $name -ErrorAction SilentlyContinue) {
             throw "$name.exe is running. Close Alienware Tools, or the program that started $name, and run this again."
         }
+    }
+}
+
+# A copy made by the setup program has its own uninstaller and its entry in Windows Settings. The
+# scripts would take away the first and leave the second, so they keep off it.
+$SetupKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{8E0B7C52-3F4A-4B8E-9D55-2A6C1E7F4B19}_is1'
+
+function Assert-NotFromSetup {
+    if (Test-Path -LiteralPath $SetupKey) {
+        throw 'Alienware Tools was installed by alienware-tools-setup.exe. To update it, run the newer setup. To remove it, use Windows Settings > Apps.'
     }
 }
 

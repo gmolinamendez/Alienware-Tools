@@ -7,13 +7,14 @@ mod apply;
 mod choice_stuck_tests;
 #[cfg(test)]
 mod choice_tests;
-mod choices;
 #[cfg(test)]
 mod control_tests;
 mod draft;
 #[cfg(test)]
 mod first_version_tests;
 mod geometry;
+#[cfg(test)]
+mod hover_tests;
 mod maximum;
 mod menu_item;
 mod modes;
@@ -21,8 +22,9 @@ mod overclocking;
 mod paint;
 mod plot;
 mod processor;
-mod result;
+mod saved;
 mod side;
+mod summary;
 #[cfg(test)]
 mod tab_tests;
 mod table;
@@ -39,20 +41,20 @@ use std::time::Duration;
 
 use super::age;
 
-use alien_backend::{BackendError, ReadBackend};
-use alien_core::{Capabilities, CpuBoost, CurvePoint, ThermalSnapshot};
-use gpui_kit::prelude::*;
+use alien_backend::BackendError;
+use alien_core::{Capabilities, CurvePoint, ThermalSnapshot};
 use gpui_kit::{
-    App, Bounds, Context, FocusHandle, Hsla, Pixels, ScrollHandle, Subscription, Task, Window,
+    App, Bounds, Context, Entity, FocusHandle, Hsla, Pixels, ScrollHandle, Subscription, Task,
+    Window,
 };
 
-use crate::backend::backend;
+use crate::choice_panel::{ChoicePanel, Custom};
 use crate::components::confirm::{Confirmation, confirm};
 use crate::components::reveal::Reveal;
-use crate::components::simple_choices::SimpleChoice;
 use crate::service::{self, Request};
 use crate::theme;
 use draft::{Draft, Refusal};
+use gpui_kit::AppContext as _;
 use menu_item::ModeItem;
 use modes::ModeMenu;
 use overclocking::Overclocking;
@@ -70,8 +72,6 @@ struct Data {
 }
 
 pub struct Page {
-    /// Only for the CPU boost mode. Readings come from the service.
-    backend: Arc<dyn ReadBackend>,
     /// The last good read, kept when a later one fails.
     data: Option<Rc<Data>>,
     failure: Option<Arc<BackendError>>,
@@ -84,20 +84,17 @@ pub struct Page {
     maxima: Vec<Option<f32>>,
     _age_check: Task<()>,
     draft: Draft,
+    /// Whether the saved curves are in the draft.
+    restored: bool,
+    /// What could not be put back, as said on the page.
+    not_restored: Vec<saved::Problem>,
     /// Power state picked in the mode bar. Nothing is applied.
     chosen_state: Option<usize>,
     mode_menu: Option<ModeMenu>,
     curves_ran: bool,
     own_curves_shown: bool,
-    /// A choice waiting for control to be on.
-    pending: Option<SimpleChoice>,
-    /// The card behind the latest write, so that its result carries its name.
-    pressed: Option<SimpleChoice>,
-    was_on: bool,
-    /// Off while the app cannot write what the card holds.
-    shows_overclocking: bool,
-    /// Whether the rest of the page, under "Custom", is shown.
-    custom_open: bool,
+    /// The four choices at the top.
+    choices: Entity<ChoicePanel>,
     columns: Vec<Column>,
     /// Why the last edit did nothing.
     notice: Option<Refusal>,
@@ -106,12 +103,11 @@ pub struct Page {
     drag: Option<Drag>,
     table_scroll: ScrollHandle,
     reveal: Reveal,
+    /// Whether the list shows every sensor, kept while the app runs.
+    sensors_open: bool,
     hover: Option<CurvePoint>,
     /// Plugged in and on battery. Built by the first draw with data.
     boost_menus: Option<[Menu<ModeItem>; 2]>,
-    /// Read when the page opens, after a change and on Refresh, never on a
-    /// poll: it starts a process. Without it the rest of the page still works.
-    boost: Option<Result<CpuBoost, BackendError>>,
     control_busy: bool,
     _service_changed: Subscription,
     overclocking: Overclocking,
@@ -132,7 +128,6 @@ impl Page {
             }
         });
         let mut page = Self {
-            backend: backend(cx),
             data: None,
             failure: None,
             reads: 0,
@@ -141,15 +136,13 @@ impl Page {
             maxima: Vec::new(),
             _age_check: age_check,
             draft: Draft::default(),
+            restored: false,
+            not_restored: Vec::new(),
             chosen_state: None,
             mode_menu: None,
             curves_ran: false,
             own_curves_shown: false,
-            pending: None,
-            pressed: None,
-            was_on: false,
-            shows_overclocking: false,
-            custom_open: false,
+            choices: cx.new(|cx| ChoicePanel::new(Custom::Here, cx)),
             columns: Vec::new(),
             notice: None,
             plot_focus: cx.focus_handle().tab_stop(true),
@@ -157,15 +150,17 @@ impl Page {
             drag: None,
             table_scroll: ScrollHandle::new(),
             reveal: Reveal::default(),
+            sensors_open: false,
             hover: None,
             boost_menus: None,
-            boost: None,
             control_busy: false,
             _service_changed: service_changed,
             overclocking: Overclocking::default(),
         };
         page.follow(cx);
-        page.read_boost(cx);
+        // Never polled: it starts a process. The service reads it again after
+        // a change.
+        service::send(Request::ReadCpuBoost, cx);
         page
     }
 
@@ -197,18 +192,16 @@ impl Page {
         // The page opens on the user's own curves; it can be closed again.
         let control = service.control();
         let own_curves = control.curves_confirmed() && !control.fans_at_full();
+        let busy = control.in_flight();
         if own_curves && !self.own_curves_shown {
-            self.custom_open = true;
+            self.choices
+                .update(cx, |choices, cx| choices.show_custom(cx));
         }
         self.own_curves_shown = running && (self.own_curves_shown || own_curves);
-        let busy = service.control().in_flight();
         // Something was just applied or put back.
         if std::mem::replace(&mut self.control_busy, busy) && !busy {
             service::send(Request::Refresh, cx);
-            self.read_boost(cx);
         }
-        self.forget_press_when_off(cx);
-        self.apply_pending(cx);
         cx.notify();
     }
 
@@ -220,26 +213,12 @@ impl Page {
         }
     }
 
-    fn read_boost(&mut self, cx: &mut Context<Self>) {
-        let backend = self.backend.clone();
-        let read = cx.background_spawn(async move { backend.cpu_boost() });
-        cx.spawn(async move |page, cx| {
-            let boost = read.await;
-            // The page is gone if the window closed.
-            let _ = page.update(cx, |page, cx| {
-                page.boost = Some(boost);
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
     fn record_maxima(&mut self, snapshot: &ThermalSnapshot) {
         self.maxima.resize(snapshot.temperatures.len(), None);
         for (maximum, sensor) in self.maxima.iter_mut().zip(&snapshot.temperatures) {
             *maximum = (*maximum)
                 .into_iter()
-                .chain(sensor.degrees())
+                .chain(sensor.shown_degrees())
                 .reduce(f32::max);
         }
     }
@@ -263,6 +242,7 @@ impl Page {
     ) {
         self.drag = None;
         self.notice = result.err();
+        self.keep_curves(cx);
         self.sync_table(window, cx);
         // The first child of the table is the column of labels.
         self.table_scroll.scroll_to_item(self.draft.point + 1);

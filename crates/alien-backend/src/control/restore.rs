@@ -80,7 +80,20 @@ impl CoolingControl {
         mut state: MutexGuard<'_, State>,
         restore_previous_mode: bool,
     ) -> Result<DisableReport, DisableError> {
-        let state = &mut *state;
+        self.tell_holding(&state);
+        let restored = self.undo(&mut state, restore_previous_mode);
+        match restored {
+            Ok(_) => self.release(&mut state),
+            Err(_) => self.tell_waiting(&state),
+        }
+        restored
+    }
+
+    fn undo(
+        &self,
+        state: &mut State,
+        restore_previous_mode: bool,
+    ) -> Result<DisableReport, DisableError> {
         let Some(changes) = &state.changes else {
             return Ok(DisableReport::default());
         };
@@ -163,14 +176,30 @@ impl CoolingControl {
         let restores = restore_previous && changes.mode;
         let mut current = self.current_mode();
         let mut applied = None;
-        if restores && current == Some(PowerMode::G_MODE_RAW) && previous != PowerMode::G_MODE_RAW {
+        // G-mode that was asked for here goes with control, whatever the
+        // setting says, unless it is also the mode to return to.
+        let to_leave = restores || changes.g_mode;
+        let was_on_before = restores && previous == PowerMode::G_MODE_RAW;
+        if to_leave && !was_on_before && current == Some(PowerMode::G_MODE_RAW) {
             let capabilities = changes.capabilities;
             if !self.can_leave_g_mode(state, capabilities) {
                 return ModeOutcome::NeedsKeyboard;
             }
+            let through_manual = self.hold_for_g_mode_off(state);
             // A failure shows in the read-back.
             let _ = self.send(Action::GMode(false));
             current = self.current_mode();
+            // Still on: the restore setting must not turn that into success.
+            // An unreadable mode is not that: it counts as manual below.
+            if current == Some(PowerMode::G_MODE_RAW) {
+                if through_manual {
+                    self.release(state);
+                }
+                return ModeOutcome::Failed;
+            }
+            if current.is_some() {
+                state.forget_g_mode_request();
+            }
             if current == Some(previous) {
                 applied = Some((previous, ModeSource::Previous));
             }
@@ -204,6 +233,7 @@ impl CoolingControl {
     }
 
     pub(super) fn settled_power_mode(&self) -> Option<PowerMode> {
+        self.tell_working();
         self.backend.settled_snapshot().ok()?.power_mode
     }
 

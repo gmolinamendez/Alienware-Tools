@@ -42,6 +42,8 @@ pub enum Need {
     Fans,
     Lights,
     Administrator,
+    /// A temperature limit or a memory profile that can be set.
+    Overclocking,
     /// Kept locked whatever the hardware says, for the given reason.
     Locked(&'static str),
 }
@@ -50,6 +52,8 @@ pub enum Need {
 pub struct Hardware {
     pub fans: FanSide,
     pub lights: LightSide,
+    /// The computer has a temperature limit or a memory profile to set.
+    pub overclocking: bool,
 }
 
 impl FanSide {
@@ -93,7 +97,14 @@ impl Hardware {
             (None, Some(inventory)) => LightSide::from_probe(Ok(inventory)),
             (None, None) => LightSide::Probing,
         };
-        Self { fans, lights }
+        let overclocking = telemetry
+            .capabilities()
+            .is_some_and(|capabilities| capabilities.tcc || capabilities.xmp);
+        Self {
+            fans,
+            lights,
+            overclocking,
+        }
     }
 
     /// The reason to show on a locked row, or `None` if it can be changed.
@@ -116,6 +127,12 @@ impl Hardware {
                 FanSide::Unavailable => Some(NOT_RUNNING),
                 FanSide::Failed => Some(UNREADABLE),
             },
+            Need::Overclocking => match self.fans {
+                FanSide::Ready if self.overclocking => None,
+                FanSide::Ready => Some("This computer has neither of the two."),
+                FanSide::NotAdministrator => Some("Needs administrator rights."),
+                _ => self.lock_reason(Need::Fans),
+            },
             Need::Lights => match self.lights {
                 LightSide::Ready => None,
                 LightSide::Probing => Some(CHECKING),
@@ -130,7 +147,7 @@ impl Hardware {
     /// Whether a row with this need is locked by a read that can be tried again.
     pub fn read_failed(self, need: Need) -> bool {
         match need {
-            Need::Fans | Need::Administrator => self.fans == FanSide::Failed,
+            Need::Fans | Need::Administrator | Need::Overclocking => self.fans == FanSide::Failed,
             Need::Lights => self.lights == LightSide::Failed,
             Need::Nothing | Need::Locked(_) => false,
         }

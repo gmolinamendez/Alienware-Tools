@@ -6,6 +6,7 @@ use std::sync::Arc;
 use alien_backend::{CliBackend, MockBackend, ProcessLimits, ReadBackend, ThermalWriter};
 use gpui_kit::{App, Global};
 
+use crate::service::helper::Guardian;
 use crate::service::options::Tools;
 use crate::service::processes::{self, Processes};
 use crate::service::timing::TOOL_TIMEOUT;
@@ -25,6 +26,7 @@ struct Backend {
     writer: Option<Arc<dyn ThermalWriter>>,
     description: &'static str,
     processes: Processes,
+    guardian: Option<Guardian>,
 }
 
 impl Global for Backend {}
@@ -51,6 +53,7 @@ pub fn init_with(reader: Arc<dyn ReadBackend>, cx: &mut App) {
         writer,
         description,
         processes: processes::none_to_fear(),
+        guardian: None,
     });
 }
 
@@ -62,6 +65,7 @@ pub fn init_with_writer<B: ThermalWriter + 'static>(backend: Arc<B>, cx: &mut Ap
         writer: Some(backend),
         description: MOCK,
         processes: processes::none_to_fear(),
+        guardian: None,
     });
 }
 
@@ -75,6 +79,16 @@ pub fn description(cx: &App) -> &'static str {
 /// For the service alone, to look for the old apps.
 pub(crate) fn processes(cx: &App) -> Processes {
     cx.global::<Backend>().processes.clone()
+}
+
+/// Call between the backend and the service.
+pub(crate) fn set_guardian(guardian: Guardian, cx: &mut App) {
+    cx.global_mut::<Backend>().guardian = Some(guardian);
+}
+
+/// For the service alone, which takes it over.
+pub(crate) fn take_guardian(cx: &mut App) -> Option<Guardian> {
+    cx.global_mut::<Backend>().guardian.take()
 }
 
 /// Call between the backend and the service.

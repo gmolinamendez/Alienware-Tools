@@ -1,7 +1,9 @@
 //! Profiles page. It shows the profiles the service holds and asks it to
-//! change and save them. Nothing here is applied to the machine.
+//! change and save them. Only "Use this profile" writes to the machine.
 
 mod actions;
+mod apply_words;
+mod choice;
 mod detail;
 mod edit;
 mod hardware;
@@ -12,6 +14,7 @@ mod power;
 mod sample;
 #[cfg(test)]
 mod tests;
+mod use_profile;
 mod view;
 mod words;
 
@@ -21,9 +24,10 @@ use gpui_kit::prelude::*;
 use gpui_kit::{App, Context, Div, ElementId, Entity, SharedString, Subscription, Window};
 
 use crate::components::reveal::Reveal;
+use crate::components::simple_choices::SimpleChoice;
 use crate::service::{self, NameDraft, Request};
 use hardware::Hardware;
-use menus::{Menu, Menus};
+use menus::ModeMenu;
 
 const UNUSABLE: &str = "The settings file cannot be used, so no profile can be shown or changed.";
 
@@ -40,9 +44,12 @@ pub struct Page {
     selected: String,
     hardware: Hardware,
     name: Entity<InputState>,
-    menus: Menus,
+    menu: ModeMenu,
+    /// Whether the settings "Custom" opens are on screen.
+    custom_open: bool,
     /// Scrolls the page to the control the keyboard moved to.
     reveal: Reveal,
+    using: use_profile::Using,
     /// Why the last edit did nothing.
     notice: Option<SharedString>,
     _subscriptions: [Subscription; 3],
@@ -79,8 +86,10 @@ impl Page {
             selected: String::new(),
             hardware: Hardware::default(),
             name,
-            menus: Menus::new(window, cx),
+            menu: ModeMenu::new(window, cx),
+            custom_open: false,
             reveal: Reveal::default(),
+            using: Default::default(),
             notice: None,
             _subscriptions: subscriptions,
         };
@@ -112,10 +121,13 @@ impl Page {
                         profiles.list().iter().any(|profile| profile.name == typed)
                     });
                     self.selected = if renamed { typed } else { default };
+                    self.open_if_custom();
                 }
                 self.show_selected(window, cx);
             }
         }
+        self.forget_result_when_off(cx);
+        self.send_waiting_use(cx);
         cx.notify();
     }
 
@@ -157,7 +169,15 @@ impl Page {
 
     fn select(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
         self.selected = name;
+        self.using.forget_problem();
+        self.open_if_custom();
         self.show_selected(window, cx);
+    }
+
+    /// For a newly shown profile. Editing it leaves "Custom" as the user has it.
+    fn open_if_custom(&mut self) {
+        let fans = self.profile().and_then(|profile| profile.fans.as_ref());
+        self.custom_open = choice::marked(fans) == Some(SimpleChoice::Custom);
     }
 
     /// Hands a changed list to the service, or says why it was refused.
@@ -167,11 +187,8 @@ impl Page {
             (Ok(profiles), Source::Ready(config)) => {
                 config.profiles = profiles;
                 self.notice = None;
-                let request = Request::ChangeProfiles {
-                    profiles: Box::new(config.profiles.clone()),
-                    shared_fans: Box::new(config.shared_fans.clone()),
-                };
-                service::send(request, cx);
+                let profiles = Box::new(config.profiles.clone());
+                service::send(Request::ChangeProfiles(profiles), cx);
             }
             (Err(error), _) => self.notice = Some(error.to_string().into()),
             _ => {}
@@ -193,12 +210,12 @@ impl Page {
         block.flex().flex_col().child(control)
     }
 
-    /// Stores what was chosen in a menu.
-    fn pick(&mut self, menu: Menu, value: Option<u16>, cx: &mut Context<Self>) {
+    /// Stores what was chosen in the mode menu.
+    fn pick_mode(&mut self, value: Option<u16>, cx: &mut Context<Self>) {
         let byte = value.and_then(|value| u8::try_from(value).ok());
-        self.menus.forget(menu);
+        self.menu.forget();
         cx.notify();
-        self.set_mode(menu, byte, cx);
+        self.set_mode(byte, cx);
     }
 
     /// Changes the selected profile.

@@ -205,3 +205,20 @@ fn features_the_banner_does_not_list_are_unsupported() -> TestResult {
     assert!(rig.writes().is_empty());
     Ok(())
 }
+
+#[test]
+fn a_guarded_value_is_not_written_once_a_sleep_is_coming() -> TestResult {
+    let rig = rig(|_| {});
+    let (permit, confirmer) = rig.control.enable(true)?;
+    let confirmer = confirmer.ok_or("no confirmer")?;
+    let before = rig.writes();
+    rig.control.sleep_is_coming();
+
+    let limit = rig.control.set_tcc(&permit, confirmer.confirm_tcc(90));
+    let profile = XmpProfile::new(1).ok_or("no profile")?;
+    let memory = rig.control.set_xmp(&permit, confirmer.confirm_xmp(profile));
+
+    assert!(limit.is_err() && memory.is_err());
+    assert_eq!(rig.writes(), before);
+    Ok(())
+}

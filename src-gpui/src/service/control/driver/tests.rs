@@ -95,3 +95,31 @@ fn a_reading_from_before_a_mode_write_is_not_warned_about(cx: &mut TestAppContex
     let warned = cx.update(|cx| state(cx).read(cx).control().manual_not_ours);
     assert!(!warned);
 }
+
+#[gpui_kit::test]
+fn a_guarded_write_leaves_a_mode_on_its_way_pending(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        crate::backend::init(cx);
+        crate::service::init(None, cx);
+    });
+    let wrote = |setting| Report {
+        write: Some(LastWrite {
+            setting,
+            outcome: WriteOutcome::Confirmed,
+        }),
+        curves_running: true,
+        ..Report::default()
+    };
+
+    let pending = cx.update(|cx| {
+        state(cx).update(cx, |service, cx| {
+            service.driver.mode_pending = true;
+            service.take_in(wrote(Setting::Tcc), cx);
+            let after_limit = service.driver.mode_pending;
+            service.take_in(wrote(Setting::PowerMode), cx);
+            (after_limit, service.driver.mode_pending)
+        })
+    });
+
+    assert_eq!(pending, (true, false));
+}

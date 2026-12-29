@@ -1,0 +1,199 @@
+//! What the panel shows: the cards, the mode the computer is in and the result.
+
+use alien_core::{CurveData, PowerMode};
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::prelude::*;
+use gpui_kit::{App, Context, IntoElement, Window, div};
+
+use super::ChoicePanel;
+use super::request::{NO_WAY_BACK, NO_WAY_BACK_YET, NOT_LEARNED, in_force, request_for};
+use crate::components::button::secondary_button;
+use crate::components::explain::explain;
+use crate::components::power_mode::{PowerModeOption, compact_ratings, mode_explanation};
+use crate::components::simple_choices::{Blocked, Shown, SimpleChoice, simple_choices};
+use crate::service::{self, Phase};
+use crate::theme::size::*;
+
+/// The one hint while the app knows neither mode. It starts with what to press.
+const TURN_ON_FIRST: &str =
+    "Turn control on first. Then open Custom and apply each power mode once.";
+const APPLY_EACH: &str = "Open Custom and apply each power mode once.";
+/// Says that there is one, not that it runs.
+const SAVED_CURVE: &str = "You have a saved fan curve, not in use.";
+
+/// A curve of the user's own is saved and is not what the computer is doing.
+fn saved_curve_note(cx: &App) -> Option<&'static str> {
+    let service = service::state(cx);
+    let service = service.read(cx);
+    let control = service.control();
+    let running = control.curves_running() && !control.fans_at_full();
+    let curves = service.config().config().shared_fans.curves();
+    let saved = curves
+        .iter()
+        .any(|saved| matches!(saved.curve, CurveData::Usable(_)));
+    (saved && !running).then_some(SAVED_CURVE)
+}
+
+/// Then what the computer does now is not known from here.
+fn reading_is_old(cx: &App) -> bool {
+    let service = service::state(cx);
+    let service = service.read(cx);
+    !service.config().config().settings.monitoring.enabled || service.old_reading_age().is_some()
+}
+
+fn mode_code(cx: &App) -> Option<u8> {
+    let service = service::state(cx);
+    let snapshot = service.read(cx).telemetry().snapshot()?;
+    snapshot.power_mode.as_ref().map(|mode| mode.raw)
+}
+
+/// The choice in force on the computer. `None` while the reading is too old to
+/// say.
+pub(crate) fn choice_in_force(cx: &App) -> Option<SimpleChoice> {
+    if reading_is_old(cx) {
+        return None;
+    }
+    let code = mode_code(cx);
+    let service = service::state(cx);
+    in_force(service.read(cx).control(), code, g_mode_on(cx))
+}
+
+fn g_mode_on(cx: &App) -> bool {
+    let service = service::state(cx);
+    let snapshot = service.read(cx).telemetry().snapshot();
+    snapshot.is_some_and(|snapshot| snapshot.g_mode == Some(true))
+}
+
+impl ChoicePanel {
+    pub(crate) fn selected_choice(&self, cx: &App) -> Option<SimpleChoice> {
+        choice_in_force(cx)
+    }
+
+    /// "Now: ...", also for a mode that is none of the four.
+    fn now(&self, cx: &App) -> String {
+        if reading_is_old(cx) {
+            return "Now: not known, the last reading is old".to_owned();
+        }
+        let now = self.selected_choice(cx).map_or_else(
+            || {
+                mode_code(cx).map_or_else(
+                    || "--".to_owned(),
+                    |raw| PowerModeOption::from_raw(raw).plain_name.to_string(),
+                )
+            },
+            |choice| choice.name().to_owned(),
+        );
+        format!("Now: {now}")
+    }
+}
+
+/// The mode of a reading that can still be trusted. G-Mode, while on, is the
+/// mode whatever code is read beside it.
+pub(super) fn present_mode(cx: &App) -> Option<PowerModeOption> {
+    let code = if g_mode_on(cx) {
+        Some(PowerMode::G_MODE_RAW)
+    } else {
+        mode_code(cx)
+    };
+    code.filter(|_| !reading_is_old(cx))
+        .map(PowerModeOption::from_raw)
+}
+
+/// The "Now:" line, which explains the mode, and the ratings of that mode.
+/// Curves have no estimate, whatever the last reading says, unless G-Mode has
+/// taken the fans from them.
+fn mode_lines(now: String, cx: &App) -> impl IntoElement + use<> {
+    let mode = present_mode(cx);
+    let curves_run = service::state(cx).read(cx).control().curves_running();
+    let ratings = mode
+        .as_ref()
+        .filter(|_| !curves_run || g_mode_on(cx))
+        .and_then(|mode| compact_ratings(mode, cx));
+    let line = match &mode {
+        Some(mode) => explain(
+            "explain-mode",
+            now.clone(),
+            mode_explanation(mode),
+            div().child(now),
+        )
+        .tab_stop()
+        .above()
+        .into_any_element(),
+        None => div().child(now).into_any_element(),
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap(SPACE_2)
+        .child(line)
+        .children(ratings)
+}
+
+impl Render for ChoicePanel {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let reasons = SimpleChoice::ALL.map(|choice| request_for(choice, cx).and_then(Result::err));
+        // One line under the row instead of the same text on two cards.
+        let neither = reasons[..2]
+            .iter()
+            .all(|why| why.as_ref().is_some_and(|why| why == NOT_LEARNED));
+        // The page's banner says it once for all three.
+        let off = service::state(cx).read(cx).turn_on_blocked();
+        // The line then covers the way back too, so that there is one hint.
+        let said = |why: &str| why == NOT_LEARNED || why == NO_WAY_BACK || why == NO_WAY_BACK_YET;
+        let on = service::state(cx).read(cx).control().phase() == Phase::On;
+        let panel = cx.entity();
+        let shown = Shown {
+            selected: self.selected_choice(cx),
+            custom_open: self.custom_open,
+        };
+        let cards = simple_choices(
+            shown,
+            |choice| {
+                let why = reasons[choice as usize].clone()?;
+                let said_off = off.is_some_and(|off| why == off);
+                Some(if said_off || (neither && said(&why)) {
+                    Blocked::SaidElsewhere
+                } else {
+                    Blocked::Because(why)
+                })
+            },
+            saved_curve_note(cx),
+            move |choice, window, cx| {
+                panel.update(cx, |panel, cx| panel.pick(choice, window, cx));
+            },
+            cx,
+        );
+        let open = secondary_button("open-custom", "Open Custom", cx).on_click(cx.listener(
+            |panel, _, window, cx| {
+                // Here the card closes it again; the button only opens.
+                if !panel.custom_open {
+                    panel.pick_custom(window, cx);
+                }
+            },
+        ));
+        let explanation = neither.then(|| {
+            div()
+                .debug_selector(|| "modes-hint".into())
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap(SPACE_3)
+                .child(div().child(if on { APPLY_EACH } else { TURN_ON_FIRST }))
+                .when(!self.custom_open, |line| line.child(open))
+        });
+        let theme = cx.theme();
+        let (muted, warning) = (theme.muted_foreground, theme.warning);
+        let result = self.result_below_cards(cx).map(|(text, confirmed)| {
+            let color = if confirmed { muted } else { warning };
+            div().text_color(color).child(text)
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(SPACE_3)
+            .child(cards)
+            .children(explanation)
+            .child(mode_lines(self.now(cx), cx))
+            .children(result)
+    }
+}

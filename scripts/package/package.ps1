@@ -1,9 +1,11 @@
-# Builds the release package into target\package. It starts none of the programs it packs.
+# Builds the release package into target\package: the setup program and the zip. It starts none of
+# the programs it packs.
 # Run:  powershell -ExecutionPolicy Bypass -File scripts\package\package.ps1
 # Without cargo-about, -SkipNotices makes a package for testing that must not be handed out.
+# A release gives -PreviewNumber (or ALIEN_PREVIEW), which the app compares to find newer ones.
 
 [CmdletBinding()]
-param([switch]$SkipNotices)
+param([switch]$SkipNotices, [string]$PreviewNumber = $env:ALIEN_PREVIEW)
 
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
@@ -14,6 +16,8 @@ $work = Join-Path $root 'target\package'
 $stage = Join-Path $work 'Alienware Tools'
 $zip = Join-Path $work 'alienware-tools-preview.zip'
 . (Join-Path $PSScriptRoot 'common.ps1')
+. (Join-Path $PSScriptRoot 'inno.ps1')
+$setup = Join-Path $work 'alienware-tools-setup.exe'
 
 $release = 'https://github.com/T-Troll/alienfx-tools/releases/download/10.2.1/alien-tools.zip'
 $releaseSha256 = '18647529C8FE5C3C194E8CD8B33872E766F9FEC2DE1417F539C4C9FFE7460E4A'
@@ -90,6 +94,15 @@ function Assert-Package([string]$program) {
     if ($difference.Count) { throw "unexpected package contents: $($found -join ', ')" }
 }
 
+# With the owner's public key a release can update itself. Without the key it is still built.
+if ($PreviewNumber) {
+    if ($PreviewNumber -notmatch '^[1-9][0-9]{0,3}$') { throw 'the preview number must be a whole number from 1.' }
+    if (-not (Test-UpdateKey (Join-Path $root 'crates\alien-update\release-key.hex'))) {
+        Write-Host 'No key for updates: this version cannot update itself.'
+    }
+    $env:ALIEN_PREVIEW = $PreviewNumber
+}
+
 New-Item -ItemType Directory -Force -Path $work | Out-Null
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 New-Item -ItemType Directory -Path $stage | Out-Null
@@ -124,5 +137,23 @@ Set-Content -LiteralPath (Join-Path $stage 'SHA256SUMS') -Value $sums -Encoding 
 Assert-Package $program
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip }
 [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, 'Optimal', $true)
+
+# The setup program is built from the folder that was just checked.
+$manifest = Get-Content -Raw -LiteralPath (Join-Path $root 'Cargo.toml')
+if ($manifest -notmatch '(?m)^version = "(?<version>[0-9]+\.[0-9]+\.[0-9]+)"') { throw 'the version was not found.' }
+$version = $Matches.version
+$numberFile = Join-Path $work 'preview-number.txt'
+if (Test-Path -LiteralPath $numberFile) { Remove-Item -LiteralPath $numberFile }
+if ($PreviewNumber) {
+    $version = "$version.$PreviewNumber"
+    Set-Content -LiteralPath $numberFile -Value $PreviewNumber -Encoding ASCII
+}
+if (Test-Path -LiteralPath $setup) { Remove-Item -LiteralPath $setup }
+$compiler = Get-InnoCompiler $work
+Invoke-Checked 'Inno Setup' {
+    & $compiler /Qp "/DStageDir=$stage" "/DAppVersion=$version" "/DOutputFolder=$work" (Join-Path $PSScriptRoot 'setup.iss')
+}
+if (-not (Test-Path -LiteralPath $setup)) { throw 'the setup program was not made.' }
+Write-Host "Setup: $setup"
 Write-Host "Package: $zip"
 Get-Content -LiteralPath (Join-Path $stage 'SHA256SUMS')

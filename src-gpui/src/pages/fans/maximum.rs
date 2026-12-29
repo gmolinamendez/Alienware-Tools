@@ -1,32 +1,11 @@
-//! "Maximum fans": every fan at full, as one choice.
-
-use alien_core::{CurveData, CurvePoint, FanCurve, SavedCurve, TemperatureReading};
-
-/// Every fan at 100 % whatever the temperature. The loop still needs a
-/// sensor to follow, and gives up on one it cannot read, so this takes the
-/// first that has a reading.
-pub(super) fn flat_out(fans: usize, sensors: &[TemperatureReading]) -> Option<Vec<SavedCurve>> {
-    let full = |temperature| CurvePoint::new(temperature, 100);
-    let curve = FanCurve::from_points(&[full(0), full(100)]).ok()?;
-    let (sensor, reading) = sensors
-        .iter()
-        .enumerate()
-        .find(|(_, reading)| reading.degrees().is_some())?;
-    let curve_of = |fan| SavedCurve {
-        fan,
-        sensor,
-        sensor_name: reading.name.clone(),
-        curve: CurveData::Usable(curve.clone()),
-    };
-    (fans > 0).then(|| (0..fans).map(curve_of).collect())
-}
+//! What the service says while every fan runs at full.
 
 #[cfg(test)]
 mod tests {
     use super::super::control_tests::until;
-    use super::*;
+    use crate::components::maximum_fans::flat_out;
     use crate::service::{self, Request};
-    use alien_core::Celsius;
+    use alien_core::{CurveData, FanCurve};
     use gpui_kit::TestAppContext;
 
     #[gpui_kit::test]
@@ -67,33 +46,5 @@ mod tests {
 
         assert_eq!(apply(100, cx), (true, true));
         assert_eq!(apply(50, cx), (true, false));
-    }
-
-    fn sensor(name: &str, degrees: f32) -> TemperatureReading {
-        TemperatureReading {
-            name: name.into(),
-            temperature: Celsius::new(degrees).ok(),
-        }
-    }
-
-    #[test]
-    fn maximum_fans_is_full_at_every_temperature_and_follows_a_sensor_that_reads() {
-        // A reading of 0 means the sensor has none.
-        let sensors = [sensor("Silent", 0.), sensor("CPU", 50.)];
-
-        let curves = flat_out(4, &sensors).unwrap_or_default();
-
-        assert_eq!(
-            curves
-                .iter()
-                .map(|curve| (curve.fan, curve.sensor))
-                .collect::<Vec<_>>(),
-            [(0, 1), (1, 1), (2, 1), (3, 1)]
-        );
-        assert!(curves.iter().all(|curve| matches!(
-            &curve.curve,
-            CurveData::Usable(curve) if [0, 50, 100].map(|at| curve.boost_at(at)) == [100; 3]
-        )));
-        assert_eq!(flat_out(4, &sensors[..1]), None);
     }
 }

@@ -22,7 +22,7 @@ fn page(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
         panic!("no page");
     };
     page.update(cx, |page, cx| {
-        page.custom_open = true;
+        page.open_custom(cx);
         cx.notify();
     });
     cx.run_until_parked();
@@ -33,7 +33,7 @@ fn page(cx: &mut TestAppContext) -> (Entity<Page>, &mut VisualTestContext) {
 }
 
 #[gpui_kit::test]
-fn a_curve_on_one_fan_says_what_is_missing_and_that_it_is_not_saved(cx: &mut TestAppContext) {
+fn a_curve_on_one_fan_says_what_is_missing(cx: &mut TestAppContext) {
     let (page, cx) = page(cx);
 
     page.update_in(cx, |page, window, cx| {
@@ -42,18 +42,7 @@ fn a_curve_on_one_fan_says_what_is_missing_and_that_it_is_not_saved(cx: &mut Tes
     });
     cx.run_until_parked();
 
-    assert!(cx.debug_bounds("curves-not-saved").is_some());
+    // A curve in use is saved, so nothing says otherwise.
+    assert!(cx.debug_bounds("curves-not-saved").is_none());
     assert!(cx.debug_bounds("curves-missing").is_some());
-}
-
-#[gpui_kit::test]
-fn what_cannot_be_changed_yet_is_not_offered(cx: &mut TestAppContext) {
-    let (page, cx) = page(cx);
-
-    assert!(cx.debug_bounds("boost-unavailable").is_some());
-    page.read_with(cx, |page, _| {
-        assert!(!page.shows_overclocking);
-        // The card is what builds its controls, and it was never drawn.
-        assert!(page.overclocking.limit.is_none());
-    });
 }

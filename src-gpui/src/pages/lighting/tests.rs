@@ -46,6 +46,30 @@ fn the_effect_steps_stay_closed_until_asked_for(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn closing_effects_goes_back_to_the_first_step(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    page.update_in(cx, |page, window, cx| {
+        page.effects_open = true;
+        page.change_chain(window, cx, ChainDraft::add);
+    });
+    cx.run_until_parked();
+
+    let toggle = cx.debug_bounds("effects-toggle").map(|b| b.center());
+    assert!(toggle.is_some(), "no Effects button");
+    if let Some(toggle) = toggle {
+        cx.simulate_click(toggle, Modifiers::none());
+        cx.run_until_parked();
+    }
+
+    page.update(cx, |page, cx| {
+        assert!(!page.effects_open);
+        let draft = page.zone_draft();
+        assert_eq!(draft.map(|chain| chain.selected_index()), Some(0));
+        assert_eq!(selected_row(&page.controls.action, cx), Some(0));
+    });
+}
+
+#[gpui_kit::test]
 fn a_translucent_pick_is_made_opaque_in_the_picker(cx: &mut TestAppContext) {
     let (page, cx) = page(cx);
     let pickers = page.update(cx, |page, _| {
@@ -122,6 +146,24 @@ fn choosing_in_the_step_menu_edits_that_step(cx: &mut TestAppContext) {
 
 fn selected_row(state: &Entity<SelectState<Vec<SharedString>>>, cx: &App) -> Option<usize> {
     state.read(cx).selected_index(cx).map(|index| index.row)
+}
+
+#[gpui_kit::test]
+fn the_power_button_light_says_where_its_colours_are_set(cx: &mut TestAppContext) {
+    let (_page, cx) = page(cx);
+    let light = cx.debug_bounds("power-light").map(|bounds| bounds.center());
+    assert!(light.is_some(), "no power button light");
+    assert!(cx.debug_bounds("explanation").is_none());
+
+    if let Some(light) = light {
+        cx.simulate_mouse_move(light, None, Modifiers::none());
+        cx.run_until_parked();
+        cx.executor()
+            .advance_clock(crate::components::explain::HOVER_DELAY);
+        cx.run_until_parked();
+    }
+
+    assert!(cx.debug_bounds("explanation").is_some());
 }
 
 #[gpui_kit::test]

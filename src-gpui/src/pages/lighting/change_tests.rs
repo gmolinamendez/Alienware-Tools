@@ -172,3 +172,29 @@ fn lights_that_changed_after_the_question_are_asked_about_again(cx: &mut TestApp
     assert!(dialog_open(cx));
     assert!(backend.light_writes().is_empty());
 }
+
+/// The second question opens from inside the first one's Yes, and the dialog
+/// that closes must not take it along.
+#[gpui_kit::test]
+fn lights_read_anew_while_the_question_is_open_bring_it_up_again(cx: &mut TestAppContext) {
+    let (backend, cx) = page(MockBackend::default(), cx);
+    click("change-lights-press", cx);
+    let Ok(mut inventory) = backend.lighting_inventory() else {
+        panic!("no mock lights");
+    };
+    inventory.names_unchecked = !inventory.names_unchecked;
+    backend.replace_lights(inventory);
+    cx.update(|_, cx| service::send(Request::ReadLighting, cx));
+    cx.run_until_parked();
+
+    answer_yes(cx);
+
+    assert!(dialog_open(cx));
+    assert_eq!(phase(cx), LightPhase::Off);
+    assert!(backend.light_writes().is_empty());
+
+    answer_yes(cx);
+
+    assert_eq!(phase(cx), LightPhase::On);
+    assert_eq!(backend.light_writes().len(), 1);
+}

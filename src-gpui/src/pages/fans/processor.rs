@@ -62,6 +62,12 @@ const MODES: [(&str, &str); 5] = [
         "Windows documents it as Aggressive: the most heat and noise.",
     ),
 ];
+/// The name of a Windows code, which may be one the menu does not offer.
+fn boost_name(code: u32) -> String {
+    let named = usize::try_from(code).ok().and_then(|code| MODES.get(code));
+    named.map_or_else(|| format!("mode {code}"), |(name, _)| (*name).to_owned())
+}
+
 const LEFT_ALONE: &str = "When control was turned off, the CPU boost mode was left as it is, \
                           because something else had changed it.";
 const CHOOSE_BOTH: &str = "Choose a mode for both first.";

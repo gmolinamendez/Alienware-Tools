@@ -12,7 +12,7 @@ mod session;
 use std::collections::BTreeMap;
 
 use alien_backend::{BackendError, DisableError, DisableReport, LoopExit, codes_on_start};
-use alien_core::{CpuBoost, PowerMode, SavedCurve, ThermalSnapshot};
+use alien_core::{BoostReturn, CpuBoost, PowerMode, SavedCurve, ThermalSnapshot};
 
 use super::Service;
 pub(super) use driver::Driver;
@@ -132,7 +132,7 @@ pub struct Control {
     /// Asked for while it could not be read.
     boost_wanted: bool,
     cpu_boost: Option<Result<CpuBoost, BackendError>>,
-    boost_unrestored: bool,
+    boost_unrestored: Option<BoostReturn>,
 }
 
 impl Control {
@@ -164,7 +164,7 @@ impl Control {
 
     /// Whether, when last read, the active power plan still held a boost mode
     /// that an earlier run set and never put back.
-    pub fn boost_unrestored(&self) -> bool {
+    pub fn boost_unrestored(&self) -> Option<BoostReturn> {
         self.boost_unrestored
     }
 

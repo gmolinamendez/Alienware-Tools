@@ -11,7 +11,9 @@ mod settings;
 mod telemetry;
 mod units;
 
-pub use control::{BoostChange, BoostRecord, CpuBoost, CpuBoostMode, Readback, XmpProfile};
+pub use control::{
+    BoostChange, BoostRecord, BoostReturn, CpuBoost, CpuBoostMode, Readback, XmpProfile,
+};
 pub use error::UnitError;
 pub use fan_curve::{
     CurveEditor, CurveError, CurvePoint, FanCurve, MAX_BOOST, MAX_TEMPERATURE, highest_boost,

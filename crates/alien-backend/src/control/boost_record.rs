@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use alien_core::{BoostChange, BoostRecord, CpuBoost, Readback};
+use alien_core::{BoostChange, BoostRecord, BoostReturn, CpuBoost, Readback};
 
 use super::cpu_boost::{BoostMemory, PlanAction, PlanBoost, Supply};
 use super::{CoolingControl, CoolingPermit};
@@ -75,36 +75,38 @@ impl CoolingControl {
         Ok(())
     }
 
-    /// Whether the active plan still holds a boost mode that an earlier run
-    /// set and never put back. Writes nothing to the computer. Drops from the
+    /// What would be put back in the active plan, if it still holds a boost
+    /// mode that an earlier run set and never put back. Writes nothing to the computer. Drops from the
     /// record what was changed since. Other plans are looked at only once
     /// they are active, so this runs the tool once at most.
-    pub fn has_unrestored_boost(&self) -> bool {
+    pub fn unrestored_boost(&self) -> Option<BoostReturn> {
         let memory = self.boost_memory();
         // What this run changed is put back when control is turned off.
         if !memory.plans.is_empty() {
-            return false;
+            return None;
         }
         let mut record = self.recorded();
         if record.is_empty() {
-            return false;
+            return None;
         }
-        let Ok(active) = self.backend.plan_boost(None) else {
-            return false;
-        };
-        let Some(slots) = record.get_mut(&active.plan) else {
-            return false;
-        };
+        let active = self.backend.plan_boost(None).ok()?;
+        let slots = record.get_mut(&active.plan)?;
         let before = slots.clone();
         keep_ours(slots, active.boost);
         let left = slots.iter().any(Option::is_some);
+        let [plugged_in, on_battery] = slots
+            .each_ref()
+            .map(|slot| slot.as_ref().map(|change| change.original));
         if *slots != before {
             if !left {
                 record.remove(&active.plan);
             }
             self.store_record(&record);
         }
-        left
+        left.then_some(BoostReturn {
+            plugged_in,
+            on_battery,
+        })
     }
 
     /// Puts back what an earlier run changed in the active plan. `None` if

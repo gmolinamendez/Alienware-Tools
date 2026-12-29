@@ -1,6 +1,6 @@
 //! What using a profile would write, worked out before anything is.
 
-use alien_core::{CoolingChoice, FanSettings, SavedCurve, ThermalSnapshot, flat_out};
+use alien_core::{CoolingChoice, FanSettings, PowerMode, SavedCurve, ThermalSnapshot, flat_out};
 
 use super::{Forecast, PartForecast, PartResult};
 use crate::components::power_mode::PowerModeOption;
@@ -8,6 +8,10 @@ use crate::components::simple_choices::{BALANCED, QUIET};
 use crate::service::{Phase, Service};
 
 const NOT_LEARNED: &str = "Not known yet. In Custom on the Fans page, use each power mode once.";
+const KEEPS_G_MODE: &str =
+    "This profile keeps G-Mode as its power mode. Choose Full Gaming or another mode for it.";
+const KEEPS_MANUAL: &str =
+    "This profile keeps manual fan mode, which a profile cannot set. Choose another mode.";
 const NO_WAY_BACK: &str = "First apply a power mode in Custom, so there is one to go back to.";
 const NO_READING: &str = "No temperature sensor has a reading.";
 const CHOOSE_COOLING: &str = "Choose how this profile cools first.";
@@ -92,8 +96,14 @@ impl Service {
         let mode_to = |code: u8, label: &str| {
             let state = (1..count).find(|&index| self.control.mode_code(index) == Some(code));
             let unused = battery.map_or("", |_| BATTERY_NOT_USED);
+            // No use of the power modes can teach these two.
+            let why = match code {
+                PowerMode::G_MODE_RAW => KEEPS_G_MODE,
+                PowerMode::MANUAL_RAW => KEEPS_MANUAL,
+                _ => NOT_LEARNED,
+            };
             state.map_or_else(
-                || Mode::Skip(NOT_LEARNED.to_owned()),
+                || Mode::Skip(why.to_owned()),
                 |index| Mode::Set(index, format!("Power mode: {label}.{unused}")),
             )
         };

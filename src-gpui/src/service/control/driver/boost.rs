@@ -122,7 +122,7 @@ impl Service {
         let cooling = self.driver.cooling().filter(|_| self.driver.single_copy);
         let cooling = cooling.cloned();
         let read = cx.background_spawn(async move {
-            let unrestored = cooling.is_some_and(|control| control.has_unrestored_boost());
+            let unrestored = cooling.and_then(|control| control.unrestored_boost());
             (backend.cpu_boost(), unrestored)
         });
         cx.spawn(async move |service, cx| {

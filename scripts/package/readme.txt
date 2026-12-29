@@ -39,7 +39,8 @@ Read "Before every start" below first.
 2. Turn control on.
 3. Press Full Gaming and confirm. Listen and look: the fans should really go up.
 4. Press Balanced and confirm. Listen and look: the fans should calm down.
-If they do not, turn control off. If that does not help, restart the computer.
+If Balanced is grey, press "Turn control off" instead. If the fans stay loud, press the G-Mode key
+on the keyboard. If that does not help, restart the computer.
 
 IMPORTANT
 ---------

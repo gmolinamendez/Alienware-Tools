@@ -14,6 +14,7 @@ use gpui_kit::{
 
 use crate::control_ui::ControlUi;
 use crate::pages::PageId;
+use crate::service::Phase;
 use crate::service::helper::{self, Guardian};
 use crate::service::instance::{self, Instance};
 use crate::service::options::{Options, Tools};
@@ -203,7 +204,12 @@ impl Render for Shell {
             );
         // One strip at a time, and the service's comes first.
         let problem = crate::service::banner(cx);
-        let strip = (self.selected == PageId::Fans && problem.is_none())
+        // On the pages with the choices, so that what turns control on or off is
+        // beside them. While control is on it shows also under a problem: turning
+        // control off must not be hidden by one.
+        let beside_choices = matches!(self.selected, PageId::Overview | PageId::Fans);
+        let on = crate::service::state(cx).read(cx).control().phase() == Phase::On;
+        let strip = (beside_choices && (problem.is_none() || on))
             .then(|| self.control.update(cx, |ui, cx| ui.strip(cx)))
             .flatten();
 
@@ -248,14 +254,28 @@ impl Render for Shell {
 mod tests {
     use super::*;
     use gpui_kit::{TestAppContext, VisualTestContext};
+    use std::time::{Duration, Instant};
+
+    use gpui_kit::Modifiers;
+
+    use crate::choice_panel::{ChoicePanel, Custom, request_for};
+    use crate::components::simple_choices::SimpleChoice;
+    use crate::service::{self, Request};
 
     /// The shell in a window, set up the way `open` does it.
     fn shell(cx: &mut TestAppContext) -> (Entity<Shell>, &mut VisualTestContext) {
+        shell_saving(None, cx)
+    }
+
+    fn shell_saving(
+        store: Option<Store>,
+        cx: &mut TestAppContext,
+    ) -> (Entity<Shell>, &mut VisualTestContext) {
         cx.update(|cx| {
             gpui_kit::init(cx);
             crate::theme::init(cx);
             crate::backend::init(cx);
-            crate::service::init(None, cx);
+            crate::service::init(store, cx);
             bind_tab_keys(cx);
         });
         cx.add_window_view(Shell::new)
@@ -285,6 +305,113 @@ mod tests {
         shell.update(cx, |shell, _| {
             assert_eq!(shell.selected(), PageId::Lighting)
         });
+    }
+
+    /// Waits for what the control session does on its own thread.
+    fn until(cx: &mut VisualTestContext, done: impl Fn(&crate::service::Service) -> bool) {
+        let asked = Instant::now();
+        loop {
+            cx.executor().advance_clock(Duration::from_millis(200));
+            cx.run_until_parked();
+            if cx.update(|_, cx| done(service::state(cx).read(cx))) {
+                return;
+            }
+            assert!(
+                asked.elapsed() < Duration::from_secs(20),
+                "it did not happen"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn press(button: &'static str, cx: &mut VisualTestContext) {
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let Some(bounds) = cx.debug_bounds(button) else {
+            panic!("no {button}");
+        };
+        cx.simulate_click(bounds.center(), Modifiers::none());
+        cx.run_until_parked();
+    }
+
+    /// A first start: no power mode is known, so no card leads out of Full Gaming.
+    #[gpui_kit::test]
+    fn overview_leaves_full_gaming_on_a_first_start(cx: &mut TestAppContext) {
+        // A settings file, so that no banner about saving takes the strip's place.
+        let folder = std::env::temp_dir().join(format!("alien-strip-{}", std::process::id()));
+        cx.executor().allow_parking();
+        let (shell, cx) = shell_saving(Some(Store::new(folder.clone())), cx);
+        cx.run_until_parked();
+        cx.update(|_, cx| service::single_copy_held(cx));
+        cx.run_until_parked();
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("strip-turn-on").is_some());
+        cx.update(|_, cx| service::send(Request::EnableControl, cx));
+        until(cx, |service| service.control().phase() == Phase::On);
+        cx.update(|_, cx| service::send(Request::ApplyFullGaming, cx));
+        let g_mode = |service: &crate::service::Service, on| {
+            let snapshot = service.telemetry().snapshot();
+            snapshot.is_some_and(|snapshot| snapshot.g_mode == Some(on))
+        };
+        until(cx, |service| {
+            g_mode(service, true) && !service.full_gaming_running()
+        });
+
+        let now = cx.update(|_, cx| {
+            for choice in [SimpleChoice::Quiet, SimpleChoice::Balanced] {
+                assert!(matches!(request_for(choice, cx), Some(Err(_))));
+            }
+            let panel = cx.new(|cx| ChoicePanel::new(Custom::OnFans, cx));
+            panel.read(cx).now(cx)
+        });
+        assert_eq!(now, "Now: Full Gaming. To leave, turn control off.");
+        shell.update(cx, |shell, _| {
+            assert_eq!(shell.selected(), PageId::Overview)
+        });
+        press("strip-turn-off", cx);
+
+        until(cx, |service| {
+            service.control().phase() == Phase::Off && g_mode(service, false)
+        });
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// With both modes known a card leads out, also while it cannot be pressed.
+    #[gpui_kit::test]
+    fn a_running_write_does_not_say_to_turn_control_off(cx: &mut TestAppContext) {
+        let (_shell, cx) = shell(cx);
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            service::single_copy_held(cx);
+            service::send(Request::EnableControl, cx);
+        });
+        until(cx, |service| service.control().phase() == Phase::On);
+        let count = cx.update(|_, cx| {
+            let service = service::state(cx);
+            let capabilities = service.read(cx).telemetry().capabilities();
+            capabilities.map_or(0, |known| known.power_state_count)
+        });
+        for index in 1..count {
+            cx.update(|_, cx| service::send(Request::ApplyPowerMode { index }, cx));
+            until(cx, |service| !service.control().in_flight());
+        }
+        cx.update(|_, cx| service::send(Request::ApplyFullGaming, cx));
+        until(cx, |service| {
+            let snapshot = service.telemetry().snapshot();
+            snapshot.is_some_and(|snapshot| snapshot.g_mode == Some(true))
+                && !service.full_gaming_running()
+                && !service.control().in_flight()
+        });
+
+        let now = cx.update(|_, cx| {
+            service::send(Request::ApplyPowerMode { index: 1 }, cx);
+            assert!(service::state(cx).read(cx).control().in_flight());
+            let panel = cx.new(|cx| ChoicePanel::new(Custom::OnFans, cx));
+            panel.read(cx).now(cx)
+        });
+
+        assert_eq!(now, "Now: Full Gaming");
     }
 
     #[gpui_kit::test]

@@ -12,6 +12,13 @@ $PackageFiles = @(
     'THIRD-PARTY-NOTICES.txt', 'README.txt', 'install.ps1', 'uninstall.ps1', 'common.ps1'
 )
 
+# The owner's public key for updates, as 64 hexadecimal digits.
+function Assert-PublicKey([string]$path) {
+    if (-not (Test-Path -LiteralPath $path) -or (Get-Content -Raw -LiteralPath $path).Trim() -notmatch '^[0-9a-fA-F]{64}$') {
+        throw "a release needs the public key for updates in $path. It is not there, or is not 64 hexadecimal digits."
+    }
+}
+
 # Not Get-FileHash: it is missing when this shell was started from PowerShell 7.
 function Get-Sha256([string]$path) {
     $stream = [IO.File]::OpenRead($path)

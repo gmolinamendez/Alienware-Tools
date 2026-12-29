@@ -6,6 +6,7 @@ use serde::Deserialize;
 use crate::{MANIFEST_FILE, SETUP_FILE, SIGNATURE_FILE, UpdateError, Version};
 
 const NOTES_CHARACTERS: usize = 4000;
+const NOTES_HEADING: &str = "## What is new";
 
 #[derive(Deserialize)]
 struct Release {
@@ -53,11 +54,27 @@ fn is_complete(assets: &[Asset]) -> bool {
         .all(|wanted| assets.iter().any(|asset| asset.name == *wanted))
 }
 
-/// Text to show in a window: no control characters, and not endless.
-fn plain(notes: &str) -> String {
-    notes
+/// The "What is new" part of a release page, or the whole page without one, as
+/// text to show in a window: no control characters, and not endless.
+fn plain(page: &str) -> String {
+    let news = page.split_once(NOTES_HEADING).map_or(page, |(_, rest)| {
+        rest.split_once("\n## ").map_or(rest, |(news, _)| news)
+    });
+    news.trim()
         .chars()
         .filter(|&character| character == '\n' || !character.is_control())
         .take(NOTES_CHARACTERS)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_news_of_a_release_page_is_shown_as_plain_text() {
+        let page = "Unofficial.\r\n\r\n## What is new\r\n\r\n- A\u{1b}[2J\r\n\r\n## Install\r\nx";
+        assert_eq!(plain(page), "- A[2J");
+        assert_eq!(plain("no heading"), "no heading");
+    }
 }

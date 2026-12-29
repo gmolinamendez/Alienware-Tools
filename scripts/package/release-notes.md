@@ -2,6 +2,16 @@
 
 This is a preview for testing, with you at the computer. It is **not for everyday fan control**.
 
+## What is new
+
+Kept up to date for each release. The app shows this part before an update.
+
+- One setup program installs everything with a double-click.
+- The four choices are on Overview too, with a short explanation of each.
+- A kept profile can now be used.
+- The processor boost mode, temperature limit and memory profile can be set on the Fans page.
+- Plainer words on several pages.
+
 ## Install
 
 1. Download `alienware-tools-setup.exe` below.

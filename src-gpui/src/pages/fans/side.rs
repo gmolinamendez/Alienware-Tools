@@ -13,8 +13,17 @@ use crate::components::card::{CardState, card};
 use crate::components::explain::explain;
 use crate::components::explanations::{fans as texts, overview};
 use crate::components::section::{section_frame, section_header};
-use crate::pages::sensors::{hottest, shown_degrees};
+use crate::pages::sensors::hottest;
 use crate::theme::size::*;
+
+/// Said of a sensor whose value is nonsense: the fan loop still takes it.
+const FORCES_FULL_SPEED: &str =
+    "No reading. While curves run, this sensor keeps every fan at full speed.";
+
+/// Said of a ticked sensor that is not read: the fan loop needs it, and ends
+/// for all fans after a few steps without it.
+const STOPS_CURVES: &str =
+    "No reading. While this sensor drives a fan, all curves stop after a few tries.";
 
 impl Page {
     pub(super) fn fan_list(
@@ -66,12 +75,15 @@ impl Page {
             let message = "No temperature sensors".into();
             return card("Sensors", CardState::Empty(message), cx).into_any_element();
         }
-        // Closed, only the sensors that drive this fan stay. The order never
-        // changes, so that a tick cannot land on another sensor.
+        // Closed, only the sensors that drive this fan stay, and any that
+        // forces every fan to full. The order never changes, so that a tick
+        // cannot land on another sensor.
         let rows: Vec<_> = sensors
             .iter()
             .enumerate()
-            .filter(|&(index, _)| self.sensors_open || self.draft.is_active(index))
+            .filter(|&(index, sensor)| {
+                self.sensors_open || self.draft.is_active(index) || sensor.is_nonsense()
+            })
             .map(|(index, sensor)| {
                 let row = self.sensor_row(index, sensor, cx);
                 self.reveal
@@ -128,10 +140,10 @@ impl Page {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let maximum = self.maxima.get(index).copied().flatten();
-        let reading = match shown_degrees(sensor) {
-            Some(now) => format!("{} · max {}", degrees(Some(now)), degrees(maximum)),
-            None => "No reading".to_owned(),
-        };
+        let warning = warning(sensor, self.draft.is_active(index));
+        // A warning is a long line.
+        let long = warning.is_some();
+        let reading = warning.map_or_else(|| reading_line(sensor, maximum), str::to_owned);
         let drives = Checkbox::new(("drives", index))
             .checked(self.draft.is_active(index))
             .label(sensor.name.clone())
@@ -173,7 +185,14 @@ impl Page {
             .gap(SPACE_2)
             .child(
                 div()
-                    .flex_1()
+                    .min_w_0()
+                    // A warning takes the whole width, or it runs out of
+                    // the narrow list.
+                    .map(|line| match long {
+                        true => line.w_full(),
+                        false => line.flex_1(),
+                    })
+                    .debug_selector(move || format!("sensor-reading-{index}"))
                     .text_color(theme.muted_foreground)
                     .child(reading),
             )
@@ -191,6 +210,23 @@ impl Page {
     }
 }
 
+/// What a sensor's row warns of, if the fan loop would act on what it reads.
+fn warning(sensor: &TemperatureReading, ticked: bool) -> Option<&'static str> {
+    // The fan loop takes a nonsense value as it is, ticked here or not.
+    if sensor.is_nonsense() {
+        return Some(FORCES_FULL_SPEED);
+    }
+    (ticked && sensor.degrees().is_none()).then_some(STOPS_CURVES)
+}
+
+/// What a sensor's row says it reads.
+fn reading_line(sensor: &TemperatureReading, maximum: Option<f32>) -> String {
+    match sensor.shown_degrees() {
+        Some(now) => format!("{} · max {}", degrees(Some(now)), degrees(maximum)),
+        None => "No reading".to_owned(),
+    }
+}
+
 /// The words stand on a line of their own here.
 fn capitalized(mut words: String) -> String {
     if let Some(first) = words.get_mut(0..1) {
@@ -201,4 +237,27 @@ fn capitalized(mut words: String) -> String {
 
 fn degrees(value: Option<f32>) -> String {
     value.map_or_else(|| "--".to_string(), |value| format!("{value:.0} °C"))
+}
+
+#[cfg(test)]
+mod tests {
+    use alien_core::Celsius;
+
+    use super::*;
+
+    #[test]
+    fn a_row_warns_of_a_nonsense_value_and_of_a_ticked_sensor_without_one() {
+        let warned = |temperature: f32, ticked: bool| {
+            let sensor = TemperatureReading {
+                name: "Board".to_owned(),
+                temperature: Celsius::new(temperature).ok(),
+            };
+            warning(&sensor, ticked)
+        };
+
+        assert_eq!(warned(130., false), Some(FORCES_FULL_SPEED));
+        assert_eq!(warned(0., true), Some(STOPS_CURVES));
+        assert_eq!(warned(0., false), None);
+        assert_eq!(warned(50., true), None);
+    }
 }

@@ -373,6 +373,12 @@ window width. A sensor without a reading, or with one above 125 °C, says "No re
 last. Whether it is open is
 kept while the app runs.
 
+**Nonsense readings.** A value above 125 °C is never shown: not in a list, a tile, the history, the
+line above the choices, the maximum or as a point on the curve plot, and such a sensor is not picked
+as a tile. This is a display rule only. The fan loop takes the raw value, so while curves run it
+drives every fan to full speed, whether or not the sensor is ticked, and "Curves ask for" still
+counts it.
+
 The "Power mode" card holds the four choices of the Fans tab (section 4.2), with the same one
 confirmation and result line. Under the cards, "Now:" names the mode the computer is in, also when
 it is none of the four. Below it, three short bars rate that mode for noise, performance and heat
@@ -411,7 +417,10 @@ sideways and keeps the selected point visible.
 
 **Sensor list.** Closed at first: the count, the hottest sensor, and only the sensors that drive the
 selected fan, without tick boxes. Open, all sensors with their tick boxes, in the order the
-computer gives them, so that a tick box never moves.
+computer gives them, so that a tick box never moves. A sensor with a nonsense reading says "No
+reading. While curves run, this sensor keeps every fan at full speed." and stays listed when closed.
+A ticked sensor without a reading says "No reading. While this sensor drives a fan, all curves stop
+after a few tries.", as the fan loop gives the fans back after three steps without it.
 
 **Power mode list.** Names follow the raw firmware ID, never the list position. See
 [power-modes.md](power-modes.md) for the ID table and what is not yet proven on the owner's PC.

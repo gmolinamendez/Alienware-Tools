@@ -16,7 +16,7 @@ pub(super) fn summary(data: &Data) -> String {
                 SensorKind::Graphics => "GPU",
                 SensorKind::Other => return None,
             };
-            let degrees = temperatures.get(featured.index)?.degrees()?;
+            let degrees = temperatures.get(featured.index)?.shown_degrees()?;
             Some(format!("{label} {degrees:.0} °C"))
         })
         .collect();

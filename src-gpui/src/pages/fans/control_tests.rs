@@ -4,7 +4,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use gpui_kit::prelude::*;
-use gpui_kit::{Entity, TestAppContext, VisualTestContext};
+use gpui_kit::{Entity, Focusable as _, TestAppContext, VisualTestContext};
 
 use super::Page;
 use crate::components::maximum_fans::flat_out;
@@ -120,4 +120,41 @@ fn the_menu_does_not_preselect_manual_while_curves_run(cx: &mut TestAppContext) 
     run_maximum_fans(&mut cx.cx);
 
     assert_eq!(shown(&page, cx), None);
+}
+
+/// Apply goes away once its mode is in use, and must not take the focus along.
+#[gpui_kit::test]
+fn the_focus_returns_to_the_menu_when_apply_goes_away(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    ready(&mut cx.cx);
+    page.update(cx, |page, _| page.chosen_state = Some(3));
+    assert_eq!(shown(&page, cx), Some(3));
+    let on_apply = |page: &Entity<Page>, cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let menu = page.read(cx).mode_menu.as_ref();
+            menu.is_some_and(|menu| menu.apply_focus.contains_focused(window, cx))
+        })
+    };
+    cx.update(|window, _| window.activate_window());
+    for _ in 0..40 {
+        if on_apply(&page, cx) {
+            break;
+        }
+        cx.update(|window, cx| window.focus_next(cx));
+        cx.run_until_parked();
+    }
+    assert!(on_apply(&page, cx), "Apply was not reached with Tab");
+
+    cx.update(|_, cx| service::send(Request::ApplyPowerMode { index: 3 }, cx));
+    until(&mut cx.cx, |control| !control.in_flight());
+    cx.update(|_, cx| service::send(Request::Refresh, cx));
+    cx.run_until_parked();
+    shown(&page, cx);
+    shown(&page, cx);
+
+    let on_menu = cx.update(|window, cx| {
+        let menu = page.read(cx).mode_menu.as_ref();
+        menu.is_some_and(|menu| menu.state.focus_handle(cx).is_focused(window))
+    });
+    assert!(on_menu);
 }

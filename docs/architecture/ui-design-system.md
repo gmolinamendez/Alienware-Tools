@@ -30,7 +30,7 @@ home in the five tabs; the placement given is a proposal.
 | Power mode: BIOS modes, G-Mode (Manual only through curves) | Fans, mode bar; Overview, four choices | G-Mode only if supported |
 | Rename a power mode (not Manual, not G-Mode) | Fans, mode bar menu | |
 | Separate power mode on AC and on battery | Fans, mode bar | Backend field `powerStageDC` |
-| CPU boost mode, AC and battery | Fans, Processor card. **Flag** (Windows setting, not fan) | Off, Enabled, Aggressive, Efficient, Efficient aggressive |
+| CPU boost mode, AC and battery | Fans, Processor speed card. **Flag** (Windows setting, not fan) | Off, Enabled, Aggressive, Efficient, Efficient aggressive |
 | CPU temperature limit (TCC), in °C | Fans, Overclocking card. **Flag** | Range `maxTCC - maxOffset` to `maxTCC`. The device reports only the maximum: until a refused write names the range, the value is typed and no lowest value is guessed. A slider covers the range afterwards |
 | XMP memory profile | Fans, Overclocking card. **Flag** | 0, 1 or 2 |
 | Maximum boost calibration, stoppable | Fans, curve toolbar | Takes minutes; drives the fan |
@@ -449,7 +449,7 @@ back unless something else changed them. Windows has values beyond the five offe
 those as it is, without offering it. The safety helper of 6.6 does not put it back after a crash.
 Before writing, the app saves the old values in `cpu-boost.json` in its data folder, and writes
 nothing if that fails. After a crash nothing is changed at startup: while the plan still holds what
-the app set, the Processor card says so and offers one button that puts the old mode back, with
+the app set, the Processor speed card says so and offers one button that puts the old mode back, with
 control on.
 A write runs beside the other control requests, so a slow `powercfg` never holds up turning control
 off.

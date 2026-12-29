@@ -4,7 +4,8 @@ use std::sync::Arc;
 use alien_backend::{BackendError, MockBackend, MockScenario};
 use alien_core::{Celsius, CurvePoint};
 use gpui_kit::{
-    Entity, Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px, size,
+    Entity, KeyUpEvent, Keystroke, Modifiers, MouseButton, TestAppContext, VisualTestContext,
+    point, px, size,
 };
 
 use super::draft::Command;
@@ -408,4 +409,58 @@ fn a_press_on_a_half_hidden_plot_does_not_scroll(cx: &mut TestAppContext) {
     page.update(cx, |page, _| {
         assert_eq!(page.reveal.scroll.offset().y, px(0.));
     });
+}
+
+#[gpui_kit::test]
+fn the_empty_curve_opens_the_sensor_list(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::Normal, cx);
+    // The page in a 1280 by 720 window, under the title and tabs and over the
+    // status bar.
+    cx.simulate_resize(size(px(1280.), px(608.)));
+    cx.run_until_parked();
+    let button = cx
+        .debug_bounds("choose-sensor")
+        .map(|bounds| bounds.center());
+    let Some(button) = button else {
+        panic!("no button beside the empty curve");
+    };
+
+    cx.simulate_click(button, Modifiers::default());
+    cx.run_until_parked();
+
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("choose-sensor").is_none());
+    let view = page.update(cx, |page, _| page.reveal.scroll.bounds());
+    let row = cx.debug_bounds("sensor-row-0");
+    let Some(row) = row else {
+        panic!("the list did not open");
+    };
+    assert!(
+        row.top() >= view.top() && row.bottom() <= view.bottom(),
+        "{row:?} is outside {view:?}"
+    );
+
+    // The focus is on the list's header: Enter closes the list again.
+    cx.simulate_keystrokes("enter");
+    if let Ok(keystroke) = Keystroke::parse("enter") {
+        cx.simulate_event(KeyUpEvent { keystroke });
+    }
+    cx.run_until_parked();
+    page.update(cx, |page, _| assert!(!page.sensors_open));
+}
+
+#[gpui_kit::test]
+fn the_processor_menus_show_only_when_its_card_is_opened(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::Normal, cx);
+    assert!(cx.debug_bounds("processor-header").is_some());
+    assert!(cx.debug_bounds("boost-menus").is_none());
+
+    page.update(cx, |page, cx| {
+        page.processor_open = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("boost-menus").is_some());
 }

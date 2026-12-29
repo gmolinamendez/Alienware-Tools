@@ -1,27 +1,25 @@
 //! The right column, and its Processor card: CPU boost mode plugged in and on
 //! battery.
 
+mod card;
 mod unrestored;
 
 use std::rc::Rc;
 
 use alien_core::{CpuBoost, CpuBoostMode};
-use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
-use gpui_kit::component::{ActiveTheme as _, IndexPath};
+use gpui_kit::component::IndexPath;
+use gpui_kit::component::select::{SearchableVec, SelectEvent, SelectItem, SelectState};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     AnyElement, App, Context, Entity, Pixels, SharedString, Subscription, Window, div, px,
 };
 
-use super::apply::{Change, apply_button, cooling, write_line};
+use super::apply::{Change, apply_button, cooling};
 use super::menu_item::ModeItem;
 use super::{Data, Page};
 use crate::components::button::secondary_button;
-use crate::components::card::{CardState, card};
-use crate::components::explain::explain;
-use crate::components::explanations::fans as texts;
 use crate::components::locked::locked_control;
-use crate::service::{self, Phase, Request, Setting};
+use crate::service::{self, Phase, Request};
 use crate::theme::size::*;
 
 const COLUMN_WIDTH: Pixels = px(244.);
@@ -68,8 +66,6 @@ fn boost_name(code: u32) -> String {
     named.map_or_else(|| format!("mode {code}"), |(name, _)| (*name).to_owned())
 }
 
-const LEFT_ALONE: &str = "When control was turned off, the CPU boost mode was left as it is, \
-                          because something else had changed it.";
 const CHOOSE_BOTH: &str = "Choose a mode for both first.";
 const WRITING: &str = "The CPU boost mode is being written.";
 const SUPPLIES: [&str; 2] = ["Plugged in", "On battery"];
@@ -175,112 +171,6 @@ impl Page {
                         .child(self.overclocking_card(data, window, cx)),
                 )
             })
-    }
-
-    fn processor_card(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
-        let menus = self
-            .boost_menus
-            .get_or_insert_with(|| SUPPLIES.map(|_| Menu::new(mode_items(), window, cx)));
-        let read = service::state(cx)
-            .read(cx)
-            .control()
-            .cpu_boost()
-            .map(|boost| {
-                boost
-                    .as_ref()
-                    .map(codes)
-                    .map_err(|error| format!("CPU boost mode could not be read: {error}"))
-            });
-        let reading = read.as_ref().and_then(|read| read.as_ref().ok().copied());
-        for (row, menu) in menus.iter_mut().enumerate() {
-            let read = reading.and_then(|reading| mode_row(reading[row]));
-            menu.follow(read, window, cx);
-        }
-        let muted = cx.theme().muted_foreground;
-        let body = match read {
-            Some(Ok(current)) => self.boost_controls(current, window, cx),
-            Some(Err(problem)) => div()
-                .flex()
-                .flex_col()
-                .gap(SPACE_2)
-                .text_color(muted)
-                .child(problem)
-                .child(refresh(cx))
-                .into_any_element(),
-            None => div().text_color(muted).child("Reading…").into_any_element(),
-        };
-        card("Processor", CardState::Ready(body), cx).into_any_element()
-    }
-
-    fn boost_controls(
-        &self,
-        current: [u32; 2],
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
-        let Some(menus) = &self.boost_menus else {
-            return div().into_any_element();
-        };
-        let picked = [menus[0].picked(cx), menus[1].picked(cx)];
-        let theme = cx.theme();
-        let (muted, warning) = (theme.muted_foreground, theme.warning);
-        let note = |text: String| div().text_size(TYPE_LABEL).text_color(muted).child(text);
-        let fields: Vec<_> = (0..SUPPLIES.len())
-            .map(|row| {
-                let sentence = picked[row].and_then(|mode| MODES.get(mode));
-                // Right under the menu it is about.
-                let off = (row == 0 && warns_off(current[0], picked[0]))
-                    .then(|| div().text_color(warning).child(OFF_WARNING));
-                self.reveal
-                    .block(("boost", row), window, cx)
-                    .flex()
-                    .flex_col()
-                    .gap(SPACE_1)
-                    .child(SUPPLIES[row])
-                    .child(explain(
-                        ("explain-boost", row),
-                        SUPPLIES[row],
-                        texts::CPU_BOOST,
-                        Select::new(&menus[row].state)
-                            .accessibility_label(SUPPLIES[row])
-                            .menu_width(MENU_WIDTH)
-                            .menu_max_h(MENU_HEIGHT),
-                    ))
-                    .children(sentence.map(|mode| note(mode.1.to_owned())))
-                    .children(off)
-                    .child(note(format!("Now: {}", mode_name(current[row]))))
-            })
-            .collect();
-        let changes: Vec<SharedString> = (0..SUPPLIES.len())
-            .filter_map(|row| boost_change(SUPPLIES[row], current[row], picked[row]))
-            .map(Into::into)
-            .collect();
-        let apply = boost_apply(picked, &changes, window, cx);
-        let left = left_alone(cx).then(|| div().text_color(warning).child(LEFT_ALONE));
-        let unrestored = unrestored::line(window, cx);
-        div()
-            .flex()
-            .flex_col()
-            .gap(SPACE_3)
-            .children(unrestored)
-            .children(fields)
-            .children(changes.into_iter().map(|change| div().child(change)))
-            .child(
-                self.reveal
-                    .block("apply-boost-row", window, cx)
-                    .flex()
-                    .flex_wrap()
-                    .gap(SPACE_2)
-                    .child(apply)
-                    .child(refresh(cx)),
-            )
-            .children(write_line(Setting::CpuBoost, cx))
-            .children(left.map(|line| line.debug_selector(|| "boost-left-alone".into())))
-            .into_any_element()
     }
 }
 

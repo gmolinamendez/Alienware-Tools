@@ -14,8 +14,13 @@ use gpui_kit::{Context, Entity, Subscription};
 
 use self::presses::Presses;
 
+// Both are for the tray icon, which lands on its own branch.
+#[allow(unused_imports)]
+pub(crate) use press::apply_now;
 pub(crate) use presses::forget as forget_press;
 pub(crate) use request::request_for;
+#[allow(unused_imports)]
+pub(crate) use view::choice_in_force;
 
 /// Where "Custom" leads from the panel's page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

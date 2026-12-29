@@ -1,4 +1,4 @@
-//! The strip on the Fans tab: where control stands, and the one button that
+//! The strip on Overview and Fans: where control stands, and the one button that
 //! changes it.
 
 use gpui_kit::prelude::*;
@@ -63,9 +63,11 @@ impl ControlUi {
         let shown = content(control.phase(), control.start_problem())?;
         let button = shown.offer.map(|offer| match offer {
             Offer::TurnOn => secondary_button("strip-turn-on", "Turn control on", cx)
+                .debug_selector(|| "strip-turn-on".into())
                 .on_click(|_, window, cx| enable::open(window, cx))
                 .into_any_element(),
             Offer::TurnOff => secondary_button("strip-turn-off", "Turn control off", cx)
+                .debug_selector(|| "strip-turn-off".into())
                 .on_click(|_, _, cx| service::send(Request::DisableControl, cx))
                 .into_any_element(),
         });

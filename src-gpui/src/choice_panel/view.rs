@@ -22,6 +22,7 @@ const THEN_WITH_CONTROL_OFF: &str = "Turn control on, then set them up.";
 /// What such a card says itself.
 const NOT_SET_UP: &str = "Not set up yet.";
 /// Says that there is one, not that it runs.
+const TO_LEAVE: &str = "To leave, turn control off.";
 const SAVED_CURVE: &str = "You have a saved fan curve, not in use.";
 
 /// A curve of the user's own is saved and is not what the computer is doing.
@@ -73,7 +74,7 @@ impl ChoicePanel {
     }
 
     /// "Now: ...", also for a mode that is none of the four.
-    fn now(&self, cx: &App) -> String {
+    pub(crate) fn now(&self, cx: &App) -> String {
         if reading_is_old(cx) {
             return "Now: not known, the last reading is old".to_owned();
         }
@@ -86,6 +87,9 @@ impl ChoicePanel {
             },
             |choice| choice.name().to_owned(),
         );
+        if only_control_off_leaves(cx) {
+            return format!("Now: {now}. {TO_LEAVE}");
+        }
         format!("Now: {now}")
     }
 }
@@ -112,6 +116,14 @@ fn waits_for_setup(why: &str, learned: &[Option<u8>], present: Option<u8>) -> bo
     (why == NO_WAY_BACK || why == NO_WAY_BACK_YET)
         && unknown
         && present.is_some_and(|code| PowerMode::is_normal(code) && !learned.contains(&Some(code)))
+}
+
+/// Full Gaming with control on, and no card that leads out of it: neither
+/// power mode to go to is known yet.
+fn only_control_off_leaves(cx: &App) -> bool {
+    let on = service::state(cx).read(cx).control().phase() == Phase::On;
+    let refused = |choice| matches!(request_for(choice, cx), Some(Err(_)));
+    on && g_mode_on(cx) && refused(SimpleChoice::Quiet) && refused(SimpleChoice::Balanced)
 }
 
 /// The mode of a reading that can still be trusted. G-Mode, while on, is the

@@ -258,6 +258,7 @@ impl Service {
             Request::DisableControl => self.push(Operation::Disable, cx),
             Request::ForgetLastWrite => {
                 self.control.forget_last_write();
+                self.control.forget_boost_failure();
                 self.forget_profile_apply();
                 self.forget_full_gaming();
                 cx.notify();

@@ -228,6 +228,13 @@ impl Control {
         self.last_write = None;
     }
 
+    /// A boost mode that failed is about an earlier action. Only a new one
+    /// forgets it: between the steps of one action it still has to be said.
+    pub(super) fn forget_boost_failure(&mut self) {
+        self.boost_write
+            .take_if(|write| !matches!(write.outcome, WriteOutcome::Confirmed));
+    }
+
     pub(super) fn dismiss(&mut self) {
         if std::mem::take(&mut self.manual_not_ours) {
             self.expects_normal = false;

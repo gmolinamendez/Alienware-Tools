@@ -298,8 +298,13 @@ impl Service {
             }
             control.wrote(write);
         }
-        if let Some(write) = report.boost_left {
-            control.wrote(write);
+        match report.boost_left {
+            // Put back: nothing to announce, only an earlier failure to drop.
+            Some(write) if matches!(write.outcome, WriteOutcome::Confirmed) => {
+                control.forget_boost_failure();
+            }
+            Some(write) => control.wrote(write),
+            None => {}
         }
         if report.full_gaming.is_some() {
             control.full_gaming = report.full_gaming;
@@ -567,6 +572,10 @@ impl super::Control {
         // The boost mode is put back too. The guarded values stay as set.
         for write in [&mut self.last_write, &mut self.boost_write] {
             write.take_if(|write| matches!(write.outcome, WriteOutcome::Confirmed));
+        }
+        // Turning control off put the boost mode back.
+        if result.is_ok() {
+            self.forget_boost_failure();
         }
         self.stuck = match &result {
             Err(alien_backend::DisableError::StillInManualMode { fans_at_full }) => {

@@ -80,7 +80,9 @@ impl Session {
         let put_back = self.control.put_back_full_gaming_boost(permit);
         report.boost_changed = !matches!(put_back, Ok(None));
         report.boost_left = match put_back {
-            Ok(None | Some(Readback::Confirmed(_))) => None,
+            Ok(None) => None,
+            // Passed on, so that an earlier failure is dropped.
+            Ok(Some(Readback::Confirmed(_))) => Some(boost_write(WriteOutcome::Confirmed)),
             Ok(Some(_)) => Some(boost_write(WriteOutcome::Unconfirmed)),
             Err(error) => Some(boost_write(failed(error))),
         };

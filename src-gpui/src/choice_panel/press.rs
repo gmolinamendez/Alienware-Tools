@@ -36,6 +36,17 @@ fn change_lines(choice: SimpleChoice, curves_running: bool, on: bool) -> Vec<Sha
     lines
 }
 
+/// Goes to the list of power modes under "Custom" on the Fans page, from any
+/// page. The user picks and confirms there; nothing is sent from here.
+pub(crate) fn set_up_power_modes(window: &mut Window, cx: &mut App) {
+    super::presses::shared(cx).update(cx, |presses, cx| {
+        presses.pressed = None;
+        presses.wants_modes = true;
+        cx.notify();
+    });
+    window.dispatch_action(Box::new(ShowFans), cx);
+}
+
 impl ChoicePanel {
     /// "Custom" opens the rest of the Fans page, from here or from elsewhere.
     pub(super) fn pick_custom(&mut self, window: &mut Window, cx: &mut Context<Self>) {

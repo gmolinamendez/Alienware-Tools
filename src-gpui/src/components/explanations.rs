@@ -80,6 +80,8 @@ pub mod choices {
     pub const MAXIMUM_FANS: &str = "Holds every fan at full speed until you pick something else \
                                     or turn control off. Loud. You confirm first.";
     pub const CUSTOM: &str = "Goes to the detailed settings. That alone changes nothing.";
+    pub const SET_UP_MODES: &str =
+        "Goes to the list of power modes on the Fans tab. That alone changes nothing.";
 }
 
 /// For the Fans page, design section 4.2.

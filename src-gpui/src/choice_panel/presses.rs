@@ -14,6 +14,9 @@ pub(super) struct Presses {
     pub(super) was_on: bool,
     /// "Custom" was pressed away from the Fans page, which has not opened it yet.
     pub(super) wants_custom: bool,
+    /// The list of power modes was asked for and the Fans page has not gone
+    /// there yet.
+    pub(super) wants_modes: bool,
     _service_changed: Subscription,
 }
 
@@ -49,6 +52,7 @@ impl Presses {
             pressed: None,
             was_on: false,
             wants_custom: false,
+            wants_modes: false,
             _service_changed: service_changed,
         };
         presses.follow(cx);

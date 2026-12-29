@@ -5,19 +5,22 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Context, IntoElement, Window, div};
 
-use super::ChoicePanel;
 use super::request::{NO_WAY_BACK, NO_WAY_BACK_YET, NOT_LEARNED, in_force, request_for};
+use super::{ChoicePanel, set_up_power_modes};
 use crate::components::button::secondary_button;
 use crate::components::explain::explain;
+use crate::components::explanations::choices as texts;
 use crate::components::power_mode::{PowerModeOption, compact_ratings, mode_explanation};
 use crate::components::simple_choices::{Blocked, Shown, SimpleChoice, simple_choices};
 use crate::service::{self, Phase};
 use crate::theme::size::*;
 
-/// The one hint while the app knows neither mode. It starts with what to press.
-const TURN_ON_FIRST: &str =
-    "Turn control on first. Then open Custom and apply each power mode once.";
-const APPLY_EACH: &str = "Open Custom and apply each power mode once.";
+/// The one line while a card waits for a power mode to be set up.
+const SET_EACH: &str = "This app does not know all power modes of this laptop yet. \
+                        Set each one once, then these cards work.";
+const THEN_WITH_CONTROL_OFF: &str = "Turn control on, then set them up.";
+/// What such a card says itself.
+const NOT_SET_UP: &str = "Not set up yet.";
 /// Says that there is one, not that it runs.
 const SAVED_CURVE: &str = "You have a saved fan curve, not in use.";
 
@@ -87,6 +90,17 @@ impl ChoicePanel {
     }
 }
 
+/// Whether a power state is still to be used once before its mode is known.
+/// With all of them known, setting up would help no card.
+fn modes_unknown(cx: &App) -> bool {
+    let service = service::state(cx);
+    let service = service.read(cx);
+    let capabilities = service.telemetry().capabilities();
+    capabilities.is_some_and(|known| {
+        (1..known.power_state_count).any(|index| service.control().mode_code(index).is_none())
+    })
+}
+
 /// The mode of a reading that can still be trusted. G-Mode, while on, is the
 /// mode whatever code is read beside it.
 pub(super) fn present_mode(cx: &App) -> Option<PowerModeOption> {
@@ -132,14 +146,18 @@ fn mode_lines(now: String, cx: &App) -> impl IntoElement + use<> {
 impl Render for ChoicePanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let reasons = SimpleChoice::ALL.map(|choice| request_for(choice, cx).and_then(Result::err));
-        // One line under the row instead of the same text on two cards.
-        let neither = reasons[..2]
-            .iter()
-            .all(|why| why.as_ref().is_some_and(|why| why == NOT_LEARNED));
+        // The cards that are off only until the modes are set up. One line
+        // under the row says how, for all of them.
+        let unknown = modes_unknown(cx);
+        let waiting = reasons.each_ref().map(|why| {
+            unknown
+                && why.as_ref().is_some_and(|why| {
+                    why == NOT_LEARNED || why == NO_WAY_BACK || why == NO_WAY_BACK_YET
+                })
+        });
+        let set_up = waiting.contains(&true);
         // The page's banner says it once for all three.
         let off = service::state(cx).read(cx).turn_on_blocked();
-        // The line then covers the way back too, so that there is one hint.
-        let said = |why: &str| why == NOT_LEARNED || why == NO_WAY_BACK || why == NO_WAY_BACK_YET;
         let on = service::state(cx).read(cx).control().phase() == Phase::On;
         let panel = cx.entity();
         let shown = Shown {
@@ -151,8 +169,10 @@ impl Render for ChoicePanel {
             |choice| {
                 let why = reasons[choice as usize].clone()?;
                 let said_off = off.is_some_and(|off| why == off);
-                Some(if said_off || (neither && said(&why)) {
+                Some(if said_off {
                     Blocked::SaidElsewhere
+                } else if waiting[choice as usize] {
+                    Blocked::Because(NOT_SET_UP.into())
                 } else {
                     Blocked::Because(why)
                 })
@@ -163,23 +183,28 @@ impl Render for ChoicePanel {
             },
             cx,
         );
-        let open = secondary_button("open-custom", "Open Custom", cx).on_click(cx.listener(
-            |panel, _, window, cx| {
-                // Here the card closes it again; the button only opens.
-                if !panel.custom_open {
-                    panel.pick_custom(window, cx);
-                }
-            },
-        ));
-        let explanation = neither.then(|| {
+        let explanation = set_up.then(|| {
+            let line = if on {
+                SET_EACH.to_owned()
+            } else {
+                format!("{SET_EACH} {THEN_WITH_CONTROL_OFF}")
+            };
+            let button = secondary_button("set-up-modes", "Set up power modes", cx)
+                .on_click(|_, window, cx| set_up_power_modes(window, cx));
+            let button = explain(
+                "explain-set-up-modes",
+                "Set up power modes",
+                texts::SET_UP_MODES,
+                button,
+            );
             div()
                 .debug_selector(|| "modes-hint".into())
                 .flex()
                 .flex_wrap()
                 .items_center()
                 .gap(SPACE_3)
-                .child(div().child(if on { APPLY_EACH } else { TURN_ON_FIRST }))
-                .when(!self.custom_open, |line| line.child(open))
+                .child(div().child(line))
+                .child(button)
         });
         let theme = cx.theme();
         let (muted, warning) = (theme.muted_foreground, theme.warning);

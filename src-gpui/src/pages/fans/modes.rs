@@ -5,7 +5,7 @@ use std::rc::Rc;
 use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
 use gpui_kit::component::{ActiveTheme as _, IndexPath};
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, Entity, Pixels, Subscription, Window, div, px};
+use gpui_kit::{Context, Entity, Focusable as _, Pixels, Subscription, Window, div, px};
 
 use super::apply::{Change, Cooling, cooling, explained_apply_button, write_line};
 use super::menu_item::ModeItem;
@@ -113,6 +113,11 @@ impl ModeMenu {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn focus_handle(&self, cx: &gpui_kit::App) -> gpui_kit::FocusHandle {
+        self.state.focus_handle(cx)
+    }
+
     /// The power state the menu shows.
     pub(super) fn picked(&self, cx: &Context<Page>) -> Option<usize> {
         let row = self.state.read(cx).selected_index(cx)?.row;
@@ -171,6 +176,14 @@ impl Page {
         let running = cooling(cx).curves_running;
         let present = code.filter(|_| !running);
         menu.follow(entries, self.chosen_state, present, window, cx);
+        if self
+            .choices
+            .update(cx, |choices, _| choices.take_focus_modes())
+        {
+            let list = menu.state.focus_handle(cx);
+            // Once the list is on screen.
+            window.defer(cx, move |window, cx| list.focus(window, cx));
+        }
         let picked = menu.picked(cx);
         let select = Select::new(&menu.state)
             .accessibility_label("Power mode")

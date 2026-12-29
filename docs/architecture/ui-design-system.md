@@ -386,6 +386,9 @@ out of 5, marked "Estimated" (section 4.2); there are none for Maximum fans, you
 without an estimate or an old reading. "Custom" goes to the Fans tab with its Custom part open. Before the first
 reading the card shows why it has nothing yet, and no choice.
 
+A choice card is as high as what is in it, at least 76 px: the name and two short lines. A reason
+or a note makes it higher, and on Overview and Fans the other cards of its row with it.
+
 A temperature tile says in words how the value stands, with the meter thresholds (section 3):
 "Normal", "Warm" from 80 °C, "Hot" from 95 °C, the last two also with colour and an icon. An
 old value gets no such word. "… Internal Thermistor" is shortened on the tile and given in full

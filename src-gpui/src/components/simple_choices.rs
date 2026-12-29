@@ -15,8 +15,9 @@ use crate::components::explanations::choices as texts;
 use crate::theme::size::*;
 
 const CARD_WIDTH: Pixels = px(220.);
-/// Room for the name, two lines of text and three of a reason.
-const CARD_HEIGHT: Pixels = px(132.);
+/// Room for the name and two lines of text. A reason or a note makes the card,
+/// and on a stretched row its neighbours, higher.
+const CARD_MIN_HEIGHT: Pixels = px(76.);
 const NAME_SIZE: Pixels = px(18.);
 /// How the hover of a choice that writes ends.
 const CONFIRMS: &str = " You confirm first.";
@@ -189,7 +190,15 @@ fn cards(
 pub fn choice_row<E: IntoElement>(cards: impl IntoIterator<Item = E>) -> Div {
     let slots = cards
         .into_iter()
-        .map(|card| div().w(CARD_WIDTH).flex_grow(1.).child(card));
+        // One column each, so that a card fills the height of its row.
+        .map(|card| {
+            div()
+                .grid()
+                .grid_cols(1)
+                .w(CARD_WIDTH)
+                .flex_grow(1.)
+                .child(card)
+        });
     div().flex().flex_wrap().gap(SPACE_3).children(slots)
 }
 
@@ -238,7 +247,7 @@ fn card(
         .flex()
         .flex_col()
         .justify_start()
-        .gap(SPACE_2)
+        .gap(SPACE_1)
         .whitespace_normal()
         .child(name)
         .child(small(sentence.into()).text_color(muted))
@@ -246,8 +255,12 @@ fn card(
         .children(note.map(|note| small(note.into()).debug_selector(|| "card-note".into())));
     Button::new(choice.name())
         .w_full()
-        .h(CARD_HEIGHT)
-        .p(SPACE_3)
+        // Not the button's own fixed height.
+        .h_auto()
+        .min_h(CARD_MIN_HEIGHT)
+        .px(SPACE_3)
+        .py(SPACE_2)
+        .debug_selector(move || format!("choice-card-{}", choice as usize))
         .border_1()
         .border_color(theme.input)
         .when(chosen, |card| card.border_2().border_color(theme.primary))
@@ -257,7 +270,62 @@ fn card(
 
 #[cfg(test)]
 mod tests {
-    use super::SimpleChoice;
+    use gpui_kit::{Context, TestAppContext, size};
+
+    use super::*;
+
+    const LONG_REASON: &str = "Full Gaming is off on battery. Plug the computer in, then try \
+                               again. The other choices work as before.";
+
+    /// The five cards in one row, one of them with a reason.
+    struct Row;
+
+    impl Render for Row {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let shown = Shown {
+                selected: None,
+                custom_open: false,
+            };
+            let blocked = |choice| {
+                (choice == SimpleChoice::FullGaming).then(|| Blocked::Because(LONG_REASON.into()))
+            };
+            simple_choices(shown, blocked, None, |_, _, _| {}, cx)
+        }
+    }
+
+    #[gpui_kit::test]
+    fn a_reason_makes_the_whole_row_higher_and_stays_inside_its_card(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::theme::init(cx);
+        });
+        let (_, cx) = cx.add_window_view(|_, _| Row);
+        cx.simulate_resize(size(px(1280.), px(720.)));
+        cx.run_until_parked();
+
+        let cards: Vec<_> = [
+            "choice-card-0",
+            "choice-card-1",
+            "choice-card-2",
+            "choice-card-3",
+            "choice-card-4",
+        ]
+        .into_iter()
+        .filter_map(|card| cx.debug_bounds(card))
+        .collect();
+        assert_eq!(cards.len(), 5);
+        let height = cards[2].size.height;
+        assert!(height > CARD_MIN_HEIGHT, "{height:?}");
+        assert!(
+            cards.iter().all(|card| card.size.height == height),
+            "{cards:?}"
+        );
+        let reason = cx.debug_bounds("card-reason");
+        assert!(
+            reason.is_some_and(|reason| reason.bottom() <= cards[2].bottom()),
+            "{reason:?} {cards:?}"
+        );
+    }
 
     #[test]
     fn a_locked_card_does_not_promise_a_question() {

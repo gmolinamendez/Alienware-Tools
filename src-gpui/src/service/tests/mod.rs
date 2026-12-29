@@ -182,6 +182,23 @@ fn a_hidden_window_pauses_readings(cx: &mut TestAppContext) {
     assert_eq!(reads(&backend), 2);
 }
 
+/// The icon next to the clock shows what is read.
+#[gpui_kit::test]
+fn readings_go_on_while_hidden_behind_the_icon(cx: &mut TestAppContext) {
+    let backend = start(None, cx);
+    cx.update(|cx| {
+        state(cx).update(cx, |service, cx| {
+            service.keep_reading_while_hidden();
+            service.set_window_visible(false, cx);
+        });
+    });
+    cx.run_until_parked();
+
+    pass(INTERVAL, cx);
+
+    assert_eq!(reads(&backend), 2);
+}
+
 #[gpui_kit::test]
 fn nothing_is_read_while_monitoring_is_off(cx: &mut TestAppContext) {
     let backend = start(None, cx);

@@ -139,6 +139,11 @@ impl Service {
         }
     }
 
+    /// Whether a close has been asked for and is being worked through.
+    pub(crate) fn is_closing(&self) -> bool {
+        self.closing.window.is_some()
+    }
+
     /// What to say while a close waits for control to end.
     pub(super) fn closing_notice(&self) -> Option<&'static str> {
         let waiting = self.closing.window.is_some() && self.control.phase() == Phase::Stopping;

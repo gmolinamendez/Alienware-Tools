@@ -2,7 +2,8 @@
 //! hidden, and asks the service for the same things as the window does.
 
 mod menu;
-#[cfg(windows)]
+/// The app runs on Windows only. Elsewhere there is never an icon.
+#[cfg_attr(not(windows), path = "none.rs")]
 mod win;
 
 use gpui_kit::component::WindowExt as _;
@@ -74,7 +75,11 @@ pub fn init(window: &mut Window, cx: &mut App) {
 
 /// Hides the window in place of closing it, if the icon can bring it back.
 pub fn hide_to_icon(window: &mut Window, cx: &mut App) -> bool {
-    if !cx.has_global::<Tray>() || !keeps_running(cx) {
+    let up = cx
+        .try_global::<Tray>()
+        .is_some_and(|tray| tray.icon.is_up());
+    // An exit under way asks its questions in the window.
+    if !up || !keeps_running(cx) || service::state(cx).read(cx).is_closing() {
         return false;
     }
     win::hide_window(window);

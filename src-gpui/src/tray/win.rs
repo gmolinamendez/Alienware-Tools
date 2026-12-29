@@ -42,6 +42,8 @@ struct Shown {
     on_command: Rc<dyn Fn(Command)>,
     /// Sent by Explorer when the taskbar is made again.
     taskbar_created: u32,
+    /// Whether the taskbar has the icon.
+    up: bool,
 }
 
 thread_local! {
@@ -66,6 +68,7 @@ impl Icon {
             entries,
             on_command: Rc::new(on_command),
             taskbar_created,
+            up: false,
         }));
         let icon = Self {
             window: message_window()?,
@@ -78,6 +81,12 @@ impl Icon {
         }
         add_to_taskbar(icon.window)?;
         Ok(icon)
+    }
+
+    /// False once the icon could not be put back, so that nothing hides behind
+    /// an icon that is not there.
+    pub(super) fn is_up(&self) -> bool {
+        SHOWN.with_borrow(|shown| shown.as_ref().is_some_and(|shown| shown.up))
     }
 
     pub(super) fn update(&self, hover: String, entries: Vec<Entry>) {
@@ -172,14 +181,24 @@ fn message_window() -> windows::core::Result<HWND> {
     }
 }
 
+/// Also when Windows announces a new taskbar that still has the icon, which it
+/// does for some display changes: adding it twice fails, so it goes first.
 fn add_to_taskbar(window: HWND) -> windows::core::Result<()> {
     let mut data = data(window);
     data.Anonymous.uVersion = NOTIFYICON_VERSION_4;
     // SAFETY: `data` is complete and outlives the calls.
-    unsafe {
-        Shell_NotifyIconW(NIM_ADD, &data).ok()?;
-        Shell_NotifyIconW(NIM_SETVERSION, &data).ok()
-    }
+    let added = unsafe {
+        let _ = Shell_NotifyIconW(NIM_DELETE, &data);
+        Shell_NotifyIconW(NIM_ADD, &data)
+            .ok()
+            .and_then(|()| Shell_NotifyIconW(NIM_SETVERSION, &data).ok())
+    };
+    SHOWN.with_borrow_mut(|shown| {
+        if let Some(shown) = shown {
+            shown.up = added.is_ok();
+        }
+    });
+    added
 }
 
 fn data(window: HWND) -> NOTIFYICONDATAW {

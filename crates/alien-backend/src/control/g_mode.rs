@@ -43,13 +43,7 @@ impl CoolingControl {
         }
         // Marked first: what was turned on here is turned off with control.
         state.changes(permit)?.g_mode |= on;
-        // With index 0 stored, off goes by way of manual mode: the helper is
-        // told first, in case the app does not get to the end of it.
-        let through_manual = !on && return_index == 0;
-        if through_manual {
-            state.manual = true;
-            self.tell_holding(&state);
-        }
+        let through_manual = !on && self.hold_for_g_mode_off(&mut state);
         let written = self.send(Action::GMode(on)).inspect_err(|_| {
             if through_manual {
                 self.release(&mut state);
@@ -73,6 +67,18 @@ impl CoolingControl {
             state.forget_g_mode_request();
         }
         settled
+    }
+
+    /// Call before every command that turns G-mode off. With index 0 stored it
+    /// goes by way of manual mode, so the helper is told first, in case the app
+    /// does not get to the end of it. `true` if the helper was told.
+    pub(super) fn hold_for_g_mode_off(&self, state: &mut State) -> bool {
+        let through_manual = self.backend.g_mode_return_index() == 0;
+        if through_manual {
+            state.manual = true;
+            self.tell_holding(state);
+        }
+        through_manual
     }
 
     fn settle_after_g_mode(

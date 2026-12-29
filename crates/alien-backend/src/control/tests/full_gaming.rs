@@ -34,11 +34,27 @@ fn leaving_tells_the_helper_and_ends_in_a_normal_mode() -> TestResult {
 #[test]
 fn control_off_ends_in_a_normal_mode_whatever_the_setting_says() -> TestResult {
     let rig = rig(|machine| machine.stage = 0);
-    in_g_mode(&rig)?;
+    let (_permit, told) = in_g_mode(&rig)?;
 
     rig.control.disable(false)?;
 
     assert_eq!(rig.machine().mode, 0xa1);
+    assert_eq!(helper_heard(&told), ["holding", "released"]);
+    Ok(())
+}
+
+#[test]
+fn one_failed_read_after_leaving_still_ends_in_the_return_mode() -> TestResult {
+    let rig = rig(|machine| {
+        machine.stage = 0;
+        machine.blind_after_g_mode_off = 1;
+    });
+    let (_permit, told) = in_g_mode(&rig)?;
+
+    rig.control.disable(false)?;
+
+    assert_eq!(rig.machine().mode, 0xa1);
+    assert_eq!(helper_heard(&told), ["holding", "released"]);
     Ok(())
 }
 

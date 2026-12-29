@@ -4,6 +4,9 @@
 param(
     [Parameter(Mandatory)][string]$Setup,
     [Parameter(Mandatory)][string]$Zip,
+    # Made and signed by sign-update.ps1.
+    [Parameter(Mandatory)][string]$Manifest,
+    [Parameter(Mandatory)][string]$Signature,
     [Parameter(Mandatory)][string]$PreviewNumber,
     [Parameter(Mandatory)][string]$Repository,
     [Parameter(Mandatory)][string]$Ref,
@@ -23,9 +26,16 @@ if ($Ref -cne 'refs/heads/master') { throw "a release is published from master o
 if ($PreviewNumber -notmatch '^[1-9][0-9]{0,3}$') { throw 'the preview number must be a whole number from 1.' }
 if ($Commit -notmatch '^[0-9a-f]{40}$') { throw 'the commit is not a full commit ID.' }
 
-$manifest = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\..\Cargo.toml')
-if ($manifest -notmatch '(?m)^version = "(?<version>0\.[0-9]+\.[0-9]+)"') { throw 'the version is not 0.x.' }
-$tag = "v$($Matches.version)-preview.$PreviewNumber"
+$cargo = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\..\Cargo.toml')
+if ($cargo -notmatch '(?m)^version = "(?<version>0\.[0-9]+\.[0-9]+)"') { throw 'the version is not 0.x.' }
+$version = $Matches.version
+$tag = "v$version-preview.$PreviewNumber"
+
+# The app looks for these names, and refuses a manifest that does not fit its release.
+$names = (Split-Path -Leaf $Setup), (Split-Path -Leaf $Manifest), (Split-Path -Leaf $Signature)
+if (($names -join ' ') -cne 'alienware-tools-setup.exe alienware-tools-update.json alienware-tools-update.json.sig') {
+    throw "unexpected file names: $($names -join ', ')"
+}
 
 # Anything that cannot be looked up counts as a reason to stop.
 function Invoke-Gh([string[]]$arguments) {
@@ -43,10 +53,14 @@ $setupHash = Get-Sha256 (Resolve-Path -LiteralPath $Setup).ProviderPath
 $zipHash = Get-Sha256 (Resolve-Path -LiteralPath $Zip).ProviderPath
 $text = (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'release-notes.md')).
     Replace('{TAG}', $tag).Replace('{COMMIT}', $Commit).Replace('{SETUP_SHA256}', $setupHash).Replace('{ZIP_SHA256}', $zipHash)
+$signed = Get-Content -Raw -LiteralPath $Manifest | ConvertFrom-Json
+if ($signed.version -cne "$version.$PreviewNumber" -or $signed.sha256 -ne $setupHash) {
+    throw 'the update manifest is not the one of this version and setup program.'
+}
 $notes = Join-Path ([IO.Path]::GetTempPath()) "release-notes-$([guid]::NewGuid().ToString('N')).md"
 [IO.File]::WriteAllText($notes, $text)
 try {
-    $null = Invoke-Gh @('release', 'create', $tag, $Setup, $Zip, '--repo', $fork, '--target', $Commit,
+    $null = Invoke-Gh @('release', 'create', $tag, $Setup, $Zip, $Manifest, $Signature, '--repo', $fork, '--target', $Commit,
         '--prerelease', '--title', "Alienware Tools (preview) $tag", '--notes-file', $notes)
 }
 finally { Remove-Item -LiteralPath $notes -ErrorAction SilentlyContinue }

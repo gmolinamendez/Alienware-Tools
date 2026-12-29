@@ -47,6 +47,8 @@ struct Machine {
     bare: bool,
     /// G-mode cannot be turned off.
     g_mode_stays_on: bool,
+    /// Reads of the power mode that fail once G-mode is turned off.
+    blind_after_g_mode_off: u8,
     /// `setpower` ends in G-mode.
     power_lands_in_g_mode: bool,
     /// One per sensor. -1 is a failed read.
@@ -89,7 +91,10 @@ impl Machine {
             }
             "setgmode" if number == 1 => self.mode = G_MODE,
             "setgmode" if self.g_mode_stays_on => {}
-            "setgmode" => self.mode = MODES.get(self.stage).copied().unwrap_or_default(),
+            "setgmode" => {
+                self.mode = MODES.get(self.stage).copied().unwrap_or_default();
+                self.blind = self.blind_after_g_mode_off;
+            }
             "setfans" if self.ignores_boost => {}
             "setfans" => {
                 if std::mem::take(&mut self.panics_after_a_boost_write) {

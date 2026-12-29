@@ -1,5 +1,6 @@
-//! The file, at version 3, or 5 where it keeps Full Gaming. Every value goes through the `alien-core` types, so
-//! a loaded file is held to the same rules as the app.
+//! The file, at version 3, or 5 where it keeps Full Gaming. Every value goes
+//! through the `alien-core` types, so a loaded file is held to the same rules
+//! as the app.
 //!
 //! To add to the file later, raise `VERSION` and give each new field
 //! `#[serde(default)]`, so that older files still load. An older app then

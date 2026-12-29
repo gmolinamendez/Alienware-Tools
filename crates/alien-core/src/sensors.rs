@@ -31,12 +31,28 @@ impl FanReading {
     }
 }
 
+/// Above this no chip or board is still running, so a reading is nonsense.
+const HIGHEST_PLAUSIBLE: f32 = 125.;
+
 impl TemperatureReading {
     /// Degrees Celsius. 0 or less means the sensor was not read.
     pub fn degrees(&self) -> Option<f32> {
         self.temperature
             .map(|temperature| temperature.get())
             .filter(|&degrees| degrees > 0.0)
+    }
+
+    /// The reading as it may be shown: `None` if the sensor was not read or
+    /// the value is nonsense. For display only; the fan loop takes
+    /// [`Self::degrees`].
+    pub fn shown_degrees(&self) -> Option<f32> {
+        self.degrees().filter(|_| !self.is_nonsense())
+    }
+
+    /// Whether the sensor answers with a value no working machine has.
+    pub fn is_nonsense(&self) -> bool {
+        self.degrees()
+            .is_some_and(|degrees| degrees > HIGHEST_PLAUSIBLE)
     }
 }
 
@@ -61,11 +77,15 @@ pub struct FeaturedSensor {
 /// The three sensors to show first: the processor, the graphics card and the
 /// next one. A sensor that is not recognised only fills a place left free,
 /// keeps its own name and is of kind `Other`. `None` where there are too few
-/// sensors.
+/// sensors. A sensor with a nonsense reading is never picked.
 pub fn featured_sensors(sensors: &[TemperatureReading]) -> [Option<FeaturedSensor>; 3] {
     let words: Vec<Vec<String>> = sensors.iter().map(|sensor| words(&sensor.name)).collect();
+    let usable: Vec<usize> = (0..sensors.len())
+        .filter(|&index| !sensors[index].is_nonsense())
+        .collect();
     let find = |test: fn(&[String]) -> bool, taken: Option<usize>| {
-        (0..words.len()).find(|&index| Some(index) != taken && test(&words[index]))
+        let mut others = usable.iter().filter(|&&index| Some(index) != taken);
+        others.find(|&&index| test(&words[index])).copied()
     };
     let mut cpu = find(|words| has(words, "CPU"), None);
     let mut gpu = find(|words| has(words, "GPU"), cpu);
@@ -73,7 +93,10 @@ pub fn featured_sensors(sensors: &[TemperatureReading]) -> [Option<FeaturedSenso
     gpu = gpu.or_else(|| find(is_graphics, cpu));
 
     let named = [cpu, gpu];
-    let mut spare = (0..sensors.len()).filter(|&index| !named.contains(&Some(index)));
+    let mut spare = usable
+        .iter()
+        .copied()
+        .filter(|&index| !named.contains(&Some(index)));
     let mut place = |found: Option<usize>, kind| match found {
         Some(index) => Some(FeaturedSensor { index, kind }),
         None => spare.next().map(|index| FeaturedSensor {
@@ -135,6 +158,27 @@ mod tests {
                 temperature: Celsius::new(50.0).ok(),
             })
             .collect()
+    }
+
+    #[test]
+    fn a_reading_above_125_is_not_shown_but_still_counts_as_read() {
+        let mut list = sensors(&["SSD"]);
+        list[0].temperature = Celsius::new(125.0).ok();
+        assert_eq!(list[0].shown_degrees(), Some(125.0));
+
+        list[0].temperature = Celsius::new(126.0).ok();
+        assert_eq!(list[0].shown_degrees(), None);
+        assert_eq!(list[0].degrees(), Some(126.0));
+    }
+
+    #[test]
+    fn a_nonsense_sensor_is_never_featured_and_an_unread_one_keeps_its_place() {
+        let mut list = sensors(&["CPU", "GPU", "Board", "SSD"]);
+        list[0].temperature = Celsius::new(130.0).ok();
+        list[2].temperature = Celsius::new(130.0).ok();
+        list[1].temperature = None;
+
+        assert_eq!(positions(&list), [Some(3), Some(1), None]);
     }
 
     #[test]

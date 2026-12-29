@@ -40,7 +40,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::age;
-use super::sensors::shown_degrees;
 
 use alien_backend::BackendError;
 use alien_core::{Capabilities, CurvePoint, ThermalSnapshot};
@@ -219,7 +218,7 @@ impl Page {
         for (maximum, sensor) in self.maxima.iter_mut().zip(&snapshot.temperatures) {
             *maximum = (*maximum)
                 .into_iter()
-                .chain(shown_degrees(sensor))
+                .chain(sensor.shown_degrees())
                 .reduce(f32::max);
         }
     }

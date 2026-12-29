@@ -11,17 +11,6 @@ pub struct SensorRow {
     pub degrees: Option<f32>,
 }
 
-/// Above this no chip or board is still running, so the reading is nonsense.
-const HIGHEST_PLAUSIBLE: f32 = 125.;
-
-/// The reading as the lists show it: `None` if the sensor was not read or the
-/// value is nonsense. For display only.
-pub fn shown_degrees(sensor: &TemperatureReading) -> Option<f32> {
-    sensor
-        .degrees()
-        .filter(|&degrees| degrees <= HIGHEST_PLAUSIBLE)
-}
-
 /// All sensors, hottest first. Those without a reading come last, in their own
 /// order.
 pub fn hottest_first(sensors: &[TemperatureReading]) -> Vec<SensorRow> {
@@ -38,7 +27,7 @@ pub fn hottest_first(sensors: &[TemperatureReading]) -> Vec<SensorRow> {
             };
             SensorRow {
                 label,
-                degrees: shown_degrees(sensor),
+                degrees: sensor.shown_degrees(),
             }
         })
         .collect();

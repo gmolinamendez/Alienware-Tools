@@ -13,8 +13,12 @@ use crate::components::card::{CardState, card};
 use crate::components::explain::explain;
 use crate::components::explanations::{fans as texts, overview};
 use crate::components::section::{section_frame, section_header};
-use crate::pages::sensors::{hottest, shown_degrees};
+use crate::pages::sensors::hottest;
 use crate::theme::size::*;
+
+/// Said of a sensor whose value is nonsense: the fan loop still takes it.
+const FORCES_FULL_SPEED: &str =
+    "No reading. While curves run, this sensor keeps every fan at full speed.";
 
 impl Page {
     pub(super) fn fan_list(
@@ -66,12 +70,15 @@ impl Page {
             let message = "No temperature sensors".into();
             return card("Sensors", CardState::Empty(message), cx).into_any_element();
         }
-        // Closed, only the sensors that drive this fan stay. The order never
-        // changes, so that a tick cannot land on another sensor.
+        // Closed, only the sensors that drive this fan stay, and any that
+        // forces every fan to full. The order never changes, so that a tick
+        // cannot land on another sensor.
         let rows: Vec<_> = sensors
             .iter()
             .enumerate()
-            .filter(|&(index, _)| self.sensors_open || self.draft.is_active(index))
+            .filter(|&(index, sensor)| {
+                self.sensors_open || self.draft.is_active(index) || sensor.is_nonsense()
+            })
             .map(|(index, sensor)| {
                 let row = self.sensor_row(index, sensor, cx);
                 self.reveal
@@ -128,10 +135,7 @@ impl Page {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let maximum = self.maxima.get(index).copied().flatten();
-        let reading = match shown_degrees(sensor) {
-            Some(now) => format!("{} · max {}", degrees(Some(now)), degrees(maximum)),
-            None => "No reading".to_owned(),
-        };
+        let reading = reading_line(sensor, maximum);
         let drives = Checkbox::new(("drives", index))
             .checked(self.draft.is_active(index))
             .label(sensor.name.clone())
@@ -173,7 +177,14 @@ impl Page {
             .gap(SPACE_2)
             .child(
                 div()
-                    .flex_1()
+                    .min_w_0()
+                    // The long line about a nonsense value takes the whole
+                    // width, or it runs out of the narrow list.
+                    .map(|line| match sensor.is_nonsense() {
+                        true => line.w_full(),
+                        false => line.flex_1(),
+                    })
+                    .debug_selector(move || format!("sensor-reading-{index}"))
                     .text_color(theme.muted_foreground)
                     .child(reading),
             )
@@ -191,6 +202,16 @@ impl Page {
     }
 }
 
+/// What a sensor's row says it reads.
+fn reading_line(sensor: &TemperatureReading, maximum: Option<f32>) -> String {
+    match sensor.shown_degrees() {
+        Some(now) => format!("{} · max {}", degrees(Some(now)), degrees(maximum)),
+        // The fan loop takes the raw value, ticked here or not.
+        None if sensor.is_nonsense() => FORCES_FULL_SPEED.to_owned(),
+        None => "No reading".to_owned(),
+    }
+}
+
 /// The words stand on a line of their own here.
 fn capitalized(mut words: String) -> String {
     if let Some(first) = words.get_mut(0..1) {
@@ -201,4 +222,25 @@ fn capitalized(mut words: String) -> String {
 
 fn degrees(value: Option<f32>) -> String {
     value.map_or_else(|| "--".to_string(), |value| format!("{value:.0} °C"))
+}
+
+#[cfg(test)]
+mod tests {
+    use alien_core::Celsius;
+
+    use super::*;
+
+    #[test]
+    fn only_a_nonsense_value_says_that_the_fans_run_at_full_speed() {
+        let reading = |temperature: f32| {
+            let sensor = TemperatureReading {
+                name: "Board".to_owned(),
+                temperature: Celsius::new(temperature).ok(),
+            };
+            reading_line(&sensor, None)
+        };
+
+        assert_eq!(reading(130.), FORCES_FULL_SPEED);
+        assert_eq!(reading(0.), "No reading");
+    }
 }

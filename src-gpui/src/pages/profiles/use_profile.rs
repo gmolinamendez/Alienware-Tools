@@ -61,6 +61,7 @@ impl Page {
         let label = if running { "Using it..." } else { USE };
         let button = secondary_button("profile-use", label, cx)
             .primary()
+            .debug_selector(|| "profile-use".into())
             .disabled(busy || locked.is_some())
             .on_click(cx.listener(|page, _, window, cx| page.press_use(window, cx)));
         let button = explain("explain-use", USE, texts::USE_PROFILE, button).above();

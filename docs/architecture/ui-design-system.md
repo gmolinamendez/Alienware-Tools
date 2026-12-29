@@ -30,7 +30,7 @@ home in the five tabs; the placement given is a proposal.
 | Power mode: BIOS modes, G-Mode (Manual only through curves) | Fans, mode bar; Overview, four choices | G-Mode only if supported |
 | Rename a power mode (not Manual, not G-Mode) | Fans, mode bar menu | |
 | Separate power mode on AC and on battery | Fans, mode bar | Backend field `powerStageDC` |
-| CPU boost mode, AC and battery | Fans, Processor card. **Flag** (Windows setting, not fan) | Off, Enabled, Aggressive, Efficient, Efficient aggressive |
+| CPU boost mode, AC and battery | Fans, Processor speed card. **Flag** (Windows setting, not fan) | Off, Enabled, Aggressive, Efficient, Efficient aggressive |
 | CPU temperature limit (TCC), in °C | Fans, Overclocking card. **Flag** | Range `maxTCC - maxOffset` to `maxTCC`. The device reports only the maximum: until a refused write names the range, the value is typed and no lowest value is guessed. A slider covers the range afterwards |
 | XMP memory profile | Fans, Overclocking card. **Flag** | 0, 1 or 2 |
 | Maximum boost calibration, stoppable | Fans, curve toolbar | Takes minutes; drives the fan |
@@ -452,7 +452,7 @@ back unless something else changed them. Windows has values beyond the five offe
 those as it is, without offering it. The safety helper of 6.6 does not put it back after a crash.
 Before writing, the app saves the old values in `cpu-boost.json` in its data folder, and writes
 nothing if that fails. After a crash nothing is changed at startup: while the plan still holds what
-the app set, the Processor card says so and offers one button that puts the old mode back, with
+the app set, the Processor speed card says so and offers one button that puts the old mode back, with
 control on.
 A write runs beside the other control requests, so a slow `powercfg` never holds up turning control
 off.
@@ -465,6 +465,9 @@ The Fans centre column (toolbar, plot, point table) is **not** a padded card: it
 header of its own, because the heights above only fit that way. The side columns are cards.
 
 ### 4.3 Lighting
+
+While the app cannot write lights, the page shows the zones and the lights only: the editor strip
+and the inspector are hidden.
 
 ```
 |                                                              [Refresh] |
@@ -528,11 +531,12 @@ be applied.
 
 ### 4.5 Settings
 
-A 200 wide section list (Application, Monitoring, Cooling, Lighting, Battery, Shortcuts, System,
-About) and one scrolling form column, maximum 720 wide, at both sizes. Each row is 48 high:
-label and help text left, control right.
+One scrolling form column, maximum 720 wide, at both sizes, with the sections under their headings
+(Application, Monitoring, Cooling, Lighting, Battery, Shortcuts, System, About). There is no section
+list. Each row is 48 high: label and help text left, control right. The homepage is copied, not
+opened: the app runs as administrator, and a browser it starts would too.
 
-A row that nothing acts on yet is not shown, and a section without rows is not listed. The page
+A row that nothing acts on yet is not shown, nor is a section without rows. The page
 shows the saved settings; while they load, or when the file cannot be used, it says so and changes nothing.
 
 ### 4.6 States

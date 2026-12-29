@@ -56,12 +56,13 @@ fn a_known_model_gets_its_lights_and_a_group_without_the_power_button() {
             (0, "Rear ring, bottom", false),
             (1, "Rear ring, top", false),
             (2, "Lid logo", false),
+            (3, "Keyboard", false),
             (4, "Power button", true),
         ]
     );
     assert_eq!(inventory.zones.len(), 1);
-    assert_eq!(inventory.zones[0].light_count, 3);
-    assert!(inventory.keyboard_not_found);
+    assert_eq!(inventory.zones[0].light_count, 4);
+    assert!(!inventory.keyboard_not_found);
 }
 
 #[test]
@@ -71,8 +72,6 @@ fn what_the_user_named_is_kept_and_light_4_becomes_the_power_button() {
 
     assert!(lights.contains(&(3, "Keys", false)));
     assert!(lights.contains(&(4, "Mine", true)));
-    // A light outside the table: the user has found one.
-    assert!(!inventory.keyboard_not_found);
 }
 
 #[test]
@@ -109,11 +108,14 @@ fn a_per_key_keyboard_has_its_own_mapping() {
     complete(MODEL, &mut inventory);
 
     assert!(!inventory.keyboard_not_found);
+    let controller = &inventory.devices[0].lights;
+    assert!(controller.iter().all(|light| light.id != 3));
     assert!(inventory.devices[1].lights.is_empty());
 }
 
 #[test]
-fn light_4_is_never_an_ordinary_write_and_light_3_is_refused() -> Result<(), LightingError> {
+fn light_4_is_never_an_ordinary_write_and_an_unlisted_light_is_refused() -> Result<(), LightingError>
+{
     let inventory = completed(MODEL, vec![light(0, ""), light(4, "")]);
     let address = |light| LightAddress {
         device: DeviceId {
@@ -138,8 +140,8 @@ fn light_4_is_never_an_ordinary_write_and_light_3_is_refused() -> Result<(), Lig
     assert!(write.targets().is_empty());
     assert_eq!(write.skipped_power_buttons(), [address(4)]);
     assert_eq!(
-        LightWrite::automatic(&inventory, &[address(3)], chain),
-        Err(LightingError::UnknownLight(address(3)))
+        LightWrite::automatic(&inventory, &[address(5)], chain),
+        Err(LightingError::UnknownLight(address(5)))
     );
     Ok(())
 }
@@ -150,7 +152,8 @@ fn names_from_the_table_are_marked_unchecked() {
 
     assert!(completed(MODEL, vec![light(0, "")]).names_unchecked);
     // Only the power button is left to name, and that one is certain.
-    assert!(!completed(MODEL, vec![named(0), named(1), named(2)]).names_unchecked);
+    let all_named = vec![named(0), named(1), named(2), named(3)];
+    assert!(!completed(MODEL, all_named).names_unchecked);
     assert!(!completed(None, vec![light(0, "")]).names_unchecked);
 }
 

@@ -9,7 +9,7 @@ use gpui_kit::component::{Root, WindowExt as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{Entity, KeyUpEvent, Keystroke, TestAppContext, VisualTestContext};
 
-use super::{ChoicePanel, Custom};
+use super::{ChoicePanel, Custom, apply_now, choice_in_force};
 use crate::components::simple_choices::SimpleChoice;
 use crate::service::{self, Control, Phase, Request};
 
@@ -129,6 +129,39 @@ fn every_panel_tells_how_the_latest_press_went(cx: &mut TestAppContext) {
             said
         );
     }
+}
+
+#[gpui_kit::test]
+fn a_choice_without_a_panel_is_sent_only_with_control_on(cx: &mut TestAppContext) {
+    start(cx);
+    let (panel, window) = open(Custom::OnFans, cx);
+    let cx = &mut window.cx;
+    let off = written(cx);
+    cx.update(|cx| apply_now(SimpleChoice::MaximumFans, cx));
+    cx.run_until_parked();
+    assert_eq!(written(cx), off);
+
+    cx.update(|cx| service::send(Request::EnableControl, cx));
+    until(cx, |control| {
+        control.phase() == Phase::On && !control.in_flight()
+    });
+    cx.update(|cx| apply_now(SimpleChoice::Balanced, cx));
+    until(cx, |control| {
+        !control.in_flight() && control.last_write().is_some()
+    });
+    cx.update(|cx| apply_now(SimpleChoice::MaximumFans, cx));
+    until(cx, Control::fans_at_full);
+    until(cx, |control| {
+        !control.in_flight() && control.curves_confirmed()
+    });
+    assert_eq!(
+        cx.update(|cx| choice_in_force(cx)),
+        Some(SimpleChoice::MaximumFans)
+    );
+    assert_eq!(
+        panel.update(cx, |panel, cx| panel.result_below_cards(cx)),
+        Some(("Maximum fans applied.".to_owned(), true))
+    );
 }
 
 #[gpui_kit::test]

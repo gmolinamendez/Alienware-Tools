@@ -183,6 +183,9 @@ pub mod profiles {
     pub const DEVICE_EFFECTS: &str = "Effects the keyboard runs on its own with this profile.";
     pub const PROFILE: &str = "Shows what this profile holds. It does not use the profile.";
     pub const NAME: &str = "The name of this profile. Press Enter or leave the field to rename it.";
+    pub const USE_PROFILE: &str =
+        "Writes this profile's power mode and cooling to the computer. You are asked first.";
+    pub const USE_FANS_CURVES: &str = "Deletes the curves this profile keeps. You are asked first.";
     pub const PLUGGED_IN: &str =
         "The power mode this profile keeps for when the computer is plugged in.";
     pub const RESET_LIGHTS: &str =

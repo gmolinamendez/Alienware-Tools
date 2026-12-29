@@ -31,6 +31,12 @@ pub(super) fn shared(cx: &mut App) -> Entity<Presses> {
     presses
 }
 
+/// Applies a choice with no question, for a caller that knows control is on
+/// and so has been confirmed. The panels name its result.
+pub(crate) fn apply_confirmed(choice: SimpleChoice, cx: &mut App) {
+    shared(cx).update(cx, |presses, cx| presses.confirmed(choice, true, cx));
+}
+
 impl Presses {
     fn new(cx: &mut Context<Self>) -> Self {
         let service = service::state(cx);

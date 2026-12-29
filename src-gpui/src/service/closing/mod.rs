@@ -4,7 +4,7 @@
 
 mod ask;
 
-use gpui_kit::{AnyWindowHandle, AppContext as _, Context, Window};
+use gpui_kit::{AnyWindowHandle, App, AppContext as _, Context, Window};
 
 use super::control::{Control, Operation, Phase};
 use super::{ConfigState, Service};
@@ -76,6 +76,15 @@ pub(super) fn next_step(control: &Control, config: &ConfigState, answers: Answer
         }
         _ if config.unsaved() && config.can_save() => Step::AskUnsaved,
         _ => Step::Close,
+    }
+}
+
+/// Exit from the icon next to the clock: the same questions and the same way
+/// back as closing the window.
+pub(crate) fn close_for_real(window: &mut Window, cx: &mut App) {
+    let service = crate::service::state(cx);
+    if service.update(cx, |service, cx| service.should_close(window, cx)) {
+        window.remove_window();
     }
 }
 

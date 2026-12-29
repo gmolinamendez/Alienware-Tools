@@ -36,6 +36,7 @@ use gpui_kit::{App, AppContext as _, Context, Entity, Global, Task, Window};
 
 pub use apply_profile::{Forecast, PartForecast, PartResult, ProfileApply};
 pub use banner::{banner, has_banner};
+pub(crate) use closing::close_for_real;
 pub use config::ConfigState;
 pub use control::{Control, CurveRefusal, LastWrite, Phase, Setting, WriteOutcome};
 pub use draft::{NameDraft, renamed};
@@ -121,6 +122,7 @@ pub struct Service {
     applying: apply_profile::Applying,
     config: ConfigState,
     window_visible: bool,
+    read_while_hidden: bool,
     reading: bool,
     polling: Task<()>,
 }
@@ -174,7 +176,8 @@ pub fn watch_window(window: &mut Window, cx: &mut App) {
     let service = state(cx);
     let closing = service.clone();
     window.on_window_should_close(cx, move |window, cx| {
-        closing.update(cx, |service, cx| service.should_close(window, cx))
+        !crate::tray::hide_to_icon(window, cx)
+            && closing.update(cx, |service, cx| service.should_close(window, cx))
     });
     window
         .observe_window_visibility(move |visibility, _, cx| {
@@ -204,6 +207,7 @@ impl Service {
             closing: closing::Closing::default(),
             applying: apply_profile::Applying::default(),
             window_visible: true,
+            read_while_hidden: false,
             reading: false,
             polling: Task::ready(()),
         };

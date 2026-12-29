@@ -49,7 +49,7 @@ fn a_file_of_an_older_version_has_no_choice_and_loses_nothing() -> TestResult {
         !saved.contains("cooling\": null"),
         "an empty key was written"
     );
-    let older = saved.replacen("\"version\": 3", "\"version\": 2", 1);
+    let older = saved.replacen("\"version\": 4", "\"version\": 2", 1);
     assert_ne!(older, saved);
     folder.write(&older)?;
 

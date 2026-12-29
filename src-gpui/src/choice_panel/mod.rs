@@ -14,7 +14,8 @@ use gpui_kit::{Context, Entity, Subscription};
 
 use self::presses::Presses;
 
-pub(crate) use request::request_for;
+pub(crate) use presses::apply_confirmed;
+pub(crate) use request::{in_force_now, request_for};
 
 /// Where "Custom" leads from the panel's page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

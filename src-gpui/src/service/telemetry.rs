@@ -127,7 +127,7 @@ impl Service {
 
     /// Reads if a read is due, and says how long to wait for the next one.
     fn poll(&mut self, cx: &mut Context<Self>) -> Duration {
-        if self.window_visible {
+        if self.window_visible || self.read_while_hidden {
             self.read(cx);
         }
         self.reading_interval()
@@ -165,6 +165,11 @@ impl Service {
             });
         })
         .detach();
+    }
+
+    /// The icon next to the clock shows readings while the window is hidden.
+    pub(crate) fn keep_reading_while_hidden(&mut self) {
+        self.read_while_hidden = true;
     }
 
     pub(super) fn set_window_visible(&mut self, visible: bool, cx: &mut Context<Self>) {

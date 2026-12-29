@@ -10,4 +10,5 @@ pub mod pages;
 pub mod place;
 pub mod service;
 pub mod theme;
+mod tray;
 pub mod window;

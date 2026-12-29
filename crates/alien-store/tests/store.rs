@@ -24,6 +24,7 @@ fn temporary(folder: &Folder) -> std::path::PathBuf {
 fn settings() -> Result<AppSettings, Box<dyn std::error::Error>> {
     Ok(AppSettings {
         application: ApplicationSettings {
+            keep_running_when_closed: false,
             start_with_windows: true,
             start_minimised: true,
             check_for_updates: false,
@@ -158,10 +159,15 @@ fn a_version_1_file_loads() -> TestResult {
     let folder = Folder::new()?;
     folder.write(VERSION_1)?;
 
-    let before_modes_were_saved = AppConfig {
+    let mut before_modes_were_saved = AppConfig {
         remembered_modes: None,
         ..config()?
     };
+    // A switch the file is too old to have starts on.
+    before_modes_were_saved
+        .settings
+        .application
+        .keep_running_when_closed = true;
     assert_eq!(folder.store.load()?, Some(before_modes_were_saved));
     Ok(())
 }
@@ -265,7 +271,7 @@ fn a_damaged_file_is_kept_until_it_is_set_aside() -> TestResult {
 fn a_file_from_another_version_is_refused_and_not_changed() -> TestResult {
     let folder = Folder::new()?;
     for (version, text) in [
-        (4, "{\"version\": 4, \"something_new\": true}"),
+        (5, "{\"version\": 5, \"something_new\": true}"),
         (0, "{\"version\": 0}"),
     ] {
         folder.write(text)?;

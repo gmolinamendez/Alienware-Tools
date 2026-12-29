@@ -1,4 +1,4 @@
-//! The file, at version 3. Every value goes through the `alien-core` types, so
+//! The file, at version 4. Every value goes through the `alien-core` types, so
 //! a loaded file is held to the same rules as the app.
 //!
 //! To add to the file later, raise `VERSION` and give each new field
@@ -21,7 +21,7 @@ use lights::LightFile;
 use modes::ModesFile;
 
 const FIRST_VERSION: u64 = 1;
-const VERSION: u64 = 3;
+const VERSION: u64 = 4;
 
 /// Read first, so that a newer file is not reported as damaged.
 #[derive(Deserialize)]

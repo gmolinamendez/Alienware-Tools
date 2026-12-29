@@ -6,16 +6,16 @@ This is a preview for testing, with you at the computer. It is **not for everyda
 
 ## What is new
 
-- One setup program installs everything with a double-click.
-- Five choices, on Overview too, with a short explanation of each: Quiet, Balanced, Full Gaming,
-  Maximum fans and Custom.
-- The processor boost mode, temperature limit and memory profile can be set on the Fans page.
-- Full Gaming: one choice that runs the fans with G-Mode and raises the processor boost.
-- An icon next to the clock, to control the app from there. The X now keeps the app running there.
-- The sensor lists open and close.
-- "Use this profile": a kept profile can be applied.
-- One colour and brightness for the lights, on the Lighting page.
-- Plainer words on several pages.
+Since preview 2:
+
+- Lighting: one colour and brightness for the lights, or off. The app asks first.
+- Overview: lower cards, and a button that turns control on or off.
+- Fans: less text, and a button that takes you to the sensor list.
+- Profiles: "Use this profile" is easy to find.
+- Settings: everything on one page.
+- Plainer questions and messages: what will change, how to get back, and what to do when something
+  fails.
+- If something fails while the window is hidden, it opens on the page that says what is wrong.
 
 ## Install
 
@@ -28,10 +28,11 @@ This is a preview for testing, with you at the computer. It is **not for everyda
 You should see the app window, with "Fan control off" at the bottom right. Later, open it from the Start
 menu.
 
-## Coming from preview 1
+## Coming from an older preview
 
 1. In the old copy, turn control off.
-2. Close its window.
+2. Close it. In preview 2 right-click the icon next to the clock and choose **Exit**: the X only
+   hides it. In preview 1 close the window.
 3. Run the setup program. It installs over the old copy. Your settings stay.
 
 Preview 1 cannot read settings saved by this version.
@@ -86,7 +87,7 @@ Fans page offers to put it back, with control on.
 
 With preview 1, on one Alienware m16 R1, reading the values and Maximum fans worked.
 
-Everything new in this version ran only on made-up data: Full Gaming, the icon next to the clock,
+Everything newer ran only on made-up data: Full Gaming, the icon next to the clock,
 "Use this profile", changing the lights, the processor boost mode, the temperature limit, the
 memory profile and the crash helper. The setup program has not been tried on a normal PC.
 

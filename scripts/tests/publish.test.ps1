@@ -98,6 +98,39 @@ Test-Case 'a wrong key file is not taken as none' $false -public $wrongKey -with
 Test-Case 'a manifest of another version is refused' $false -signed "$version.2"
 Test-Case 'a manifest of another setup program is refused' $false -hash ('0' * 64)
 
+
+# As release.yml calls it: Windows PowerShell, -File and no -PublicKey, so that the script's own
+# default is used. It runs from a copy, so that the key of this checkout does not matter.
+$tree = Join-Path $folder 'tree'
+$package = Join-Path $tree 'scripts\package'
+New-Item -ItemType Directory -Path $package, (Join-Path $tree 'dist'), (Join-Path $tree 'crates\alien-update') | Out-Null
+Copy-Item -LiteralPath $publish, (Join-Path $PSScriptRoot '..\package\common.ps1'), (Join-Path $PSScriptRoot '..\package\release-notes.md') -Destination $package
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\..\Cargo.toml') -Destination $tree
+Copy-Item -LiteralPath $setup -Destination (Join-Path $tree 'dist\alienware-tools-setup.exe')
+Copy-Item -LiteralPath $zip -Destination (Join-Path $tree 'dist\alienware-tools-preview.zip')
+
+function Test-Default([string]$name, [bool]$publishes) {
+    $calls = Join-Path $folder 'calls.txt'
+    Remove-Item -LiteralPath $calls -ErrorAction SilentlyContinue
+    $env:STANDIN_RELEASE = 'v0.0.1'
+    $env:STANDIN_TAG = 'none'
+    $env:STANDIN_EXIT = 0
+    $ErrorActionPreference = 'Continue'
+    Push-Location -LiteralPath $tree
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/package/publish.ps1 -Setup dist/alienware-tools-setup.exe -Zip dist/alienware-tools-preview.zip -PreviewNumber '1' -Manifest dist/alienware-tools-update.json -Signature dist/alienware-tools-update.json.sig -Repository $fork -Ref 'refs/heads/master' -Commit $commit -Gh $standIn *> $null
+    $exit = $LASTEXITCODE
+    Pop-Location
+    $created = @()
+    if (Test-Path -LiteralPath $calls) { $created = @(Get-Content -LiteralPath $calls | Where-Object { $_ -like 'release create*' }) }
+    $passed = if ($publishes) { $exit -eq 0 -and $created.Count -eq 1 } else { $exit -ne 0 -and $created.Count -eq 0 }
+    if ($passed) { Write-Host "ok   $name" }
+    else { Write-Host "FAIL $name (exit $exit)"; $script:failures++ }
+}
+
+Test-Default 'as the workflow calls it, without a key, it publishes' $true
+Set-Content -LiteralPath (Join-Path $tree 'crates\alien-update\release-key.hex') -Value ('a' * 64)
+Test-Default 'as the workflow calls it, the key of the app is found' $false
+
 [IO.Directory]::Delete($folder, $true)
 if ($failures) { Write-Host "$failures failed"; exit 1 }
 Write-Host 'all passed'

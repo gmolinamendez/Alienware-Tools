@@ -210,7 +210,7 @@ fn a_second_colour_is_ignored_while_one_is_written(cx: &mut TestAppContext) {
 fn names_from_the_model_list_count_and_the_power_button_is_left_out(cx: &mut TestAppContext) {
     let backend = light_up(MockBackend::with_m16_r1_lights(), cx);
     let plan = cx.update(|cx| state(cx).read(cx).light_plan());
-    assert!(plan.is_some_and(|plan| plan.names_unchecked() && plan.changes() == 3));
+    assert!(plan.is_some_and(|plan| plan.names_unchecked() && plan.changes() == 4));
     confirm(cx);
 
     ask(set(100), cx);
@@ -220,7 +220,7 @@ fn names_from_the_model_list_count_and_the_power_button_is_left_out(cx: &mut Tes
         .into_iter()
         .map(|w| w.lights)
         .collect();
-    assert_eq!(sent, [vec![(0, 0), (0, 1), (0, 2)]]);
+    assert_eq!(sent, [vec![(0, 0), (0, 1), (0, 2), (0, 3)]]);
 }
 
 #[gpui_kit::test]
@@ -241,7 +241,7 @@ fn nameless_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
         .into_iter()
         .map(|w| w.lights)
         .collect();
-    assert_eq!(sent, [vec![(0, 1), (0, 2)]]);
+    assert_eq!(sent, [vec![(0, 1), (0, 2), (0, 3)]]);
     Ok(())
 }
 

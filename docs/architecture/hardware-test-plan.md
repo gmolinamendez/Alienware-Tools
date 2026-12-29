@@ -377,6 +377,11 @@ a one-zone keyboard is not known, and the names of `0` to `2` are not confirmed 
   then), if the protocol version is `APIv2` or `APIv3` (they never send a static colour), or if the power
   button changes colour at any number. A number that lights nothing is not a failure.
 
+- **Result (m16 R1, one-zone keyboard, `APIv4`, no per-key device, 2026-12-29):** the keyboard is light
+  `3`, by a live test that the orchestrator ran with the owner approving and watching. The owner confirmed the lid logo and the rear ring; ring
+  bottom and ring top were not told apart. The app adds light `3` as "Keyboard" on this model when no
+  per-key keyboard is found.
+
 ---
 
 ### Phase E: first start of the preview app

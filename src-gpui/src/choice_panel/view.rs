@@ -47,15 +47,20 @@ fn mode_code(cx: &App) -> Option<u8> {
     snapshot.power_mode.as_ref().map(|mode| mode.raw)
 }
 
+/// The choice in force on the computer. `None` while the reading is too old to
+/// say.
+pub(crate) fn choice_in_force(cx: &App) -> Option<SimpleChoice> {
+    if reading_is_old(cx) {
+        return None;
+    }
+    let code = mode_code(cx);
+    let service = service::state(cx);
+    in_force(service.read(cx).control(), code)
+}
+
 impl ChoicePanel {
-    /// The choice in force on the computer.
     pub(crate) fn selected_choice(&self, cx: &App) -> Option<SimpleChoice> {
-        if reading_is_old(cx) {
-            return None;
-        }
-        let code = mode_code(cx);
-        let service = service::state(cx);
-        in_force(service.read(cx).control(), code)
+        choice_in_force(cx)
     }
 
     /// "Now: ...", also for a mode that is none of the four.

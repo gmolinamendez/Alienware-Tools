@@ -11,7 +11,7 @@ use super::{Data, Page, series_color};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
 use crate::components::explain::explain;
-use crate::components::explanations::fans as texts;
+use crate::components::explanations::{fans as texts, overview};
 use crate::theme::size::*;
 
 impl Page {
@@ -36,14 +36,18 @@ impl Page {
                         page.after_edit(Ok(()), window, cx);
                     }));
                 let id = ("explain-fan", position);
-                let select = explain(id, fan.name(), texts::FAN_LIST, select);
+                // Said with the button too, so that the keyboard reaches it.
+                let select = explain(id, fan.name(), texts::FAN_LIST, select).then(overview::FAN);
+                let speed = div().text_color(muted).child(fan.speed_text());
+                let speed_id = ("explain-fan-speed", position);
+                let speed = explain(speed_id, fan.name(), overview::FAN, speed);
                 self.reveal
                     .block(("fan-row", position), window, cx)
                     .flex()
                     .flex_col()
                     .gap(SPACE_1)
                     .child(select)
-                    .child(div().text_color(muted).child(fan.speed_text()))
+                    .child(speed)
             });
         let body = div().flex().flex_col().gap(SPACE_3).children(rows);
         card("Fans", CardState::Ready(body.into_any_element()), cx).into_any_element()

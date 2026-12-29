@@ -5,7 +5,7 @@ use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Bounds, Hsla, PathBuilder, Pixels, Window, canvas, div, point, px};
 
-use super::data::{HISTORY_SAMPLES, History, SENSOR_SLOTS, Slot};
+use super::data::{HISTORY_SAMPLES, History, Slot};
 use crate::components::explain::explain;
 use crate::components::explanations::overview as texts;
 use crate::theme::{self, size::*};
@@ -47,16 +47,17 @@ fn summary(slot: &Slot) -> String {
     let latest = slot.series.samples().last().flatten();
     match (latest, slot.series.session_max) {
         (Some(now), Some(max)) => {
-            format!("{} {now:.0} °C, maximum {max:.0} °C", slot.name())
+            format!("{} {now:.0} °C, maximum {max:.0} °C", slot.label())
         }
-        _ => format!("{} --", slot.name()),
+        _ => format!("{} --", slot.label()),
     }
 }
 
-/// One line sample and summary per sensor, in tile order.
-fn legend(text: Vec<String>, cx: &App) -> impl Iterator<Item = gpui_kit::Div> {
-    let lines: [_; SENSOR_SLOTS] = std::array::from_fn(|slot| (slot_color(slot, cx), dashes(slot)));
-    lines.into_iter().zip(text).map(|((color, dash), text)| {
+/// One line sample and summary per sensor, in tile order. Each keeps the colour
+/// and dash of its place.
+fn legend(text: Vec<(usize, String)>, cx: &App) -> impl Iterator<Item = gpui_kit::Div> {
+    text.into_iter().map(|(slot, text)| {
+        let (color, dash) = (slot_color(slot, cx), dashes(slot));
         div()
             .flex()
             .items_center()
@@ -69,12 +70,15 @@ fn legend(text: Vec<String>, cx: &App) -> impl Iterator<Item = gpui_kit::Div> {
 /// `height` is the height of the plot below the legend.
 /// It is one tab stop, and its explanation ends with the summary of the values.
 pub fn history_chart(history: &History, height: Pixels, cx: &App) -> impl IntoElement + use<> {
-    let text: Vec<String> = history.slots.iter().map(summary).collect();
-    let spoken = text.join("; ");
-    let series: Vec<Line> = history
-        .slots
-        .iter()
-        .enumerate()
+    // A place that never had a reading has no line and no legend.
+    let read = || {
+        let places = history.slots.iter().enumerate();
+        places.filter(|(_, slot)| slot.has_reading())
+    };
+    let text: Vec<(usize, String)> = read().map(|(index, slot)| (index, summary(slot))).collect();
+    let spoken: Vec<&str> = text.iter().map(|(_, text)| text.as_str()).collect();
+    let spoken = spoken.join("; ");
+    let series: Vec<Line> = read()
         .map(|(index, slot)| {
             let samples = slot.series.samples().collect();
             (samples, slot_color(index, cx), dashes(index))

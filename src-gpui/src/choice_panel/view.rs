@@ -117,6 +117,8 @@ impl Render for ChoicePanel {
         let reasons = SimpleChoice::ALL.map(|choice| request_for(choice, cx).and_then(Result::err));
         // One line under the row instead of the same text on two cards.
         let neither = reasons[..2] == [Some(NOT_LEARNED); 2];
+        // The page's banner says it once for all three.
+        let off = service::state(cx).read(cx).turn_on_blocked();
         // The line then covers the way back too, so that there is one hint.
         let said = |why| why == NOT_LEARNED || why == NO_WAY_BACK || why == NO_WAY_BACK_YET;
         let on = service::state(cx).read(cx).control().phase() == Phase::On;
@@ -129,7 +131,7 @@ impl Render for ChoicePanel {
             shown,
             |choice| {
                 let why = reasons[choice as usize]?;
-                Some(if neither && said(why) {
+                Some(if Some(why) == off || (neither && said(why)) {
                     Blocked::SaidElsewhere
                 } else {
                     Blocked::Because(why.into())

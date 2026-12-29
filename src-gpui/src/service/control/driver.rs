@@ -29,7 +29,7 @@ const LOOP_REPORTS_EVERY: Duration = Duration::from_millis(200);
 
 const NOT_AVAILABLE: &str = "Cooling control is not available.";
 const OTHER_COPY: &str = "Another copy of the app may be running, so control stays off.";
-const NOT_MONITORING: &str = "Turn monitoring on first.";
+pub(super) const NOT_MONITORING: &str = "Turn monitoring on first.";
 const STILL_LOADING: &str = "The settings are still loading.";
 const OVERCLOCKING_OFF: &str = "Overclocking controls are off in Settings";
 
@@ -117,6 +117,13 @@ fn locked(session: &Mutex<Session>) -> MutexGuard<'_, Session> {
 impl Service {
     pub(in crate::service) fn set_single_copy(&mut self) {
         self.driver.single_copy = true;
+    }
+
+    /// Why control cannot be turned on now. `None` once it is on, so that the
+    /// way back is never locked.
+    pub fn turn_on_blocked(&self) -> Option<&'static str> {
+        let monitoring = self.config.config().settings.monitoring.enabled;
+        (self.control.phase() == super::Phase::Off && !monitoring).then_some(NOT_MONITORING)
     }
 
     pub(in crate::service) fn enable_control(&mut self, cx: &mut Context<Self>) {

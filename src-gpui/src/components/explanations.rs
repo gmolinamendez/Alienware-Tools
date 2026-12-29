@@ -30,8 +30,9 @@ pub mod overview {
         "Recent temperatures of each sensor. Use it to see if heat is rising or falling.";
     pub const G_MODE: &str =
         "The computer's maximum setting: fans at full speed and faster performance. It is loud.";
-    pub const FAN: &str = "How fast this fan spins. A percentage compares it with the highest \
-                           speed the computer reports, and can pass 100.";
+    pub const FAN: &str = "How fast this fan spins. The BIOS lists a lower speed than these \
+                           fans can reach, so full speed can read above it. The app never asks \
+                           for more than 100 % fan power.";
     pub const LIGHT_DEVICES: &str =
         "How many lighting devices the app found. One device can hold many lights.";
     pub const OPEN_FANS: &str = "Goes to the Fans page. Nothing on the computer changes.";

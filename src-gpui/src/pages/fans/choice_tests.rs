@@ -227,7 +227,7 @@ fn confirming_turns_control_on_and_applies(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn nothing_is_written_when_control_cannot_be_turned_on(cx: &mut TestAppContext) {
+fn no_card_turns_control_on_while_monitoring_is_off(cx: &mut TestAppContext) {
     learned(cx);
     let (page, cx) = open(cx);
     cx.update(|_, cx| {
@@ -239,10 +239,8 @@ fn nothing_is_written_when_control_cannot_be_turned_on(cx: &mut TestAppContext) 
     cx.run_until_parked();
 
     pick(&page, SimpleChoice::Balanced, cx);
-    press("tab enter", cx);
-    until(&mut cx.cx, |control| !control.in_flight());
 
-    // Nothing was written, and no earlier result is left to mislead.
+    assert!(!asking(cx), "a card was offered");
     assert_eq!(written(cx), (Phase::Off, "None".to_owned()));
 }
 

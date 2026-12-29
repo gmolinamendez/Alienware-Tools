@@ -16,13 +16,15 @@ impl FanReading {
         }
     }
 
-    /// "2400 RPM · 46 % of BIOS maximum", as far as the machine reported it.
+    /// "2400 RPM · 46 % of listed speed", as far as the machine reported it.
     /// 0 is a real reading, so it is never "--". The percentage is speed
-    /// against the BIOS maximum, not boost.
+    /// against the maximum the BIOS lists, not boost. Fans can spin faster
+    /// than that, so from 100 on it reads "Full speed" and no number.
     pub fn speed_text(&self) -> String {
         match (self.rpm.map(Rpm::get), self.percent_of_max()) {
             (Some(0), _) => "0 RPM · Not spinning".to_owned(),
-            (Some(rpm), Some(percent)) => format!("{rpm} RPM · {percent} % of BIOS maximum"),
+            (Some(rpm), Some(100..)) => format!("{rpm} RPM · Full speed"),
+            (Some(rpm), Some(percent)) => format!("{rpm} RPM · {percent} % of listed speed"),
             (Some(rpm), None) => format!("{rpm} RPM"),
             (None, _) => "--".to_owned(),
         }
@@ -194,6 +196,24 @@ mod tests {
             reading.temperature = Celsius::new(degrees).ok();
             assert_eq!(reading.degrees(), None);
         }
+    }
+
+    #[test]
+    fn a_fan_at_or_above_the_listed_speed_shows_no_percentage_over_100() {
+        let text = |rpm| {
+            FanReading {
+                index: 0,
+                role: FanRole::Cpu,
+                rpm: Some(Rpm::new(rpm)),
+                max_rpm: Some(Rpm::new(6400)),
+                boost: None,
+                raw_boost: None,
+            }
+            .speed_text()
+        };
+        assert_eq!(text(6336), "6336 RPM · 99 % of listed speed");
+        assert_eq!(text(6400), "6400 RPM · Full speed");
+        assert_eq!(text(8982), "8982 RPM · Full speed");
     }
 
     #[test]

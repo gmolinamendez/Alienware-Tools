@@ -365,7 +365,11 @@ mod tests {
             let panel = cx.new(|cx| ChoicePanel::new(Custom::OnFans, cx));
             panel.read(cx).now(cx)
         });
-        assert_eq!(now, "Now: Full Gaming. To leave, turn control off.");
+        assert_eq!(
+            now,
+            "Now: Full Gaming. To leave, turn control off. If the fans stay loud, press the G-Mode \
+             key on the keyboard."
+        );
         shell.update(cx, |shell, _| {
             assert_eq!(shell.selected(), PageId::Overview)
         });

@@ -18,7 +18,7 @@ pub(crate) use press::{apply_now, set_up_power_modes};
 pub(crate) use presses::forget as forget_press;
 pub(crate) use request::request_for;
 pub(crate) use result::{boost_problem, gaming_result};
-pub(crate) use view::choice_in_force;
+pub(crate) use view::{choice_in_force, setting_up_helps};
 
 /// Where "Custom" leads from the panel's page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

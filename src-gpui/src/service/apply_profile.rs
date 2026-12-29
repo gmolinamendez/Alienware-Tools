@@ -13,6 +13,7 @@ use super::control::{Operation, Phase, Setting, WriteOutcome};
 use super::{Request, Service};
 use crate::control_ui::written;
 use plan::{Fans, Steps};
+pub use plan::{NO_WAY_BACK, NOT_LEARNED};
 
 const CONTROL_OFF: &str = "Control is off.";
 const MODE_NOT_CONFIRMED: &str =

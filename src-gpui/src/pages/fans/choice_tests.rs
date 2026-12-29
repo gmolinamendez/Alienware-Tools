@@ -270,9 +270,9 @@ fn every_card_is_reached_and_pressed_with_the_keyboard(cx: &mut TestAppContext) 
     enter_on(2, cx);
     assert!(asking(cx), "Balanced");
     close(cx);
-    // Full Gaming is refused by the service for now, so it asks nothing.
     enter_on(3, cx);
-    assert!(!asking(cx), "Full Gaming");
+    assert!(asking(cx), "Full Gaming");
+    close(cx);
     enter_on(4, cx);
     assert!(asking(cx), "Maximum fans");
     close(cx);

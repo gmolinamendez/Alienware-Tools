@@ -11,7 +11,7 @@ pub(super) fn marked(fans: Option<&FanSettings>) -> Option<SimpleChoice> {
         CoolingChoice::Balanced => SimpleChoice::Balanced,
         CoolingChoice::Maximum => SimpleChoice::MaximumFans,
         CoolingChoice::Custom => SimpleChoice::Custom,
-        CoolingChoice::FullGaming => return None,
+        CoolingChoice::FullGaming => SimpleChoice::FullGaming,
     })
 }
 
@@ -26,8 +26,7 @@ pub(super) fn chosen(fans: &FanSettings, choice: SimpleChoice) -> Option<FanSett
     let (cooling, modes) = match choice {
         SimpleChoice::Quiet => (CoolingChoice::Quiet, mode(QUIET)),
         SimpleChoice::Balanced => (CoolingChoice::Balanced, mode(BALANCED)),
-        // Until a profile can keep it.
-        SimpleChoice::FullGaming => return None,
+        SimpleChoice::FullGaming => (CoolingChoice::FullGaming, old),
         SimpleChoice::MaximumFans => (CoolingChoice::Maximum, old),
         SimpleChoice::Custom => (CoolingChoice::Custom, old),
     };

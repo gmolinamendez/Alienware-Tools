@@ -12,6 +12,8 @@ use crate::service::Service;
 pub struct Hardware {
     pub fans: Option<&'static str>,
     pub lights: Option<&'static str>,
+    /// Why a profile cannot keep Full Gaming on this computer.
+    pub g_mode: Option<&'static str>,
     /// In the order saved curves count fans. Empty if they were not read.
     pub fan_names: Vec<String>,
 }
@@ -22,6 +24,10 @@ impl Hardware {
         Self {
             fans: telemetry.error().map(|error| reason(error)),
             lights: service.lighting().error().map(|error| reason(error)),
+            g_mode: telemetry
+                .capabilities()
+                .filter(|known| !known.g_mode)
+                .map(|_| NO_G_MODE),
             fan_names: telemetry
                 .snapshot()
                 .map(|snapshot| snapshot.fans.iter().map(FanReading::name).collect())
@@ -29,6 +35,8 @@ impl Hardware {
         }
     }
 }
+
+const NO_G_MODE: &str = "This computer does not report G-Mode.";
 
 fn reason(error: &BackendError) -> &'static str {
     match error {

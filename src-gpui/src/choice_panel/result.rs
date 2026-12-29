@@ -29,6 +29,23 @@ pub(super) fn held_back(phase: Phase) -> Option<&'static str> {
     }
 }
 
+/// A boost mode that could not be put back on leaving Full Gaming is reported
+/// here and nowhere else.
+pub(crate) fn boost_problem(control: &Control) -> Option<String> {
+    control
+        .last_write_of(Setting::CpuBoost)
+        .filter(|write| !matches!(write.outcome, WriteOutcome::Confirmed))
+        .map(written)
+}
+
+fn with_problem(line: Option<(String, bool)>, problem: Option<String>) -> Option<(String, bool)> {
+    match (line, problem) {
+        (Some((line, _)), Some(problem)) => Some((format!("{line} {problem}"), false)),
+        (None, Some(problem)) => Some((problem, false)),
+        (line, None) => line,
+    }
+}
+
 /// How a Full Gaming press went, and whether no part of it went wrong.
 pub(super) fn gaming_result(last: &FullGaming) -> (String, bool) {
     let parts = [
@@ -67,6 +84,10 @@ impl ChoicePanel {
         let service = service::state(cx);
         let control = service.read(cx).control();
         let pressed = self.presses.read(cx).pressed;
+        // A Full Gaming result names its own boost part.
+        let boost = (pressed != Some(SimpleChoice::FullGaming))
+            .then(|| boost_problem(control))
+            .flatten();
         let line = match pressed {
             Some(choice) => self.card_result(choice, control, cx),
             None => control
@@ -77,7 +98,8 @@ impl ChoicePanel {
                     (written(write), confirmed)
                 }),
         };
-        line.filter(|&(_, confirmed)| worth_saying(confirmed, control.phase()))
+        let line = line.filter(|&(_, confirmed)| worth_saying(confirmed, control.phase()));
+        with_problem(line, boost)
     }
 
     /// The last result was forgotten when the card was confirmed, so whatever
@@ -158,6 +180,22 @@ mod tests {
         last.cpu_boost = PartResult::Failed("Not sent.".into());
         let said = "Full Gaming: CPU boost failed. Not sent.";
         assert_eq!(gaming_result(&last), (said.into(), false));
+    }
+
+    #[test]
+    fn a_boost_problem_is_added_to_the_line_as_a_warning() {
+        let done = Some(("Quiet applied.".to_owned(), true));
+        let problem = Some("Boost stayed.".to_owned());
+
+        assert_eq!(with_problem(done.clone(), None), done);
+        assert_eq!(
+            with_problem(done, problem.clone()),
+            Some(("Quiet applied. Boost stayed.".into(), false))
+        );
+        assert_eq!(
+            with_problem(None, problem),
+            Some(("Boost stayed.".into(), false))
+        );
     }
 
     #[test]

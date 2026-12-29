@@ -10,16 +10,17 @@ use gpui_kit::{AnyElement, App, Context, SharedString, Window, div};
 use super::Page;
 use super::apply_words::{confirm_line, result_line};
 use super::detail::{column, note, row, section};
-use crate::choice_panel::forget_press;
+use crate::choice_panel::{boost_problem, forget_press};
 use crate::components::button::secondary_button;
 use crate::components::confirm::{Confirmation, confirm};
 use crate::components::explain::explain;
 use crate::components::explanations::profiles as texts;
 use crate::service::{
-    self, FULL_GAMING_CPU_NOTE, Forecast, PartForecast, Phase, ProfileApply, Request,
+    self, FULL_GAMING_CPU_NOTE, Forecast, PartForecast, PartResult, Phase, ProfileApply, Request,
 };
 
 const USE: &str = "Use this profile";
+const BUSY: &str = "Wait until the change now being written is done.";
 /// The same promise the Fans cards make when they turn control on.
 const HANDS_BACK: &str = "Turning control off or closing the app gives the fans back to the \
                           computer, and says so if it cannot.";
@@ -83,9 +84,12 @@ impl Page {
         let service = service::state(cx);
         let service = service.read(cx);
         let last = service.last_profile_apply();
-        let mut lines = last
-            .filter(|last| last.name == name)
-            .map_or_else(Vec::new, result_lines);
+        let last = last.filter(|last| last.name == name);
+        let mut lines = last.map_or_else(Vec::new, result_lines);
+        let boost = last
+            .filter(|last| last.cpu_boost == PartResult::Nothing)
+            .and_then(|_| boost_problem(service.control()));
+        lines.extend(boost.map(|problem| (problem, false)));
         // As under the cards: a success is over with control, a failure is not.
         if self.using.ended {
             lines.retain(|(_, fine)| !fine);
@@ -135,6 +139,11 @@ impl Page {
     /// Asks again, because things may have changed while the question was open.
     pub(super) fn confirmed_use(&mut self, name: String, cx: &mut Context<Self>) {
         let Some((_, on)) = ready(&name, cx) else {
+            let service = service::state(cx);
+            let why = service.read(cx).profile_forecast(&name).err();
+            let why = why.unwrap_or_else(|| BUSY.to_owned());
+            self.using.problem = Some(format!("{name} was not used. {why}"));
+            cx.notify();
             return;
         };
         self.using.problem = None;

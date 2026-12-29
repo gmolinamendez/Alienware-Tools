@@ -165,6 +165,30 @@ fn a_choice_without_a_panel_is_sent_only_with_control_on(cx: &mut TestAppContext
 }
 
 #[gpui_kit::test]
+fn full_gaming_is_asked_for_used_and_left(cx: &mut TestAppContext) {
+    start(cx);
+    let (panel, cx) = open(Custom::OnFans, cx);
+    pick(&panel, SimpleChoice::FullGaming, cx);
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+    press("tab enter", cx);
+    let marked = |cx: &mut VisualTestContext| cx.update(|_, cx| choice_in_force(cx));
+    let asked = Instant::now();
+    let said = Some(("Full Gaming applied.".to_owned(), true));
+    while panel.update(cx, |panel, cx| panel.result_below_cards(cx)) != said
+        || marked(cx) != Some(SimpleChoice::FullGaming)
+    {
+        assert!(asked.elapsed() < Duration::from_secs(20), "not applied");
+        cx.executor().advance_clock(Duration::from_millis(200));
+        cx.run_until_parked();
+        thread::sleep(Duration::from_millis(5));
+    }
+
+    cx.update(|_, cx| apply_now(SimpleChoice::MaximumFans, cx));
+    until(&mut cx.cx, Control::fans_at_full);
+    assert_ne!(marked(cx), Some(SimpleChoice::FullGaming));
+}
+
+#[gpui_kit::test]
 fn custom_elsewhere_writes_nothing_and_opens_it_on_the_fans_page(cx: &mut TestAppContext) {
     start(cx);
     let (panel, cx) = open(Custom::OnFans, cx);

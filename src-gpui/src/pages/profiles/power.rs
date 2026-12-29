@@ -60,11 +60,17 @@ impl Page {
             selected: marked,
             custom_open: self.custom_open,
         };
+        let no_g_mode = self.hardware.g_mode;
         let page = cx.entity();
         let cards = choice_cards(
             Marks::Kept,
             shown,
-            |_| unusable.map(|_| Blocked::SaidElsewhere),
+            |choice| match unusable {
+                Some(_) => Some(Blocked::SaidElsewhere),
+                None => no_g_mode
+                    .filter(|_| choice == SimpleChoice::FullGaming)
+                    .map(|why| Blocked::Because(why.into())),
+            },
             move |choice, _, cx| page.update(cx, |page, cx| page.pick_choice(choice, cx)),
             cx,
         );
@@ -77,12 +83,8 @@ impl Page {
                 card,
             )
             .above();
-            self.revealed(
-                ("reveal-choice", slot),
-                with_reason(card, unusable),
-                window,
-                cx,
-            )
+            let why = unusable.or(no_g_mode.filter(|_| choice == SimpleChoice::FullGaming));
+            self.revealed(("reveal-choice", slot), with_reason(card, why), window, cx)
         });
         div()
             .max_w(CARDS_WIDTH)
@@ -109,6 +111,9 @@ impl Page {
         let Some(profile) = self.profile().filter(|_| self.hardware.fans.is_none()) else {
             return;
         };
+        if choice == SimpleChoice::FullGaming && self.hardware.g_mode.is_some() {
+            return;
+        }
         let before = marked(profile.fans.as_ref());
         let fans = profile.fans.clone().unwrap_or_default();
         let shown = before == Some(SimpleChoice::Custom) && self.custom_open;

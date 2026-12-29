@@ -14,6 +14,9 @@ const SHORTEST_PAUSE: Duration = Duration::from_millis(500);
 const LONGEST_PAUSE: Duration = Duration::from_secs(60);
 /// A reading may always be this old, however short the interval.
 const SHORTEST_LIMIT: Duration = Duration::from_secs(10);
+/// The shortest pause while only the icon next to the clock shows readings:
+/// each one starts the vendor tool again.
+const HIDDEN_PAUSE: Duration = Duration::from_secs(10);
 /// Reads that may be missed before the reading counts as old.
 const MISSED_READS: u32 = 3;
 
@@ -120,9 +123,18 @@ impl Service {
     pub fn old_reading_age(&self) -> Option<Duration> {
         let age = self.telemetry.age()?;
         let monitoring = &self.config.config().settings.monitoring;
-        let limit = old_after(self.reading_interval());
+        let limit = self.old_limit();
         let old = self.telemetry.error().is_some() || !monitoring.enabled || age > limit;
         old.then_some(age)
+    }
+
+    pub(super) fn old_limit(&self) -> Duration {
+        old_after(self.pause())
+    }
+
+    /// One reading outside the usual pauses.
+    pub(crate) fn read_now(&mut self, cx: &mut Context<Self>) {
+        self.read(cx);
     }
 
     /// Reads if a read is due, and says how long to wait for the next one.
@@ -130,7 +142,17 @@ impl Service {
         if self.window_visible || self.read_while_hidden {
             self.read(cx);
         }
-        self.reading_interval()
+        self.pause()
+    }
+
+    /// The pause until the next reading: longer while the window is hidden.
+    fn pause(&self) -> Duration {
+        let interval = self.reading_interval();
+        if self.window_visible {
+            interval
+        } else {
+            interval.max(HIDDEN_PAUSE)
+        }
     }
 
     /// One read at a time. Nothing is read while the fan loop reads, or while

@@ -132,6 +132,13 @@ pub struct Service {
     polling: Task<()>,
 }
 
+impl Service {
+    /// What control has to say in the banner, if anything.
+    pub(crate) fn control_message(&self) -> Option<String> {
+        control::messages::contents(&self.control).map(|(message, _)| message)
+    }
+}
+
 struct Handle(Entity<Service>);
 
 impl Global for Handle {}

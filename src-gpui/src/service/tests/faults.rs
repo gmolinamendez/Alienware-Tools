@@ -12,9 +12,11 @@ use gpui_kit::{Empty, WindowHandle};
 use super::config::passes;
 use super::control::sleep;
 use super::*;
+use crate::components::simple_choices::SimpleChoice;
 use crate::service::control::messages;
 use crate::service::timing::SLEEP_WAIT;
 use crate::service::{Control, LastWrite, Phase, Setting, WriteOutcome};
+use crate::tray::attention::Attention;
 
 const DEADLINE: Duration = Duration::from_secs(20);
 
@@ -459,4 +461,108 @@ fn curves_while_stuck_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     });
     assert!(refused);
     Ok(())
+}
+
+/// How often the hidden window would be brought up from here on.
+fn times_brought_up(attention: Attention, cx: &mut TestAppContext) -> Arc<AtomicU32> {
+    let times = Arc::new(AtomicU32::new(0));
+    let counted = times.clone();
+    let mut attention = attention;
+    cx.update(|cx| {
+        cx.observe(&state(cx), move |service, cx| {
+            if attention.needed(service.read(cx)) {
+                counted.fetch_add(1, Ordering::SeqCst);
+            }
+        })
+        .detach();
+    });
+    times
+}
+
+fn choose_from_the_menu(cx: &mut TestAppContext) -> Arc<AtomicU32> {
+    let mut attention = Attention::default();
+    attention.chose();
+    let times = times_brought_up(attention, cx);
+    cx.update(|cx| crate::choice_panel::apply_now(SimpleChoice::MaximumFans, cx));
+    cx.run_until_parked();
+    times
+}
+
+#[gpui_kit::test]
+fn a_failed_turn_off_brings_the_hidden_window_up_once(cx: &mut TestAppContext) {
+    passes(failed_off_case(cx));
+}
+
+fn failed_off_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = running(cx)?;
+    let times = times_brought_up(Attention::default(), cx);
+
+    backend.refuses.store(true, Ordering::SeqCst);
+    ask(Request::DisableControl, cx);
+    until(cx, gave_up)?;
+    pass(Duration::from_secs(30), cx);
+
+    assert_eq!(times.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_menu_choice_that_fails_brings_the_hidden_window_up_once(cx: &mut TestAppContext) {
+    passes(failed_choice_case(cx));
+}
+
+fn failed_choice_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = ready(cx);
+    backend.refuses.store(true, Ordering::SeqCst);
+
+    let times = choose_from_the_menu(cx);
+    until(cx, |control| {
+        !control.in_flight() && control.last_write().is_some()
+    })?;
+    pass(Duration::from_secs(30), cx);
+
+    assert_eq!(times.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_menu_choice_that_works_leaves_the_window_hidden(cx: &mut TestAppContext) {
+    passes(working_choice_case(cx));
+}
+
+fn working_choice_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let _backend = ready(cx);
+
+    let times = choose_from_the_menu(cx);
+    until(cx, |control| confirmed(control, Setting::Curves))?;
+
+    assert_eq!(times.load(Ordering::SeqCst), 0);
+    Ok(())
+}
+
+/// One reading when a write ends, so the icon does not wait for the next one.
+#[gpui_kit::test]
+fn a_write_that_ends_while_hidden_is_read_once(cx: &mut TestAppContext) {
+    let backend = ready(cx);
+    cx.update(|cx| {
+        state(cx).update(cx, |service, cx| service.set_window_visible(false, cx));
+    });
+    let polls = |cx: &mut TestAppContext| {
+        let before = backend.polls.load(Ordering::SeqCst);
+        ask(Request::ApplyPowerMode { index: 1 }, cx);
+        backend.polls.load(Ordering::SeqCst) - before
+    };
+    let by_the_write = polls(cx);
+
+    let mut attention = Attention::default();
+    cx.update(|cx| {
+        cx.observe(&state(cx), move |service, cx| {
+            if attention.write_ended(service.read(cx)) {
+                service.update(cx, |service, cx| service.read_now(cx));
+            }
+        })
+        .detach();
+    });
+
+    assert_eq!(polls(cx), by_the_write + 1);
 }

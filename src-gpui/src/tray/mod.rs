@@ -1,6 +1,7 @@
 //! The icon next to the clock. It keeps the app reachable while the window is
 //! hidden, and asks the service for the same things as the window does.
 
+pub(crate) mod attention;
 mod menu;
 /// The app runs on Windows only. Elsewhere there is never an icon.
 #[cfg_attr(not(windows), path = "none.rs")]
@@ -9,6 +10,7 @@ mod win;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::{AnyWindowHandle, App, AppContext as _, Entity, Global, Window};
 
+use self::attention::{Attention, may_hide};
 use self::menu::{Command, State};
 use crate::choice_panel::{ChoicePanel, Custom, request_for};
 use crate::components::simple_choices::SimpleChoice;
@@ -26,8 +28,8 @@ struct Tray {
     /// The window is hidden next to the clock.
     hidden: bool,
     said_still_running: bool,
-    /// Manual mode would not go. The window comes up once when this starts.
-    stuck: bool,
+    /// What makes the hidden window come up.
+    attention: Attention,
 }
 
 impl Global for Tray {}
@@ -58,7 +60,7 @@ pub fn init(window: &mut Window, cx: &mut App) {
         panel,
         hidden: false,
         said_still_running: false,
-        stuck: false,
+        attention: Attention::default(),
     });
     let service = service::state(cx);
     service.update(cx, |service, _| service.keep_reading_while_hidden());
@@ -78,8 +80,10 @@ pub fn hide_to_icon(window: &mut Window, cx: &mut App) -> bool {
     let up = cx
         .try_global::<Tray>()
         .is_some_and(|tray| tray.icon.is_up());
-    // An exit under way asks its questions in the window.
-    if !up || !keeps_running(cx) || service::state(cx).read(cx).is_closing() {
+    let service = service::state(cx);
+    let service = service.read(cx);
+    let (closing, phase) = (service.is_closing(), service.control().phase());
+    if !may_hide(up, keeps_running(cx), closing, phase) {
         return false;
     }
     win::hide_window(window);
@@ -109,7 +113,7 @@ fn run(command: Command, cx: &mut App) {
         Command::TurnControlOff => service::send(Request::DisableControl, cx),
         // With control on it was confirmed for this session: nothing to ask.
         Command::Choose(choice) if on && choice != SimpleChoice::Custom => {
-            crate::choice_panel::apply_now(choice, cx);
+            choose(choice, handle, cx);
         }
         _ => {
             // Fails only if the window is closing.
@@ -128,22 +132,40 @@ fn run(command: Command, cx: &mut App) {
     }
 }
 
+/// Applies a choice with no question. If it cannot be sent any more, the
+/// window comes up and shows why.
+fn choose(choice: SimpleChoice, handle: AnyWindowHandle, cx: &mut App) {
+    let service = service::state(cx).read(cx);
+    let busy = service.control().in_flight() || service.full_gaming_running();
+    if busy || !matches!(request_for(choice, cx), Some(Ok(_))) {
+        let _ = handle.update(cx, |_, window, cx| show(window, cx));
+        return;
+    }
+    cx.global_mut::<Tray>().attention.chose();
+    crate::choice_panel::apply_now(choice, cx);
+}
+
 /// Keeps the icon's text and menu in step with the service.
 fn follow(cx: &mut App) {
     if !cx.has_global::<Tray>() {
         return;
     }
     let state = read(cx);
-    let phase = service::state(cx).read(cx).control().phase();
-    let stuck = matches!(phase, Phase::StuckInManual { .. });
+    // Taken out and put back: the service is read while it is updated.
+    let mut attention = std::mem::take(&mut cx.global_mut::<Tray>().attention);
+    let service = service::state(cx).read(cx);
+    let needed = attention.needed(service);
+    let written = attention.write_ended(service);
     let tray = cx.global_mut::<Tray>();
     tray.icon
         .update(menu::hover_text(state), menu::entries(state));
-    let began = stuck && !std::mem::replace(&mut tray.stuck, stuck);
-    tray.stuck = stuck;
-    let handle = tray.window;
-    // The warning about manual mode is a dialog, which must be seen.
-    if began && tray.hidden {
+    tray.attention = attention;
+    let (handle, hidden) = (tray.window, tray.hidden);
+    // Hidden, the next reading may be a while off. The mark should not wait.
+    if written && hidden {
+        cx.defer(|cx| service::state(cx).update(cx, |service, cx| service.read_now(cx)));
+    }
+    if needed && hidden {
         cx.defer(move |cx| {
             let _ = handle.update(cx, |_, window, cx| show(window, cx));
         });
@@ -160,7 +182,7 @@ fn read(cx: &App) -> State {
         let degrees = snapshot.temperatures.iter().filter_map(|t| t.degrees());
         degrees.reduce(f32::max)
     });
-    let busy = control.in_flight();
+    let busy = control.in_flight() || service.full_gaming_running();
     let locked = SimpleChoice::ALL.map(|choice| {
         choice != SimpleChoice::Custom && (busy || !matches!(request_for(choice, cx), Some(Ok(_))))
     });

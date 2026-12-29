@@ -3,18 +3,16 @@
 //! without a press.
 
 use alien_core::Rgb;
-use gpui_kit::assets::IconName;
-use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
-};
+use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::component::color_picker::{ColorPickerEvent, ColorPickerState};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Context, Entity, SharedString, Subscription, Window, div, px};
 
 use super::Page;
 use super::canvas::{heading, note};
 use super::controls::{picked, to_hsla};
+use super::swatches::{COLOURS, Row};
 use crate::components::button::secondary_button;
 use crate::components::confirm::{Confirmation, confirm};
 use crate::components::explain::explain;
@@ -30,19 +28,6 @@ const NO_WAY_BACK: &str = "The app cannot read the present colours, so it cannot
 const NAMES_UNCHECKED: &str =
     "The light names come from a list for this model and may not match your laptop.";
 const FULL: i32 = 100;
-
-const COLOURS: [(&str, Rgb); 6] = [
-    ("White", rgb(255, 255, 255)),
-    ("Red", rgb(255, 0, 0)),
-    ("Orange", rgb(255, 128, 0)),
-    ("Green", rgb(0, 255, 0)),
-    ("Blue", rgb(0, 0, 255)),
-    ("Purple", rgb(160, 0, 255)),
-];
-
-const fn rgb(red: u8, green: u8, blue: u8) -> Rgb {
-    Rgb { red, green, blue }
-}
 
 /// What the card holds until the button is pressed.
 pub(super) struct Change {
@@ -111,10 +96,12 @@ impl Page {
         let service = service::state(cx);
         let service = service.read(cx);
         let plan = service.light_plan()?;
-        let writing = service.light_writing();
+        // A save to the power button says so in its own section.
+        let writing = service.light_writing() && !service.power_saving();
         // A read that is running may change what there is to ask about.
         let reading = service.lighting().loading();
-        let busy = writing || reading || service.light_phase() == LightPhase::Enabling;
+        let busy =
+            service.light_writing() || reading || service.light_phase() == LightPhase::Enabling;
         let result = service.light_result().map(|result| result.message());
         let theme = cx.theme();
         let card = div()
@@ -162,30 +149,20 @@ impl Page {
     }
 
     fn colour_row(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let buttons: Vec<_> = COLOURS
-            .iter()
-            .enumerate()
-            .map(|(index, &(name, colour))| {
-                let chosen = self.change.colour == colour;
-                let button = colour_button(index, name, colour, chosen, cx).on_click(cx.listener(
-                    move |page, _, _, cx| {
-                        page.change.colour = colour;
-                        cx.notify();
-                    },
-                ));
-                explain(("explain-colour", index), name, texts::PICK_COLOUR, button)
-            })
-            .collect();
-        let own = ColorPicker::new(&self.change.own).label("Own colour");
-        // Above, where it does not cover the open picker.
-        let own = explain("explain-own-colour", "Own colour", texts::OWN_COLOUR, own).above();
-        div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(SPACE_2)
-            .children(buttons)
-            .child(own)
+        Row {
+            key: "colour",
+            said: None,
+            chosen: Some(self.change.colour),
+            own: &self.change.own,
+            explanation: texts::PICK_COLOUR,
+        }
+        .show(
+            |page, colour, cx| {
+                page.change.colour = colour;
+                cx.notify();
+            },
+            cx,
+        )
     }
 
     fn brightness_row(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -239,44 +216,6 @@ impl Page {
         };
         confirm(confirmation, yes, window, cx);
     }
-}
-
-/// A square of the colour and its name. The chosen one has a tick and a thicker
-/// edge, so that colour is not the only sign.
-fn colour_button(index: usize, name: &'static str, colour: Rgb, chosen: bool, cx: &App) -> Button {
-    let theme = cx.theme();
-    let square = div()
-        .size(SPACE_4)
-        .flex_shrink_0()
-        .rounded(theme.radius)
-        .border_1()
-        .border_color(theme.input)
-        .bg(to_hsla(colour));
-    let content = div()
-        .flex()
-        .items_center()
-        .gap(SPACE_2)
-        .child(square)
-        .child(name)
-        .when(chosen, |content| {
-            let tick = div()
-                .debug_selector(move || format!("colour-chosen-{index}"))
-                .child(Icon::new(IconName::Check));
-            content.child(tick)
-        });
-    Button::new(("colour", index))
-        .large()
-        .h(CONTROL_HEIGHT)
-        .px(SPACE_3)
-        .border_1()
-        .border_color(theme.input)
-        .when(chosen, |button| {
-            button.border_2().border_color(theme.primary)
-        })
-        .selected(chosen)
-        .accessibility_label(name)
-        .debug_selector(move || format!("colour-{index}"))
-        .child(content)
 }
 
 /// What the user agrees to, with every light that stays as it is.

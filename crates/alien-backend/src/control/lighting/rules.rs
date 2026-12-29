@@ -144,12 +144,12 @@ pub fn power_button_warning(
 ) -> Result<String, LightWriteError> {
     // Refused if the chain is not two plain colours. They show as swatches.
     power_colours(chain)?;
-    let mut warning = "The device uses these colours for charging, sleep and low battery too. \
-                       This is saved in the device and stays after a restart."
+    let mut warning = "The laptop uses these colours for charging, sleep and low battery too. \
+                       This is saved in the laptop and stays after a restart."
         .to_owned();
     // While charging, the battery colour is the fourth action of a packet.
     if api_version == Some(4) {
-        warning.push_str(" While charging, the battery colour can look different on this device.");
+        warning.push_str(" While charging, the battery colour can look different on this laptop.");
     }
     Ok(warning)
 }

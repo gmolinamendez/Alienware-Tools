@@ -7,7 +7,7 @@ use gpui_kit::{Context, Role, SharedString, Window, div};
 use super::Page;
 use crate::components::explain::explain;
 use crate::components::explanations::overview as texts;
-use crate::components::section::section_header;
+use crate::components::section::{section_frame, section_header};
 use crate::pages::sensors::{SensorRow, hottest, hottest_first};
 use crate::theme::size::*;
 
@@ -54,21 +54,18 @@ impl Page {
                 .gap_x(SPACE_6)
                 .gap_y(SPACE_1)
                 .px(SPACE_3)
+                .pb(SPACE_2)
                 .children(cells.collect::<Vec<_>>())
                 .debug_selector(|| "sensor-list".into())
         });
-        let header = section_header("sensors", label.clone(), self.sensors_open, cx).on_click(
+        let label = SharedString::from(label);
+        let header = section_header("sensors", label.clone(), self.sensors_open).on_click(
             cx.listener(|page, _, _, cx| {
                 page.sensors_open = !page.sensors_open;
                 cx.notify();
             }),
         );
-        let section = self
-            .reveal
-            .block("reveal-sensors", window, cx)
-            .flex()
-            .flex_col()
-            .gap(SPACE_2)
+        let frame = section_frame(cx)
             .child(explain(
                 ("sensors", 0usize),
                 label,
@@ -76,6 +73,11 @@ impl Page {
                 header,
             ))
             .children(list);
+        let section = self
+            .reveal
+            .block("reveal-sensors", window, cx)
+            .debug_selector(|| "sensor-section".into())
+            .child(frame);
         Some(section)
     }
 }

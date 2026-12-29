@@ -44,6 +44,7 @@ fn tab_keeps_the_focused_control_in_view_with_four_fans(cx: &mut TestAppContext)
     cx.simulate_resize(size(px(1024.), px(PAGE_HEIGHT)));
     page.update_in(cx, |page, window, cx| {
         window.activate_window();
+        page.sensors_open = true;
         page.draft.set_active(0, true);
         for _ in 0..6 {
             let result = page.draft.run(Command::Insert);

@@ -11,6 +11,9 @@ pub struct SensorRow {
     pub degrees: Option<f32>,
 }
 
+/// Above this no chip or board is still running, so the reading is nonsense.
+const HIGHEST_PLAUSIBLE: f32 = 125.;
+
 /// All sensors, hottest first. Those without a reading come last, in their own
 /// order.
 pub fn hottest_first(sensors: &[TemperatureReading]) -> Vec<SensorRow> {
@@ -27,7 +30,9 @@ pub fn hottest_first(sensors: &[TemperatureReading]) -> Vec<SensorRow> {
             };
             SensorRow {
                 label,
-                degrees: sensor.degrees(),
+                degrees: sensor
+                    .degrees()
+                    .filter(|&degrees| degrees <= HIGHEST_PLAUSIBLE),
             }
         })
         .collect();
@@ -65,7 +70,12 @@ mod tests {
 
     #[test]
     fn the_hottest_sensor_is_first_and_unread_ones_are_last() {
-        let list = sensors(&[("SSD", 0.), ("I9 13900HX", 72.), ("Board", 80.)]);
+        let list = sensors(&[
+            ("SSD", 0.),
+            ("Stuck", 255.),
+            ("I9 13900HX", 72.),
+            ("Board", 80.),
+        ]);
         let shown: Vec<_> = hottest_first(&list)
             .into_iter()
             .map(|row| (row.label, row.degrees))
@@ -77,6 +87,7 @@ mod tests {
                 ("Board".to_owned(), Some(80.)),
                 ("CPU".to_owned(), Some(72.)),
                 ("SSD".to_owned(), None),
+                ("Stuck".to_owned(), None),
             ]
         );
     }

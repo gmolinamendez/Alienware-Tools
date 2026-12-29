@@ -18,11 +18,10 @@ use crate::service::{self, Request};
 use crate::theme::{self, size::*};
 
 const TILE_HEIGHT: Pixels = px(104.);
-/// The history plot below the legend takes what a tall window has left.
-const MIN_PLOT_HEIGHT: Pixels = px(173.);
-const MAX_PLOT_HEIGHT: Pixels = px(399.);
-/// Window height that is not the plot, with the list of sensors closed.
-const AROUND_PLOT: Pixels = px(880.);
+/// The history plot below the legend. The wide one is low enough for the page to
+/// fit a maximised 1920x1080 window with the list of sensors closed.
+const PLOT_HEIGHT: Pixels = px(173.);
+const WIDE_PLOT_HEIGHT: Pixels = px(144.);
 
 const NEEDS_ADMINISTRATOR: &str = "Fan data needs administrator";
 const NO_FANS: &str = "No supported fan hardware";
@@ -32,13 +31,11 @@ const NO_READING: &str = "No reading";
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let wide = window.viewport_size().width >= WIDE_WINDOW;
-        let (padding, gap) = if wide {
-            (SPACE_5, SPACE_4)
+        let (plot, padding, gap) = if wide {
+            (WIDE_PLOT_HEIGHT, SPACE_5, SPACE_4)
         } else {
-            (SPACE_4, SPACE_3)
+            (PLOT_HEIGHT, SPACE_4, SPACE_3)
         };
-        let plot =
-            (window.viewport_size().height - AROUND_PLOT).clamp(MIN_PLOT_HEIGHT, MAX_PLOT_HEIGHT);
         let banner = self.problem_banner(cx);
         // A banner takes its height from the history plot.
         let plot = if banner.is_some() {
@@ -48,9 +45,9 @@ impl Render for Page {
         };
         let tiles = self.tiles(TILE_HEIGHT, gap, cx);
         let tiles = self.reveal.block("reveal-tiles", window, cx).child(tiles);
-        let sensors = self.sensor_section(window, cx);
         let mode = self.power_mode(cx);
         let mode = self.reveal.block("reveal-mode", window, cx).child(mode);
+        let sensors = self.sensor_section(window, cx);
         let content = div()
             .id("overview")
             .track_scroll(&self.reveal.scroll)
@@ -62,8 +59,8 @@ impl Render for Page {
             .flex_col()
             .gap(gap)
             .child(tiles)
-            .children(sensors)
             .child(mode)
+            .children(sensors)
             .child(self.middle_rows(plot, gap, window, cx));
         div()
             .size_full()

@@ -5,14 +5,14 @@ use gpui_kit::component::button::ButtonVariants as _;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{ActiveTheme as _, Selectable as _};
 use gpui_kit::prelude::*;
-use gpui_kit::{Context, Window, div};
+use gpui_kit::{Context, SharedString, Window, div};
 
 use super::{Data, Page, series_color};
 use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
 use crate::components::explain::explain;
 use crate::components::explanations::{fans as texts, overview};
-use crate::components::section::section_header;
+use crate::components::section::{section_frame, section_header};
 use crate::pages::sensors::hottest;
 use crate::theme::size::*;
 
@@ -87,8 +87,8 @@ impl Page {
                 .text_color(cx.theme().muted_foreground)
                 .child("Switched-off curves are not saved.")
         });
-        let label = format!("Sensors: {}", sensors.len());
-        let header = section_header("sensors", label.clone(), self.sensors_open, cx).on_click(
+        let label = SharedString::from(format!("Sensors: {}", sensors.len()));
+        let header = section_header("sensors", label.clone(), self.sensors_open).on_click(
             cx.listener(|page, _, _, cx| {
                 page.sensors_open = !page.sensors_open;
                 cx.notify();
@@ -100,6 +100,7 @@ impl Page {
             .block("sensors-header", window, cx)
             .child(header);
         let summary = div()
+            .px(SPACE_3)
             .text_size(TYPE_LABEL)
             .text_color(cx.theme().muted_foreground)
             .child(capitalized(hottest(sensors)));
@@ -107,11 +108,15 @@ impl Page {
             .flex()
             .flex_col()
             .gap(SPACE_2)
-            .child(header)
-            .child(summary)
+            .px(SPACE_3)
+            .pb(SPACE_2)
             .children(rows)
             .children(dropped);
-        card("Sensors", CardState::Ready(body.into_any_element()), cx).into_any_element()
+        section_frame(cx)
+            .child(header)
+            .child(summary)
+            .child(body)
+            .into_any_element()
     }
 
     fn sensor_row(
@@ -121,7 +126,10 @@ impl Page {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let maximum = self.maxima.get(index).copied().flatten();
-        let reading = format!("{} · max {}", degrees(sensor.degrees()), degrees(maximum));
+        let reading = match sensor.degrees() {
+            Some(now) => format!("{} · max {}", degrees(Some(now)), degrees(maximum)),
+            None => "No reading".to_owned(),
+        };
         let drives = Checkbox::new(("drives", index))
             .checked(self.draft.is_active(index))
             .label(sensor.name.clone())
@@ -131,6 +139,13 @@ impl Page {
             }));
         let text = texts::SENSOR_DRIVES_FAN;
         let drives = explain(("explain-drives", index), sensor.name.clone(), text, drives);
+        // Closed, a row has no tick box: unticking would take the row away
+        // and put the next one under the pointer.
+        let name = if self.sensors_open {
+            drives.into_any_element()
+        } else {
+            div().child(sensor.name.clone()).into_any_element()
+        };
         let editable = self.draft.is_active(index) && self.draft.sensor != Some(index);
         let edit = secondary_button(("edit", index), "Edit curve", cx).on_click(cx.listener(
             move |page, _, window, cx| {
@@ -169,7 +184,7 @@ impl Page {
             .when(self.draft.sensor == Some(index), |row| {
                 row.bg(theme.list_active)
             })
-            .child(title.child(dot).child(drives))
+            .child(title.child(dot).child(name))
             .child(detail)
     }
 }

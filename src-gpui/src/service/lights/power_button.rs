@@ -3,7 +3,9 @@
 
 use std::sync::Arc;
 
-use alien_backend::{LightWriteError, LightingControl, is_light_controller, power_button_refusal};
+use alien_backend::{
+    BackendError, LightWriteError, LightingControl, is_light_controller, power_button_refusal,
+};
 use alien_core::{
     EffectChain, LightAddress, LightWrite, LightingError, LightingInventory,
     PowerButtonConfirmation, Rgb,
@@ -19,7 +21,8 @@ use super::{CHANGED, OTHER_COPY, plan};
 const POWER_LIGHT: u8 = 4;
 const NOT_MONITORING: &str = "turn monitoring on first";
 const BUSY: &str = "another light change is still running";
-const ABSENT: &str = "a registered light device is not connected";
+const ABSENT: &str = "a light this laptop knows is not connected";
+const NO_LIGHT: &str = "no supported light was found";
 const STOPPED: &str = "the light change was stopped";
 
 /// The button a write would go to, as the user saw it.
@@ -209,6 +212,7 @@ fn result_of(error: LightWriteError) -> PowerResult {
     match error {
         LightWriteError::Off => not_sent(STOPPED),
         LightWriteError::Refused(_) | LightWriteError::Guard(_) => not_sent(CHANGED),
+        LightWriteError::NotSent(BackendError::NoLightDevice) => not_sent(NO_LIGHT),
         LightWriteError::NotSent(error) => PowerResult::NotSent(error.to_string()),
         LightWriteError::Failed(error) => PowerResult::Failed(error.to_string()),
     }

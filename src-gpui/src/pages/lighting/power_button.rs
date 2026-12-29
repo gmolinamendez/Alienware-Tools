@@ -64,6 +64,22 @@ impl PowerCard {
     }
 }
 
+/// How the latest save ended.
+fn result_line(cx: &App) -> Option<gpui_kit::Div> {
+    let service = service::state(cx);
+    let text = service.read(cx).power_result()?.message();
+    let line = div().debug_selector(|| "power-result".into());
+    Some(line.child(SharedString::from(text)))
+}
+
+/// What a closed section has to say.
+fn status(cx: &App) -> Option<gpui_kit::Div> {
+    if service::state(cx).read(cx).power_saving() {
+        return Some(div().child(SAVING));
+    }
+    result_line(cx)
+}
+
 impl Page {
     /// `None` on a laptop with no power button the app can write.
     pub(super) fn power_button_section(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -77,12 +93,15 @@ impl Page {
             }));
         let header = explain("explain-power-section", TITLE, texts::POWER_SECTION, header);
         let body = open.then(|| self.power_body(&plan, cx));
+        // Closed, a save that runs or has ended still says so.
+        let closed = (!open).then(|| status(cx)).flatten();
         Some(
             section_frame(cx)
                 .flex_none()
                 .debug_selector(|| "power-button".into())
                 .child(header)
                 .children(body)
+                .children(closed.map(|line| div().px(SPACE_3).pb(SPACE_2).child(line)))
                 .into_any_element(),
         )
     }
@@ -94,12 +113,7 @@ impl Page {
         let busy = service.light_writing()
             || service.lighting().loading()
             || service.light_phase() == LightPhase::Enabling;
-        let result = service.power_result().map(|result| result.message());
-        let result = result.map(|text| {
-            div()
-                .debug_selector(|| "power-result".into())
-                .child(SharedString::from(text))
-        });
+        let result = result_line(cx);
         let body = div().px(SPACE_3).pb(SPACE_2).flex().flex_col().gap(SPACE_2);
         if let Some(refusal) = plan.refusal() {
             let why = format!("Nothing can be saved: {refusal}.");

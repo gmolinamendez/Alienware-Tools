@@ -68,9 +68,8 @@ Full Gaming, Maximum fans and Custom, where you pick a power mode and make your 
 Full Gaming needs a computer with G-Mode, and raises the processor boost only when plugged in.
 The lights can be given one colour and brightness on the Lighting page. The app asks first. It
 cannot read the old colours, so it cannot put them back. Change lights leaves the power button light
-as it is, and the keyboard light may not change. On an m16 R1 the lid logo and the ring lights
-changed.
-On that model the power button colour can be saved separately, one colour for plugged in and one
+as it is. It includes the m16 R1's one-zone keyboard; other keyboards may not change.
+Where the app knows the power button, as on the m16 R1, its colour can be saved separately, one colour for plugged in and one
 for battery. It stays in the laptop, is also used for charging, sleep and low battery, and the app
 asks every time. Nobody has tried this on a real laptop yet.
 A profile can be kept and used: it sets its power mode and its fan choice, not its other settings.
@@ -81,6 +80,7 @@ crash the app does not put the boost mode back by itself: the Fans page offers i
 What was tried on a real computer
 ---------------------------------
 With preview 1, on one Alienware m16 R1, reading the values and Maximum fans worked.
+With preview 3, on the same laptop, Change lights changed the lid logo and both ring lights.
 Everything newer ran only on made-up data: Full Gaming, the icon next to the clock,
 "Use this profile", saving the power button colour, the processor boost mode, the temperature limit, the
 memory profile and the crash helper. The setup program has not been tried on a normal PC.

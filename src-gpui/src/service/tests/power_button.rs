@@ -171,7 +171,7 @@ fn change_lights_never_writes_the_power_button(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_second_copy_and_the_old_light_app_are_refused(cx: &mut TestAppContext) {
+fn a_second_copy_is_refused(cx: &mut TestAppContext) {
     passes(refused_case(
         &[],
         false,
@@ -302,7 +302,27 @@ fn changed_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
         "Nothing was sent: the lights changed, look again and confirm once more."
     );
     let why = plan(cx).and_then(|plan| plan.refusal());
-    assert_eq!(why, Some("a registered light device is not connected"));
+    assert_eq!(why, Some("a light this laptop knows is not connected"));
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_controller_that_went_away_is_not_written(cx: &mut TestAppContext) {
+    passes(gone_case(cx));
+}
+
+fn gone_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = ready(cx);
+    let shown = plan(cx).ok_or("no button")?;
+    let mut inventory = backend.lighting_inventory()?;
+    inventory.devices[0].api_version = None;
+    backend.mock.replace_lights(inventory);
+
+    ask(save(shown), cx);
+
+    assert!(backend.commands().is_empty());
+    assert!(said(cx).starts_with("Nothing was sent: "), "{}", said(cx));
+    assert!(!said(cx).contains("device"), "{}", said(cx));
     Ok(())
 }
 

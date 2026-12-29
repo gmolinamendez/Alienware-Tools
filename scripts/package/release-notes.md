@@ -79,9 +79,9 @@ Fans page offers to put it back, with control on.
   with control on.
 - One colour and brightness for the lights, on the Lighting page. The app asks first. It cannot
   read the old colours, so it cannot put them back. Change lights leaves the power button light as
-  it is, and the keyboard light may not change. On an m16 R1 the lid logo and the ring lights
-  changed.
-- On the m16 R1, the power button colour: one for plugged in and one for battery. It stays in the
+  it is. It includes the m16 R1's one-zone keyboard; other keyboards may not change.
+- Where the app knows the power button, as on the m16 R1, its colour: one for plugged in and one
+  for battery. It stays in the
   laptop, is also used for charging, sleep and low battery, and the app asks every time. Nobody
   has tried this on a real laptop yet.
 - Saving settings and keeping profiles. "Use this profile" sets its power mode and its fan
@@ -90,6 +90,7 @@ Fans page offers to put it back, with control on.
 ## What was tried on a real computer
 
 With preview 1, on one Alienware m16 R1, reading the values and Maximum fans worked.
+With preview 3, on the same laptop, Change lights changed the lid logo and both ring lights.
 
 Everything newer ran only on made-up data: Full Gaming, the icon next to the clock,
 "Use this profile", saving the power button colour, the processor boost mode, the temperature limit, the

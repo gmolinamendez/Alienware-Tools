@@ -286,7 +286,12 @@ impl Page {
             .gap(layout.gap)
             .children(change)
             .children(power)
-            .child(div().flex_none().child(grid))
+            .child(
+                cards
+                    .block("reveal-grid", window, cx)
+                    .flex_none()
+                    .child(grid),
+            )
             .children(strip);
         // With the editor, the canvas and the strip share the height instead.
         let main = main

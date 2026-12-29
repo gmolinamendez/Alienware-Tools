@@ -10,7 +10,7 @@ use gpui_kit::{AnyElement, App, Context, SharedString, Window, div};
 use super::Page;
 use super::apply_words::{confirm_line, result_line};
 use super::detail::{column, note, row, section};
-use crate::choice_panel::{boost_problem, forget_press, set_up_power_modes};
+use crate::choice_panel::{boost_problem, forget_press, set_up_power_modes, setting_up_helps};
 use crate::components::button::secondary_button;
 use crate::components::confirm::{Confirmation, confirm};
 use crate::components::explain::explain;
@@ -57,7 +57,9 @@ impl Page {
         let locked = service.profile_forecast(&profile.name).err();
         let running = service.applying().is_some() || self.using.waiting.is_some();
         let busy = running || service.control().in_flight();
-        let set_up = locked.as_deref().is_some_and(waits_for_setup);
+        let set_up = locked
+            .as_deref()
+            .is_some_and(|reason| set_up_helps(reason, cx));
         let lines = self.shown_result(&profile.name, cx);
         let problem = self.using.problem.clone();
 
@@ -200,8 +202,9 @@ impl Page {
 }
 
 /// Refused only until the power modes have been used once.
-fn waits_for_setup(reason: &str) -> bool {
-    reason == NOT_LEARNED || reason == NO_WAY_BACK
+fn set_up_helps(reason: &str, cx: &App) -> bool {
+    let not_learned = reason == NOT_LEARNED;
+    (not_learned || reason == NO_WAY_BACK) && setting_up_helps(not_learned, cx)
 }
 
 fn set_up_button(cx: &App) -> AnyElement {

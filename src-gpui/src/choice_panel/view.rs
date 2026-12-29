@@ -25,7 +25,8 @@ const SET_EACH: &str = "This app does not know all power modes of this laptop ye
 const THEN_WITH_CONTROL_OFF: &str = "Turn control on, then set them up.";
 /// What such a card says itself.
 const NOT_SET_UP: &str = "Not set up yet.";
-const TO_LEAVE: &str = "To leave, turn control off.";
+const TO_LEAVE: &str = "To leave, turn control off. If the fans stay loud, press the G-Mode key on \
+                        the keyboard.";
 /// Says that there is one, not that it runs.
 const SAVED_CURVE: &str = "You have a saved fan curve, not in use.";
 
@@ -96,6 +97,24 @@ impl ChoicePanel {
         }
         format!("Now: {now}")
     }
+}
+
+/// The mode the computer is in, if the reading can be trusted to name it.
+fn trusted_code(cx: &App) -> Option<u8> {
+    mode_code(cx).filter(|_| !reading_is_old(cx) && !g_mode_on(cx))
+}
+
+/// Whether setting up power modes can help where something is refused for a
+/// mode that was never used, or else for want of a mode to go back to. Another
+/// page asks this with its own words for the two.
+pub(crate) fn setting_up_helps(not_learned: bool, cx: &App) -> bool {
+    let why = if not_learned {
+        NOT_LEARNED
+    } else {
+        NO_WAY_BACK
+    };
+    let possible = service::state(cx).read(cx).cannot_turn_on().is_none();
+    possible && waits_for_setup(why, &learned_codes(cx), trusted_code(cx))
 }
 
 /// Whether a card refused for `why` is off only until power modes are set up.
@@ -181,7 +200,7 @@ impl Render for ChoicePanel {
         // The cards that are off only until the modes are set up. One line
         // under the row says how, for all of them.
         let learned = learned_codes(cx);
-        let present = mode_code(cx).filter(|_| !reading_is_old(cx) && !g_mode_on(cx));
+        let present = trusted_code(cx);
         let waiting = reasons.each_ref().map(|why| {
             why.as_ref()
                 .is_some_and(|why| waits_for_setup(why, &learned, present))

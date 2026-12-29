@@ -20,6 +20,12 @@ const STILL_RUNNING: &str = "Alienware Tools is still running";
 const HOW_TO_CLOSE: &str = "It stays next to the clock. To close it, right-click the icon and \
                             choose Exit.";
 
+/// Turning control off does not end a G-Mode the app did not turn on.
+const FULL_GAMING_STAYS: &str = "The fans stay on Full Gaming. To stop it, choose Balanced or \
+                                 press the G-Mode key on the keyboard.";
+const MAXIMUM_STAYS: &str = "The fans stay on Maximum fans until you turn control off or choose \
+                             Exit.";
+
 struct Tray {
     icon: win::Icon,
     window: AnyWindowHandle,
@@ -86,10 +92,8 @@ pub fn hide_to_icon(window: &mut Window, cx: &mut App) -> bool {
     if !may_hide(up, keeps_running(cx), closing, phase) {
         return false;
     }
-    let running = (phase == Phase::On)
-        .then(|| crate::choice_panel::choice_in_force(cx))
-        .flatten()
-        .and_then(still_running);
+    let running = crate::choice_panel::choice_in_force(cx)
+        .and_then(|choice| still_running(choice, phase == Phase::On));
     win::hide_window(window);
     let tray = cx.global_mut::<Tray>();
     tray.hidden = true;
@@ -106,15 +110,14 @@ pub fn hide_to_icon(window: &mut Window, cx: &mut App) -> bool {
 }
 
 /// What the fans go on doing behind the hidden window. Nothing to say of the
-/// choices where the computer runs them as usual.
-fn still_running(choice: SimpleChoice) -> Option<String> {
+/// choices where the computer runs them as usual. G-Mode may be on without
+/// control, turned on by its key; the rest runs only while control is on.
+fn still_running(choice: SimpleChoice, control_on: bool) -> Option<&'static str> {
     match choice {
-        SimpleChoice::Quiet | SimpleChoice::Balanced => None,
-        SimpleChoice::Custom => Some("The fans keep following your curve.".to_owned()),
-        SimpleChoice::FullGaming | SimpleChoice::MaximumFans => Some(format!(
-            "The fans stay on {} until you turn control off or choose Exit.",
-            choice.name()
-        )),
+        SimpleChoice::FullGaming => Some(FULL_GAMING_STAYS),
+        SimpleChoice::MaximumFans if control_on => Some(MAXIMUM_STAYS),
+        SimpleChoice::Custom if control_on => Some("The fans keep following your curve."),
+        _ => None,
     }
 }
 
@@ -228,15 +231,20 @@ mod tests {
 
     #[test]
     fn closing_to_the_icon_names_only_what_keeps_the_fans_busy() {
-        assert_eq!(still_running(SimpleChoice::Quiet), None);
-        assert_eq!(still_running(SimpleChoice::Balanced), None);
-        assert_eq!(
-            still_running(SimpleChoice::Custom).as_deref(),
-            Some("The fans keep following your curve.")
-        );
-        for choice in [SimpleChoice::FullGaming, SimpleChoice::MaximumFans] {
-            let said = still_running(choice).unwrap_or_default();
-            assert!(said.contains(choice.name()) && said.contains("turn control off"));
+        for control_on in [true, false] {
+            assert_eq!(still_running(SimpleChoice::Quiet, control_on), None);
+            assert_eq!(still_running(SimpleChoice::Balanced, control_on), None);
+            // G-Mode stays whether or not the app turned it on.
+            assert_eq!(
+                still_running(SimpleChoice::FullGaming, control_on),
+                Some(FULL_GAMING_STAYS)
+            );
         }
+        assert_eq!(
+            still_running(SimpleChoice::MaximumFans, true),
+            Some(MAXIMUM_STAYS)
+        );
+        assert!(still_running(SimpleChoice::Custom, true).is_some());
+        assert_eq!(still_running(SimpleChoice::Custom, false), None);
     }
 }

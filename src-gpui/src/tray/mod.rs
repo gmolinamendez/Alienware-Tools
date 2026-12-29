@@ -12,8 +12,10 @@ use gpui_kit::{AnyWindowHandle, App, AppContext as _, Entity, Global, Window};
 
 use self::attention::{Attention, may_hide};
 use self::menu::{Command, State};
+use crate::app::{ShowFans, ShowOverview};
 use crate::choice_panel::{ChoicePanel, Custom, request_for};
 use crate::components::simple_choices::SimpleChoice;
+use crate::pages::PageId;
 use crate::service::{self, Phase, Request};
 
 const STILL_RUNNING: &str = "Alienware Tools is still running";
@@ -103,6 +105,16 @@ pub fn show(window: &mut Window, cx: &mut App) {
     }
 }
 
+/// Brings a hidden window up on the page that says what is wrong, not on the
+/// one it was hidden on.
+fn bring_up(page: PageId, window: &mut Window, cx: &mut App) {
+    show(window, cx);
+    match page {
+        PageId::Fans => window.dispatch_action(Box::new(ShowFans), cx),
+        _ => window.dispatch_action(Box::new(ShowOverview), cx),
+    }
+}
+
 fn run(command: Command, cx: &mut App) {
     let Some(tray) = cx.try_global::<Tray>() else {
         return;
@@ -165,9 +177,9 @@ fn follow(cx: &mut App) {
     if written && hidden {
         cx.defer(|cx| service::state(cx).update(cx, |service, cx| service.read_now(cx)));
     }
-    if needed && hidden {
+    if let Some(page) = needed.filter(|_| hidden) {
         cx.defer(move |cx| {
-            let _ = handle.update(cx, |_, window, cx| show(window, cx));
+            let _ = handle.update(cx, |_, window, cx| bring_up(page, window, cx));
         });
     }
 }
@@ -197,4 +209,37 @@ fn keeps_running(cx: &App) -> bool {
     let service = service::state(cx);
     let settings = &service.read(cx).config().config().settings;
     settings.application.keep_running_when_closed
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::TestAppContext;
+
+    use super::*;
+    use crate::app::{Shell, ShowSettings};
+
+    #[gpui_kit::test]
+    fn a_window_brought_up_for_a_problem_leaves_the_page_it_was_hidden_on(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            crate::theme::init(cx);
+            crate::backend::init(cx);
+            crate::service::init(None, cx);
+        });
+        let (shell, cx) = cx.add_window_view(Shell::new);
+        cx.run_until_parked();
+
+        for page in [PageId::Fans, PageId::Overview] {
+            cx.update(|window, cx| window.dispatch_action(Box::new(ShowSettings), cx));
+            cx.run_until_parked();
+            shell.update(cx, |shell, _| {
+                assert_eq!(shell.selected(), PageId::Settings)
+            });
+
+            cx.update(|window, cx| bring_up(page, window, cx));
+            cx.run_until_parked();
+
+            shell.update(cx, |shell, _| assert_eq!(shell.selected(), page));
+        }
+    }
 }

@@ -2,6 +2,7 @@
 //! otherwise be seen by nobody. And when closing may hide it at all.
 
 use crate::choice_panel::gaming_result;
+use crate::pages::PageId;
 use crate::service::{PartResult, Phase, Service, Setting, WriteOutcome};
 
 #[derive(Debug, Default)]
@@ -24,23 +25,25 @@ impl Attention {
         self.choice_pending = true;
     }
 
-    /// Call after every change of the service. `true` once for each new
+    /// Call after every change of the service. `Some` once for each new
     /// message or failed boost mode, and once for a menu choice that was not
-    /// confirmed.
-    pub(crate) fn needed(&mut self, service: &Service) -> bool {
+    /// confirmed, with the page that says what is wrong.
+    pub(crate) fn needed(&mut self, service: &Service) -> Option<PageId> {
         let message = service.control_message();
         let began = message.is_some() && message != self.message;
         self.message = message;
         // Each is asked every time, so that none comes up a second time later.
         let boost = self.boost_failed(service);
         let choice = self.choice_failed(service);
-        began || boost || choice
+        // The banner and the result of a choice are on Overview.
+        boost.or((began || choice).then_some(PageId::Overview))
     }
 
-    /// `true` once for each boost mode that failed, whatever asked for it.
-    /// Turning Full Gaming on reports it with the press, everything else as a
-    /// write of its own.
-    fn boost_failed(&mut self, service: &Service) -> bool {
+    /// Once for each boost mode that failed, whatever asked for it. Turning
+    /// Full Gaming on reports it with the press, which Overview shows under its
+    /// cards. Everything else is a write of its own, which the Fans page shows
+    /// whether "Custom" is open or not.
+    fn boost_failed(&mut self, service: &Service) -> Option<PageId> {
         let written = service.control().last_write_of(Setting::CpuBoost);
         let written =
             written.is_some_and(|write| !matches!(write.outcome, WriteOutcome::Confirmed));
@@ -52,7 +55,8 @@ impl Attention {
         let new_gaming = gaming && !self.gaming_boost_failed;
         self.boost_write_failed = written;
         self.gaming_boost_failed = gaming;
-        new_write || new_gaming
+        let written_page = new_write.then_some(PageId::Fans);
+        new_gaming.then_some(PageId::Overview).or(written_page)
     }
 
     /// `true` once, when the result of a menu choice is in and it is not good.

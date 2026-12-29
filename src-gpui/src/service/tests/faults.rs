@@ -470,7 +470,7 @@ fn times_brought_up(attention: Attention, cx: &mut TestAppContext) -> Arc<Atomic
     let mut attention = attention;
     cx.update(|cx| {
         cx.observe(&state(cx), move |service, cx| {
-            if attention.needed(service.read(cx)) {
+            if attention.needed(service.read(cx)).is_some() {
                 counted.fetch_add(1, Ordering::SeqCst);
             }
         })

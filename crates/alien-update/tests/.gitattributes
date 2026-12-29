@@ -1,0 +1,2 @@
+# Signed bytes: keep them exactly.
+fixtures/* -text

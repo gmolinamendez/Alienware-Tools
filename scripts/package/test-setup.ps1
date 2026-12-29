@@ -87,8 +87,19 @@ $null = Invoke-Program $uninstaller $quiet
 Start-Sleep 5
 Test-Installed 'uninstall while a tool runs'
 Test-That 'the running tool was not ended' (-not $running.HasExited)
+
+# As the app updates itself, without /REOPEN so that nothing is started.
+$update = $quiet + '/UPDATE'
+Test-That 'an update gives up on a tool that does not end' ((Invoke-Program $setup $update) -ne 0 -and -not $running.HasExited)
+Test-Installed 'after the refused update'
 Stop-Process -Id $running.Id -Force
 $running.WaitForExit()
+$running = Start-Process -FilePath $dummy -ArgumentList '-n 15 127.0.0.1' -WindowStyle Hidden -PassThru
+Test-That 'an update waits for a tool to end' ((Invoke-Program $setup $update) -eq 0 -and $running.HasExited)
+Test-Installed 'update'
+# What the app leaves behind goes with an uninstall.
+New-Item -ItemType Directory -Path (Join-Path $installed 'update') | Out-Null
+Set-Content -LiteralPath (Join-Path $installed 'update\alienware-tools-setup.exe') -Value 'made-up'
 
 Test-That 'it uninstalls' ((Uninstall) -eq 0)
 Test-Removed 'uninstall'

@@ -33,10 +33,42 @@ jobs:
   build:
     needs: guard
     uses: ./.github/workflows/package.yml
+    with:
+      preview: ${{ inputs.preview }}
+
+  sign:
+    name: Sign the update
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    # The owner approves each use of the key. This job builds and runs nothing of the package.
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: alienware-tools-preview
+          path: dist
+      - name: Write and sign the description of the update
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          PREVIEW: ${{ inputs.preview }}
+        run: >
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package/sign-update.ps1
+          -Setup dist/alienware-tools-setup.exe -NumberFile dist/preview-number.txt
+          -PreviewNumber "$env:PREVIEW" -OutputFolder signed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: alienware-tools-update
+          path: signed
+          if-no-files-found: error
+          retention-days: 14
 
   publish:
     name: Publish the pre-release
-    needs: build
+    needs: [build, sign]
     runs-on: windows-latest
     timeout-minutes: 15
     # The only job that may write. It runs no build and none of the packaged programs.
@@ -50,6 +82,10 @@ jobs:
         with:
           name: alienware-tools-preview
           path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: alienware-tools-update
+          path: dist
       - name: Create the pre-release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -59,4 +95,5 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package/publish.ps1
           -Setup dist/alienware-tools-setup.exe
           -Zip dist/alienware-tools-preview.zip -PreviewNumber "$env:PREVIEW"
+          -Manifest dist/alienware-tools-update.json -Signature dist/alienware-tools-update.json.sig
           -Repository "$env:GITHUB_REPOSITORY" -Ref "$env:GITHUB_REF" -Commit "$env:GITHUB_SHA"

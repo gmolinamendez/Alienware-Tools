@@ -60,7 +60,7 @@ begin
     SuppressibleMsgBox('The update did not finish, and Alienware Tools may not work now.'
       + #13#10#13#10 + 'Download alienware-tools-setup.exe from the download page and run it again.',
       mbError, MB_OK, IDOK)
-  // A second copy is never opened beside one that still runs.
-  else if ReopenWanted and (Blocker <> RunningText) then
+  // Never beside one that still runs, or where setup itself would not go on.
+  else if ReopenWanted and (Blocker = '') then
     Exec(InstallFolder + '\alienware-tools.exe', '', InstallFolder, SW_SHOWNORMAL, ewNoWait, Code);
 end;

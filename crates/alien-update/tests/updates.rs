@@ -34,6 +34,25 @@ fn the_newest_signed_preview_is_downloaded_and_cannot_be_changed() -> Outcome {
     Ok(())
 }
 
+/// The lock must not stop Windows from starting the file.
+#[cfg(windows)]
+#[test]
+fn the_locked_download_can_be_started() -> Outcome {
+    // This test program itself, which only lists its tests when asked.
+    let program = fs::read(std::env::current_exe()?)?;
+    let github = StandIn::new(&[Release::with_setup(3, program)]);
+    let update = check(&github, &test_key()?, running()?)?.ok_or("no update")?;
+    let folder = tempfile_folder("started")?;
+    let ready = download(&github, &update, &folder)?;
+    let ran = std::process::Command::new(ready.path())
+        .arg("--list")
+        .output()?;
+    assert!(ran.status.success());
+    drop(ready);
+    remove_downloads(&folder)?;
+    Ok(())
+}
+
 #[test]
 fn the_same_an_older_an_unsigned_and_a_draft_release_are_no_update() -> Outcome {
     let unsigned = Release {
@@ -82,7 +101,7 @@ fn a_changed_or_longer_download_leaves_no_file() -> Outcome {
     let folder = tempfile_folder("damaged")?;
     for served in ["setup of X", "setup of 3 and more", "setup"] {
         let release = Release {
-            setup: served.to_owned(),
+            setup: served.as_bytes().to_vec(),
             ..Release::signed(3)
         };
         let github = StandIn::new(&[release]);
@@ -100,7 +119,7 @@ fn no_connection_is_an_error_of_the_network() -> Outcome {
     Ok(())
 }
 
-/// What the release workflow does with OpenSSL is read by this crate.
+/// What `sign-update.ps1` wrote with OpenSSL, kept as it came out.
 #[test]
 fn a_signature_made_by_openssl_is_accepted() -> Outcome {
     let key = PublicKey::from_hex(include_str!("fixtures/openssl-test-public.hex"));

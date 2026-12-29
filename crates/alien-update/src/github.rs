@@ -1,7 +1,7 @@
 //! The real transport. It asks GitHub over HTTPS with the certificates of
 //! Windows, and sends nothing about the computer or its user.
 
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::time::Duration;
 
 use ureq::Agent;
@@ -72,17 +72,27 @@ impl Transport for GitHub {
             if status != 200 {
                 return Err(FetchError::Status(status));
             }
-            let mut body = response.into_body().into_reader();
-            return io::copy(&mut body, to)
-                .map(|_| ())
-                .map_err(FetchError::Store);
+            return transfer(&mut response.into_body().into_reader(), to);
         }
         Err(FetchError::Address)
     }
 }
 
-fn network(error: ureq::Error) -> FetchError {
+fn network(error: impl ToString) -> FetchError {
     FetchError::Network(error.to_string())
+}
+
+/// A connection that drops is told apart from a file that cannot be written.
+fn transfer(from: &mut dyn Read, to: &mut dyn Write) -> Result<(), FetchError> {
+    let mut block = vec![0; 64 * 1024];
+    loop {
+        match from.read(&mut block) {
+            Ok(0) => return Ok(()),
+            Ok(read) => to.write_all(&block[..read]).map_err(FetchError::Store)?,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(network(error)),
+        }
+    }
 }
 
 /// HTTPS, and exactly one of the known hosts: no port, user or look-alike.

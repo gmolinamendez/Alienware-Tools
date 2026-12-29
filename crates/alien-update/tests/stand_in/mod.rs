@@ -29,7 +29,7 @@ pub struct Release {
     pub preview: u32,
     pub draft: bool,
     pub assets: Vec<&'static str>,
-    pub setup: String,
+    pub setup: Vec<u8>,
     pub manifest: String,
     /// `None` signs the manifest with the test key.
     pub signature: Option<Vec<u8>>,
@@ -37,7 +37,10 @@ pub struct Release {
 
 impl Release {
     pub fn signed(preview: u32) -> Self {
-        let setup = format!("setup of {preview}");
+        Self::with_setup(preview, format!("setup of {preview}").into_bytes())
+    }
+
+    pub fn with_setup(preview: u32, setup: Vec<u8>) -> Self {
         let manifest = format!(
             "{{\"format\":1,\"repository\":\"gmolinamendez/Alienware-Tools\",\
              \"version\":\"0.1.0.{preview}\",\"file\":\"alienware-tools-setup.exe\",\
@@ -75,7 +78,7 @@ impl Release {
 
     fn asset(&self, name: &str) -> Vec<u8> {
         match name {
-            "alienware-tools-setup.exe" => self.setup.clone().into_bytes(),
+            "alienware-tools-setup.exe" => self.setup.clone(),
             "alienware-tools-update.json" => self.manifest.clone().into_bytes(),
             _ => self.signature.clone().unwrap_or_else(|| {
                 let signature = signing(TEST_SEED).sign(self.manifest.as_bytes());

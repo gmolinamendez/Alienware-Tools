@@ -48,8 +48,8 @@ impl Render for Page {
             .flex_col()
             .gap(SPACE_3)
             .child(
-                "A profile keeps power, fan and light settings together. Using one from this \
-                 app is not possible yet.",
+                "A profile keeps power, fan and light settings together. Using one sets \
+                 the power mode and the cooling, not the lights.",
             )
             .child(body);
         let scrolled = div()
@@ -90,8 +90,8 @@ impl Page {
             return None;
         }
         let save = state.has_store().then(|| {
+            // Not primary: "Use this profile" is the one primary action here.
             let save = secondary_button("profiles-save", "Save", cx)
-                .primary()
                 .on_click(cx.listener(|page, _, window, cx| page.save(window, cx)));
             // Above: the bar is at the bottom of the window.
             explain("explain-save", "Save", texts::SAVE, save).above()

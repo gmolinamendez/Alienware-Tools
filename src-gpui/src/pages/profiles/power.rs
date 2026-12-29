@@ -9,6 +9,7 @@ use super::Page;
 use super::choice::{chosen, marked};
 use super::detail::{column, note, row, section, with_reason};
 use super::words;
+use crate::components::button::secondary_button;
 use crate::components::explain::explain;
 use crate::components::explanations::profiles as texts;
 use crate::components::simple_choices::{
@@ -22,6 +23,7 @@ const MENU_WIDTH: Pixels = px(240.);
 
 const UNCHOSEN: &str = "Nothing chosen yet. Pick one.";
 const KEPT: &str = "This is what the profile keeps. Picking changes nothing on the computer now.";
+const USE_FANS_CURVES: &str = "Use my curves from the Fans page";
 const SHARED_CURVES: &str =
     "This profile has no curves of its own. It uses your curves from the Fans page.";
 
@@ -120,11 +122,18 @@ impl Page {
     }
 
     /// The curves of a "Custom" profile. Nothing to show while it is closed.
-    pub(super) fn fans(&self, profile: &Profile, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn fans(
+        &self,
+        profile: &Profile,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         if !self.custom_open {
             return None;
         }
         let curves = profile.fans.as_ref().map_or(&[][..], FanSettings::curves);
+        // Before the lines, which hold on to `cx`.
+        let drop = (!curves.is_empty()).then(|| self.drop_curves_button(window, cx));
         let mut lines: Vec<_> = curves
             .iter()
             .map(|saved| note(words::curve(saved, &self.hardware.fan_names), cx))
@@ -132,7 +141,54 @@ impl Page {
         if lines.is_empty() {
             lines.push(note(SHARED_CURVES.to_owned(), cx));
         }
-        Some(section("Fans", column().children(lines), cx))
+        Some(section("Fans", column().children(lines).children(drop), cx))
+    }
+
+    fn drop_curves_button(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let button = secondary_button("drop-curves", USE_FANS_CURVES, cx)
+            .on_click(cx.listener(|page, _, window, cx| page.ask_to_drop_curves(window, cx)));
+        let text = texts::USE_FANS_CURVES;
+        let button = explain("explain-drop-curves", USE_FANS_CURVES, text, button).above();
+        // A row, so that the button keeps its own width.
+        let line = row().child(button);
+        self.revealed("reveal-drop-curves", line, window, cx)
+            .into_any_element()
+    }
+
+    /// Deletes the profile's own curves, after saying which.
+    pub(super) fn ask_to_drop_curves(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(fans) = self.profile().and_then(|profile| profile.fans.as_ref()) else {
+            return;
+        };
+        let names = &self.hardware.fan_names;
+        let deleted = fans
+            .curves()
+            .iter()
+            .map(|saved| format!("Deleted: {}", words::curve(saved, names)).into());
+        let after = "This profile then uses your curves from the Fans page.";
+        let changes = deleted.chain([after.into()]).collect();
+        self.ask(
+            USE_FANS_CURVES,
+            "Delete curves",
+            changes,
+            window,
+            cx,
+            |page, _, cx| page.drop_curves(cx),
+        );
+    }
+
+    /// The choice and the modes stay.
+    pub(super) fn drop_curves(&mut self, cx: &mut Context<Self>) {
+        let Some(fans) = self.profile().and_then(|profile| profile.fans.as_ref()) else {
+            return;
+        };
+        let cooling = fans.cooling();
+        if let Ok(fans) = FanSettings::new(fans.power_modes(), Vec::new()) {
+            self.change(
+                |profile| profile.fans = Some(fans.with_cooling(cooling)),
+                cx,
+            );
+        }
     }
 
     /// Changes the plugged-in mode. The choice and the curves stay.

@@ -20,10 +20,11 @@ in Terminal", paste this line and press Enter. The result must be the SHA-256 on
 
     (Get-FileHash .\alienware-tools-setup.exe).Hash
 
-Coming from preview 1
----------------------
+Coming from an older preview
+----------------------------
 1. In the old copy, turn control off.
-2. Close its window.
+2. Close it. In preview 2 right-click the icon next to the clock and choose Exit: the X only hides
+   it. In preview 1 close the window.
 3. Run the setup program. It installs over the old copy. Your settings stay.
 Preview 1 cannot read settings saved by this version.
 
@@ -76,7 +77,7 @@ crash the app does not put the boost mode back by itself: the Fans page offers i
 What was tried on a real computer
 ---------------------------------
 With preview 1, on one Alienware m16 R1, reading the values and Maximum fans worked.
-Everything new in this version ran only on made-up data: Full Gaming, the icon next to the clock,
+Everything newer ran only on made-up data: Full Gaming, the icon next to the clock,
 "Use this profile", changing the lights, the processor boost mode, the temperature limit, the
 memory profile and the crash helper. The setup program has not been tried on a normal PC.
 

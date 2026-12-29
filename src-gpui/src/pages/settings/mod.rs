@@ -1,4 +1,4 @@
-//! Settings page: a section list and one scrolling form. It shows the saved
+//! Settings page: one scrolling form. It shows the saved
 //! settings and asks the service to change them; nothing here is written to
 //! hardware.
 
@@ -12,7 +12,7 @@ mod values;
 mod view;
 
 use alien_core::AppSettings;
-use gpui_kit::{App, Context, FocusHandle, Point, Subscription, Window};
+use gpui_kit::{App, Context, Subscription, Task, Window};
 
 use self::availability::Hardware;
 use self::catalog::Section;
@@ -25,10 +25,9 @@ const LOADING: &str = "Loading settings…";
 const UNUSABLE: &str = "The settings file cannot be used, so nothing can be changed here.";
 
 pub struct Page {
-    section: Section,
     reveal: Reveal,
-    /// One per section, in `Section::ALL` order.
-    section_focus: [FocusHandle; Section::ALL.len()],
+    /// Held while the copy button says "Copied".
+    copied: Option<Task<()>>,
     fields: Fields,
     /// What the number inputs and selects were last filled with.
     filled: AppSettings,
@@ -43,33 +42,11 @@ impl Page {
             page.fill_fields(window, cx)
         });
         Self {
-            section: Section::listed().next().unwrap_or(Section::About),
-            section_focus: Section::ALL.map(|_| cx.focus_handle()),
+            copied: None,
             reveal: Reveal::default(),
             fields,
             filled: settings,
             _service: changed,
-        }
-    }
-
-    fn show(&mut self, section: Section, cx: &mut Context<Self>) {
-        self.section = section;
-        // Another section starts at its top.
-        self.reveal.scroll.set_offset(Point::default());
-        cx.notify();
-    }
-
-    /// Moves `step` sections up or down the list and takes the focus along.
-    fn step_section(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
-        let listed: Vec<_> = Section::listed().collect();
-        let now = listed.iter().position(|&section| section == self.section);
-        let index = now
-            .unwrap_or_default()
-            .saturating_add_signed(step)
-            .min(listed.len().saturating_sub(1));
-        if let Some(&section) = listed.get(index) {
-            self.section_focus[section as usize].focus(window, cx);
-            self.show(section, cx);
         }
     }
 

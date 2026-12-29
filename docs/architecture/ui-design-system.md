@@ -463,6 +463,9 @@ header of its own, because the heights above only fit that way. The side columns
 
 ### 4.3 Lighting
 
+While the app cannot write lights, the page shows the zones and the lights only: the editor strip
+and the inspector are hidden.
+
 ```
 |                                                              [Refresh] |
 | zones rail  | light grid canvas                        | inspector         |
@@ -525,11 +528,12 @@ be applied.
 
 ### 4.5 Settings
 
-A 200 wide section list (Application, Monitoring, Cooling, Lighting, Battery, Shortcuts, System,
-About) and one scrolling form column, maximum 720 wide, at both sizes. Each row is 48 high:
-label and help text left, control right.
+One scrolling form column, maximum 720 wide, at both sizes, with the sections under their headings
+(Application, Monitoring, Cooling, Lighting, Battery, Shortcuts, System, About). There is no section
+list. Each row is 48 high: label and help text left, control right. The homepage is copied, not
+opened: the app runs as administrator, and a browser it starts would too.
 
-A row that nothing acts on yet is not shown, and a section without rows is not listed. The page
+A row that nothing acts on yet is not shown, nor is a section without rows. The page
 shows the saved settings; while they load, or when the file cannot be used, it says so and changes nothing.
 
 ### 4.6 States

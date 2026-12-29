@@ -1,5 +1,5 @@
-//! Lighting page: colours and effects. It reads the lights and edits drafts; it has no
-//! way to write them.
+//! Lighting page: the lights the computer reports, and the colour and effect
+//! editor. The app has no way to write lights yet, so the editor is hidden.
 
 mod advice;
 mod canvas;
@@ -29,6 +29,9 @@ use data::{Lights, Status};
 use draft::{ChainDraft, PowerDraft};
 use editor::NO_WRITES;
 
+/// Whether the app can write lights. The editor shows only when it can.
+const CAN_WRITE_LIGHTS: bool = false;
+
 /// One per part of the page that scrolls.
 #[derive(Default)]
 struct Reveals {
@@ -47,6 +50,8 @@ pub struct Page {
     power: PowerDraft,
     /// Whether the steps of the chain are on screen.
     effects_open: bool,
+    /// [`CAN_WRITE_LIGHTS`], which tests of the editor turn on.
+    can_write: bool,
     controls: Controls,
     reveals: Reveals,
     _service: Subscription,
@@ -93,6 +98,7 @@ impl Page {
             zone: None,
             power: PowerDraft::default(),
             effects_open: false,
+            can_write: CAN_WRITE_LIGHTS,
             controls: Controls::new(window, cx),
             reveals: Reveals::default(),
             _service: watch,
@@ -236,14 +242,18 @@ impl Page {
         }
         let rail = self.zone_rail(layout, window, cx).into_any_element();
         let grid = self.light_grid(cx).into_any_element();
-        let strip = self.strip(layout, window, cx).into_any_element();
-        let strip = if layout.stacked {
+        let strip = self.can_write.then(|| {
+            let strip = self.strip(layout, window, cx).into_any_element();
+            if !layout.stacked {
+                return strip;
+            }
             let block = self.reveals.stack.block("reveal-strip", window, cx);
             block.flex_none().child(strip).into_any_element()
-        } else {
-            strip
-        };
-        let inspector = self.inspector(layout, window, cx);
+        });
+        let inspector = self
+            .can_write
+            .then(|| self.inspector(layout, window, cx))
+            .flatten();
         let main = div()
             .flex_1()
             .min_w_0()
@@ -251,7 +261,7 @@ impl Page {
             .flex_col()
             .gap(layout.gap)
             .child(grid)
-            .child(strip);
+            .children(strip);
         let columns = div().flex().gap(layout.gap).child(rail).child(main);
         if layout.stacked {
             div()

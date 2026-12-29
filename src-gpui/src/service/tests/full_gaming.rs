@@ -1,15 +1,20 @@
 //! Full Gaming against the mock.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use alien_backend::{MockBackend, ReadBackend};
 use alien_core::{
     AppConfig, CoolingChoice, CpuBoostMode, FanSettings, PowerMode, Profile, Profiles,
 };
 
+use gpui_kit::AppContext as _;
+
 use super::config::passes;
 use super::control::{Mock, ask, curves, curves_confirmed, mode, read, until};
 use super::*;
+use crate::choice_panel::{ChoicePanel, Custom, apply_now};
+use crate::components::simple_choices::SimpleChoice;
+use crate::pages::PageId;
 use crate::service::{Control, FullGaming, PartResult, Setting, WriteOutcome};
 use crate::tray::attention::Attention;
 
@@ -350,18 +355,24 @@ fn restored_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
 
 /// How often a hidden window would be brought up from here on. No choice was
 /// made from the menu: the failure alone has to do it.
-fn times_brought_up(mut attention: Attention, cx: &mut TestAppContext) -> Arc<AtomicU32> {
-    let times = Arc::new(AtomicU32::new(0));
-    let counted = times.clone();
+fn brought_up_on(mut attention: Attention, cx: &mut TestAppContext) -> Arc<Mutex<Vec<PageId>>> {
+    let pages = Arc::new(Mutex::new(Vec::new()));
+    let seen = pages.clone();
     cx.update(|cx| {
         cx.observe(&state(cx), move |service, cx| {
-            if attention.needed(service.read(cx)) {
-                counted.fetch_add(1, Ordering::SeqCst);
+            if let Some(page) = attention.needed(service.read(cx)) {
+                seen.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(page);
             }
         })
         .detach();
     });
-    times
+    pages
+}
+
+fn listed(pages: &Mutex<Vec<PageId>>) -> Vec<PageId> {
+    pages.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
 /// Every boost mode write fails from here on: its record cannot be saved.
@@ -383,12 +394,12 @@ fn put_back_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     let (_backend, folder) = rig(cx)?;
     ask(Request::ApplyFullGaming, cx);
     break_the_boost_record(&folder)?;
-    let times = times_brought_up(Attention::default(), cx);
+    let pages = brought_up_on(Attention::default(), cx);
 
     ask(Request::ApplyPowerMode { index: 3 }, cx);
     ask(Request::Refresh, cx);
 
-    assert_eq!(times.load(Ordering::SeqCst), 1);
+    assert_eq!(listed(&pages), [PageId::Fans]);
     Ok(())
 }
 
@@ -400,16 +411,16 @@ fn a_full_gaming_boost_that_fails_brings_the_window_up_each_time(cx: &mut TestAp
 fn turned_on_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     let (_backend, folder) = rig(cx)?;
     break_the_boost_record(&folder)?;
-    let times = times_brought_up(Attention::default(), cx);
+    let pages = brought_up_on(Attention::default(), cx);
 
     ask(Request::ApplyFullGaming, cx);
     ask(Request::Refresh, cx);
-    assert_eq!(times.load(Ordering::SeqCst), 1);
+    assert_eq!(listed(&pages), [PageId::Overview]);
 
     // A new press that fails again is a new failure.
     ask(Request::ForgetLastWrite, cx);
     ask(Request::ApplyFullGaming, cx);
-    assert_eq!(times.load(Ordering::SeqCst), 2);
+    assert_eq!(listed(&pages), [PageId::Overview, PageId::Overview]);
     Ok(())
 }
 
@@ -423,11 +434,82 @@ fn menu_boost_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     break_the_boost_record(&folder)?;
     let mut attention = Attention::default();
     attention.chose();
-    let times = times_brought_up(attention, cx);
+    let pages = brought_up_on(attention, cx);
 
     ask(Request::ApplyFullGaming, cx);
     ask(Request::Refresh, cx);
 
-    assert_eq!(times.load(Ordering::SeqCst), 1);
+    assert_eq!(listed(&pages), [PageId::Overview]);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_confirmed_write_keeps_the_window_hidden(cx: &mut TestAppContext) {
+    passes(confirmed_case(cx));
+}
+
+fn confirmed_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let (_backend, _folder) = rig(cx)?;
+    let mut attention = Attention::default();
+    attention.chose();
+    let pages = brought_up_on(attention, cx);
+
+    ask(Request::ApplyFullGaming, cx);
+    ask(Request::ApplyPowerMode { index: 3 }, cx);
+    ask(Request::Refresh, cx);
+
+    assert!(!boost_failed(cx));
+    assert_eq!(listed(&pages), []);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_profile_whose_boost_fails_brings_the_window_up_on_profiles(cx: &mut TestAppContext) {
+    passes(profile_boost_case(cx));
+}
+
+fn profile_boost_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let (_backend, folder) = rig(cx)?;
+    let mut work = Profile::new("Work");
+    work.fans = Some(FanSettings::default().with_cooling(Some(CoolingChoice::FullGaming)));
+    let default = AppConfig::default().profiles;
+    let mut list = default.list().to_vec();
+    list.push(work);
+    let profiles = Profiles::new(list, default.default_name().to_owned())?;
+    ask(Request::ChangeProfiles(Box::new(profiles)), cx);
+    break_the_boost_record(&folder)?;
+    let pages = brought_up_on(Attention::default(), cx);
+
+    ask(
+        Request::ApplyProfile {
+            name: "Work".into(),
+        },
+        cx,
+    );
+    ask(Request::Refresh, cx);
+
+    assert_eq!(listed(&pages), [PageId::Profiles]);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn the_cards_say_that_the_boost_of_a_press_failed(cx: &mut TestAppContext) {
+    passes(said_case(cx));
+}
+
+fn said_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let (_backend, folder) = rig(cx)?;
+    break_the_boost_record(&folder)?;
+    let panel = cx.update(|cx| cx.new(|cx| ChoicePanel::new(Custom::OnFans, cx)));
+
+    cx.update(|cx| apply_now(SimpleChoice::FullGaming, cx));
+    cx.run_until_parked();
+
+    let said = cx.update(|cx| panel.read(cx).result_below_cards(cx));
+    assert!(
+        said.as_ref()
+            .is_some_and(|(text, confirmed)| text.contains("CPU boost failed") && !confirmed),
+        "{said:?}"
+    );
     Ok(())
 }

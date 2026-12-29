@@ -105,6 +105,8 @@ pub struct Page {
     reveal: Reveal,
     /// Whether the list shows every sensor, kept while the app runs.
     sensors_open: bool,
+    /// Whether the Processor card shows its menus, kept like `sensors_open`.
+    processor_open: bool,
     hover: Option<CurvePoint>,
     /// Plugged in and on battery. Built by the first draw with data.
     boost_menus: Option<[Menu<ModeItem>; 2]>,
@@ -151,6 +153,7 @@ impl Page {
             table_scroll: ScrollHandle::new(),
             reveal: Reveal::default(),
             sensors_open: false,
+            processor_open: false,
             hover: None,
             boost_menus: None,
             control_busy: false,

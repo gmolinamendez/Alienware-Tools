@@ -19,6 +19,10 @@ use crate::theme::size::*;
 
 const SELECT_WIDTH: Pixels = px(220.);
 const UNNAMED: &str = "Its name shows after you use it once.";
+const CONTROL_OFF: &str = "Control is off.";
+const NOTHING_CHOSEN: &str = "Choose a power mode.";
+const ALREADY_IN_USE: &str = "This mode is already in use.";
+const BUSY: &str = "Wait until the change is written.";
 
 /// One menu row: the power state it selects and the mode code it is known to
 /// lead to.
@@ -78,6 +82,20 @@ fn change_lines(
         lines.push("The fan curves stop.".to_owned());
     }
     Some(lines)
+}
+
+/// Why Apply cannot be pressed, and whether it is shown at all: with control
+/// off it stays, locked. `None` while it can be pressed.
+fn blocked_apply(cooling: Cooling, picked: bool, changes: bool) -> Option<(&'static str, bool)> {
+    if !cooling.on {
+        Some((CONTROL_OFF, true))
+    } else if !picked {
+        Some((NOTHING_CHOSEN, false))
+    } else if !changes {
+        Some((ALREADY_IN_USE, false))
+    } else {
+        cooling.busy.then_some((BUSY, true))
+    }
 }
 
 /// The name and the sentence under it.
@@ -174,16 +192,20 @@ impl Page {
         let picked = menu.picked(cx);
         let select = Select::new(&menu.state)
             .accessibility_label("Power mode")
-            .placeholder("Choose")
+            .placeholder("Choose a mode")
             .menu_width(MENU_WIDTH)
             .menu_max_h(MENU_HEIGHT);
         let list = texts::POWER_MODE_LIST;
         // Above: the menu opens below.
         let select = explain("explain-mode", "Power mode", list, select).above();
         self.mode_menu = Some(menu);
-        let apply = self.apply_mode(picked, present, &current, window, cx);
+        let (apply, reason) = self.apply_mode(picked, present, &current, window, cx);
         let muted = cx.theme().muted_foreground;
+        // Hidden only when it is surely off: on, unknown and old values show.
+        let fresh = self.failure.is_none() && self.age.is_none();
+        let surely_off = fresh && snapshot.g_mode == Some(false);
         let g_mode = snapshot.g_mode.map(|on| if on { "On" } else { "Off" });
+        let note = |text: &'static str| div().text_color(muted).child(text);
         div()
             .flex()
             .flex_wrap()
@@ -191,8 +213,9 @@ impl Page {
             .gap(SPACE_2)
             .child("Power mode")
             .child(div().w(SELECT_WIDTH).child(select))
-            .child(apply)
-            .when(data.capabilities.g_mode, |bar| {
+            .children(apply)
+            .children(reason.map(|why| note(why).debug_selector(|| "apply-mode-reason".into())))
+            .when(data.capabilities.g_mode && !surely_off, |bar| {
                 let g_mode = g_mode.unwrap_or("--");
                 let line = div().text_color(muted).child(format!("G-Mode: {g_mode}"));
                 bar.child(explain("explain-g-mode", "G-Mode", texts::G_MODE, line).tab_stop())
@@ -207,17 +230,23 @@ impl Page {
         current: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> gpui_kit::AnyElement {
+    ) -> (Option<gpui_kit::AnyElement>, Option<&'static str>) {
         let cooling = cooling(cx);
         let menu = self.mode_menu.as_ref();
         let entry = picked.and_then(|index| menu?.entries.iter().find(|e| e.index == index));
         let lines = entry.and_then(|&entry| change_lines(entry, present, current, cooling));
+        let blocked = blocked_apply(cooling, entry.is_some(), lines.is_some());
+        let reason = blocked.map(|(why, _)| why);
+        if blocked.is_some_and(|(_, shown)| !shown) {
+            return (None, reason);
+        }
         let change = picked.zip(lines).map(|(index, lines)| Change {
             action: "Apply power mode",
             lines: lines.into_iter().map(Into::into).collect(),
             request: Rc::new(move || Request::ApplyPowerMode { index }),
         });
-        explained_apply_button("apply-mode", texts::APPLY_MODE, change, window, cx)
+        let button = explained_apply_button("apply-mode", texts::APPLY_MODE, change, window, cx);
+        (Some(button), reason)
     }
 }
 
@@ -249,6 +278,34 @@ mod tests {
             lines,
             ["Power mode: Maximum fans → Quiet", "The fan curves stop."]
         );
+    }
+
+    #[test]
+    fn apply_says_why_it_is_hidden_or_off() {
+        let cooling = |on, busy| Cooling {
+            on,
+            busy,
+            curves_running: false,
+            has_return_mode: true,
+            overclocking: false,
+            tcc_range: None,
+        };
+        let blocked = |on, busy, picked, changes| blocked_apply(cooling(on, busy), picked, changes);
+
+        assert_eq!(
+            blocked(false, false, false, false),
+            Some((CONTROL_OFF, true))
+        );
+        assert_eq!(
+            blocked(true, false, false, false),
+            Some((NOTHING_CHOSEN, false))
+        );
+        assert_eq!(
+            blocked(true, false, true, false),
+            Some((ALREADY_IN_USE, false))
+        );
+        assert_eq!(blocked(true, true, true, true), Some((BUSY, true)));
+        assert_eq!(blocked(true, false, true, true), None);
     }
 
     #[test]

@@ -87,6 +87,7 @@ impl Page {
             self.revealed(("reveal-choice", slot), with_reason(card, why), window, cx)
         });
         div()
+            .debug_selector(|| "choice-cards".into())
             .max_w(CARDS_WIDTH)
             .child(choice_row(cards))
             .into_any_element()

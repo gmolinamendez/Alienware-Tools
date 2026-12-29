@@ -146,12 +146,16 @@ impl Page {
         let Some(curve) = self.draft.curve() else {
             let warning = cx.theme().warning;
             let missing = missing.map(|message| div().text_color(warning).child(message));
-            return column.children(missing).child(empty_state(
-                IconName::Fan,
-                "Select a sensor to create a curve",
-                "Open Sensors and tick one to let it drive this fan.",
-                cx,
-            ));
+            let choose = self.choose_sensor(data, window, cx);
+            return column
+                .children(missing)
+                .child(empty_state(
+                    IconName::Fan,
+                    "Select a sensor to create a curve",
+                    "Tick a sensor in the Sensors list to let it drive this fan.",
+                    cx,
+                ))
+                .children(choose);
         };
         let drops = curve.boost_drops();
         let toolbar = self.toolbar(data, window, cx);

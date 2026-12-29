@@ -409,3 +409,36 @@ fn a_press_on_a_half_hidden_plot_does_not_scroll(cx: &mut TestAppContext) {
         assert_eq!(page.reveal.scroll.offset().y, px(0.));
     });
 }
+
+#[gpui_kit::test]
+fn the_empty_curve_opens_the_sensor_list(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::Normal, cx);
+    let button = cx
+        .debug_bounds("choose-sensor")
+        .map(|bounds| bounds.center());
+    let Some(button) = button else {
+        panic!("no button beside the empty curve");
+    };
+
+    cx.simulate_click(button, Modifiers::default());
+    cx.run_until_parked();
+
+    page.update(cx, |page, _| assert!(page.sensors_open));
+    assert!(cx.debug_bounds("sensor-row-0").is_some());
+    assert!(cx.debug_bounds("choose-sensor").is_none());
+}
+
+#[gpui_kit::test]
+fn the_processor_menus_show_only_when_its_card_is_opened(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::Normal, cx);
+    assert!(cx.debug_bounds("processor-header").is_some());
+    assert!(cx.debug_bounds("boost-menus").is_none());
+
+    page.update(cx, |page, cx| {
+        page.processor_open = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("boost-menus").is_some());
+}

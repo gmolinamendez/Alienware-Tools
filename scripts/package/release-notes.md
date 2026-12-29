@@ -6,16 +6,14 @@ This is a preview for testing, with you at the computer. It is **not for everyda
 
 ## What is new
 
-Since preview 2:
+Since preview 3:
 
-- Lighting: one colour and brightness for the lights, or off. The app asks first.
-- Overview: lower cards, and a button that turns control on or off.
-- Fans: less text, and a button that takes you to the sensor list.
-- Profiles: "Use this profile" is easy to find.
-- Settings: everything on one page.
-- Plainer questions and messages: what will change, how to get back, and what to do when something
-  fails.
-- If something fails while the window is hidden, it opens on the page that says what is wrong.
+- Lighting: "Change lights" also changes the keyboard light of the Alienware m16 R1 with a one-zone
+  keyboard.
+- Lighting: the power button can have its own colours, one for plugged in and one for battery. They
+  are saved in the laptop, and the app asks every time.
+
+All versions: [CHANGELOG.md](https://github.com/gmolinamendez/Alienware-Tools/blob/{TAG}/CHANGELOG.md).
 
 ## Install
 

@@ -3,6 +3,12 @@ Alienware Tools (preview)
 
 An unofficial project, not from Dell. This is a test version.
 
+What is new in preview 4
+------------------------
+- "Change lights" also changes the keyboard light of the Alienware m16 R1 with a one-zone keyboard.
+- The power button can have its own colours, one for plugged in and one for battery. They are saved
+  in the laptop, and the app asks every time.
+
 Install
 -------
 1. Double-click alienware-tools-setup.exe.

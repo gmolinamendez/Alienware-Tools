@@ -22,6 +22,12 @@ const STILL_RUNNING: &str = "Alienware Tools is still running";
 const HOW_TO_CLOSE: &str = "It stays next to the clock. To close it, right-click the icon and \
                             choose Exit.";
 
+/// Turning control off does not end a G-Mode the app did not turn on.
+const FULL_GAMING_STAYS: &str = "The fans stay on Full Gaming. To stop it, choose Balanced or \
+                                 press the G-Mode key on the keyboard.";
+const MAXIMUM_STAYS: &str = "The fans stay on Maximum fans until you turn control off or choose \
+                             Exit.";
+
 struct Tray {
     icon: win::Icon,
     window: AnyWindowHandle,
@@ -88,13 +94,33 @@ pub fn hide_to_icon(window: &mut Window, cx: &mut App) -> bool {
     if !may_hide(up, keeps_running(cx), closing, phase) {
         return false;
     }
+    let running = crate::choice_panel::choice_in_force(cx)
+        .and_then(|choice| still_running(choice, phase == Phase::On));
     win::hide_window(window);
     let tray = cx.global_mut::<Tray>();
     tray.hidden = true;
-    if !std::mem::replace(&mut tray.said_still_running, true) {
-        tray.icon.say(STILL_RUNNING, HOW_TO_CLOSE);
+    // Once says how to close. What keeps the fans busy is said every time.
+    let first = !std::mem::replace(&mut tray.said_still_running, true);
+    if first || running.is_some() {
+        let message = match running {
+            Some(running) => format!("{running} {HOW_TO_CLOSE}"),
+            None => HOW_TO_CLOSE.to_owned(),
+        };
+        tray.icon.say(STILL_RUNNING, &message);
     }
     true
+}
+
+/// What the fans go on doing behind the hidden window. Nothing to say of the
+/// choices where the computer runs them as usual. G-Mode may be on without
+/// control, turned on by its key; the rest runs only while control is on.
+fn still_running(choice: SimpleChoice, control_on: bool) -> Option<&'static str> {
+    match choice {
+        SimpleChoice::FullGaming => Some(FULL_GAMING_STAYS),
+        SimpleChoice::MaximumFans if control_on => Some(MAXIMUM_STAYS),
+        SimpleChoice::Custom if control_on => Some("The fans keep following your curve."),
+        _ => None,
+    }
 }
 
 /// Brings the window forward, also when it is hidden.
@@ -218,6 +244,25 @@ mod tests {
 
     use super::*;
     use crate::app::{Shell, ShowSettings};
+
+    #[test]
+    fn closing_to_the_icon_names_only_what_keeps_the_fans_busy() {
+        for control_on in [true, false] {
+            assert_eq!(still_running(SimpleChoice::Quiet, control_on), None);
+            assert_eq!(still_running(SimpleChoice::Balanced, control_on), None);
+            // G-Mode stays whether or not the app turned it on.
+            assert_eq!(
+                still_running(SimpleChoice::FullGaming, control_on),
+                Some(FULL_GAMING_STAYS)
+            );
+        }
+        assert_eq!(
+            still_running(SimpleChoice::MaximumFans, true),
+            Some(MAXIMUM_STAYS)
+        );
+        assert!(still_running(SimpleChoice::Custom, true).is_some());
+        assert_eq!(still_running(SimpleChoice::Custom, false), None);
+    }
 
     #[gpui_kit::test]
     fn a_window_brought_up_for_a_problem_leaves_the_page_it_was_hidden_on(cx: &mut TestAppContext) {

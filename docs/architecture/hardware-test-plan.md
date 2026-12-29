@@ -511,11 +511,18 @@ Does a colour sent by the app show on this PC while Dell's LightFX library is lo
 the commit packet may be skipped (`backend-contract.md`, section 3.3). Answer it only with a lighting
 write the owner approves; the app reports "Sent, not confirmed" either way.
 
+#### Step 11. A light change while fan curves run
+
+The light tool and the fan tool have not been run at the same moment on this PC. With the owner at
+the PC and the fan curves running, change the light colour once. Check that the lights change, that
+the fan speeds still follow the curve and that neither tool reports an error. If the fans stop
+following, turn control off.
+
 ---
 
 ## Recording results
 
-After the owner runs any subset of Steps 1–10, record the measured numbers (command latencies,
+After the owner runs any subset of Steps 1–11, record the measured numbers (command latencies,
 sleeping-GPU `temp` output, CPU % per cadence, restore duration, pre-sleep window, and `T2`–`T4`
 outcomes) in `docs/architecture/power-modes.md` and `docs/architecture/ui-design-system.md` (§6.5
 and §8) before enabling `CliBackend` in `src-gpui`.

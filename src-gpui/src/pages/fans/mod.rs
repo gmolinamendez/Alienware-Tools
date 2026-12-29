@@ -105,6 +105,8 @@ pub struct Page {
     reveal: Reveal,
     /// Whether the list shows every sensor, kept while the app runs.
     sensors_open: bool,
+    /// The header of the sensor list, to move the focus to it.
+    sensors_focus: FocusHandle,
     /// Whether the Processor card shows its menus, kept like `sensors_open`.
     processor_open: bool,
     hover: Option<CurvePoint>,
@@ -153,6 +155,7 @@ impl Page {
             table_scroll: ScrollHandle::new(),
             reveal: Reveal::default(),
             sensors_open: false,
+            sensors_focus: cx.focus_handle(),
             processor_open: false,
             hover: None,
             boost_menus: None,

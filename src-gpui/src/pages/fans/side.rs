@@ -77,8 +77,12 @@ impl Page {
         }
         let button = secondary_button("choose-sensor", "Choose a sensor", cx)
             .debug_selector(|| "choose-sensor".into())
-            .on_click(cx.listener(|page, _, _, cx| {
+            .on_click(cx.listener(|page, _, window, cx| {
                 page.sensors_open = true;
+                // The button goes away: the focus moves to the list's header,
+                // and the list comes into view.
+                window.focus(&page.sensors_focus, cx);
+                page.reveal.show_at_top();
                 cx.notify();
             }));
         let text = texts::SENSOR_LIST;
@@ -123,12 +127,12 @@ impl Page {
                 .child("Switched-off curves are not saved.")
         });
         let label = SharedString::from(format!("Sensors: {}", sensors.len()));
-        let header = section_header("sensors", label.clone(), self.sensors_open).on_click(
-            cx.listener(|page, _, _, cx| {
+        let header = section_header("sensors", label.clone(), self.sensors_open)
+            .track_focus(&self.sensors_focus)
+            .on_click(cx.listener(|page, _, _, cx| {
                 page.sensors_open = !page.sensors_open;
                 cx.notify();
-            }),
-        );
+            }));
         let header = explain(("sensors", 0usize), label, texts::SENSOR_LIST, header);
         let header = self
             .reveal

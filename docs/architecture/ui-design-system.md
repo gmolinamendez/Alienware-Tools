@@ -466,8 +466,21 @@ header of its own, because the heights above only fit that way. The side columns
 
 ### 4.3 Lighting
 
-While the app cannot write lights, the page shows the zones and the lights only: the editor strip
-and the inspector are hidden.
+The app cannot write effects yet, so the editor strip and the inspector are hidden. The page shows
+the zones, the lights and, under the lights, the "Change lights" card:
+
+- Six colour buttons (White, Red, Orange, Green, Blue, Purple), each with a square of the colour and
+  its name, and "Own colour" with a picker. The chosen one has a tick and a thicker edge.
+- A brightness slider from 0 to 100 %. At 0 it says "Off". No mark claims what the lights show now:
+  the app cannot read it.
+- One button, "Change lights". The first press asks "Change the lights?": the present colours cannot
+  be read, so they cannot be put back; each light that is left out, with its reason; and, where the
+  names come from a list for the model, that they may not match. Later presses do not ask while the
+  permission holds.
+- While it writes the button is off and says "Changing...", then the result shows beside it.
+- Where nothing can be changed the card says why and has no controls.
+
+Nothing is saved, and nothing is sent at startup.
 
 ```
 |                                                              [Refresh] |

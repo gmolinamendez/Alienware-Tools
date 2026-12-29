@@ -3,9 +3,12 @@
 //! without a press.
 
 use alien_core::Rgb;
-use gpui_kit::component::button::ButtonVariants as _;
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Selectable as _};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _,
+};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Context, Entity, SharedString, Subscription, Window, div, px};
 
@@ -162,13 +165,12 @@ impl Page {
             .enumerate()
             .map(|(index, &(name, colour))| {
                 let chosen = self.change.colour == colour;
-                let button = secondary_button(("colour", index), name, cx)
-                    .when(chosen, |button| button.primary())
-                    .selected(chosen)
-                    .on_click(cx.listener(move |page, _, _, cx| {
+                let button = colour_button(index, name, colour, chosen, cx).on_click(cx.listener(
+                    move |page, _, _, cx| {
                         page.change.colour = colour;
                         cx.notify();
-                    }));
+                    },
+                ));
                 explain(("explain-colour", index), name, texts::PICK_COLOUR, button)
             })
             .collect();
@@ -229,6 +231,44 @@ impl Page {
         };
         confirm(confirmation, yes, window, cx);
     }
+}
+
+/// A square of the colour and its name. The chosen one has a tick and a thicker
+/// edge, so that colour is not the only sign.
+fn colour_button(index: usize, name: &'static str, colour: Rgb, chosen: bool, cx: &App) -> Button {
+    let theme = cx.theme();
+    let square = div()
+        .size(SPACE_4)
+        .flex_shrink_0()
+        .rounded(theme.radius)
+        .border_1()
+        .border_color(theme.input)
+        .bg(to_hsla(colour));
+    let content = div()
+        .flex()
+        .items_center()
+        .gap(SPACE_2)
+        .child(square)
+        .child(name)
+        .when(chosen, |content| {
+            let tick = div()
+                .debug_selector(move || format!("colour-chosen-{index}"))
+                .child(Icon::new(IconName::Check));
+            content.child(tick)
+        });
+    Button::new(("colour", index))
+        .large()
+        .h(CONTROL_HEIGHT)
+        .px(SPACE_3)
+        .border_1()
+        .border_color(theme.input)
+        .when(chosen, |button| {
+            button.border_2().border_color(theme.primary)
+        })
+        .selected(chosen)
+        .accessibility_label(name)
+        .debug_selector(move || format!("colour-{index}"))
+        .child(content)
 }
 
 /// What the user agrees to, with every light that stays as it is.

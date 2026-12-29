@@ -111,3 +111,18 @@ fn lights_that_cannot_be_changed_show_no_controls(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("change-lights").is_some());
     assert!(cx.debug_bounds("change-lights-press").is_none());
 }
+
+#[gpui_kit::test]
+fn the_chosen_colour_is_ticked(cx: &mut TestAppContext) {
+    let (_, cx) = page(MockBackend::default(), cx);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("colour-chosen-0").is_some());
+
+    click("colour-1", cx);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("colour-chosen-1").is_some());
+    assert!(cx.debug_bounds("colour-chosen-0").is_none());
+}

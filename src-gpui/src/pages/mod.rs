@@ -5,6 +5,7 @@ mod fans;
 mod lighting;
 mod overview;
 mod profiles;
+mod sensors;
 mod settings;
 
 use gpui_kit::prelude::*;

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use alien_backend::{BackendError, MockBackend, MockScenario, ReadBackend};
 use alien_core::{Capabilities, LightingInventory, ThermalSnapshot};
-use gpui_kit::{Entity, TestAppContext, VisualTestContext, px, size};
+use gpui_kit::{Entity, KeyUpEvent, Keystroke, TestAppContext, VisualTestContext, px, size};
 
 use super::*;
 
@@ -91,6 +91,56 @@ fn tabbing_to_a_control_below_the_fold_scrolls_it_into_view(cx: &mut TestAppCont
     page.read_with(cx, |page, _| {
         assert!(page.reveal.scroll.offset().y < px(0.));
     });
+}
+
+/// The page's share of a 1920x1080 window: maximised above a taskbar, and
+/// on the whole screen. Title, tabs and status bar take the rest.
+const WIDE_PAGE_HEIGHTS: [f32; 2] = [920., 968.];
+
+#[gpui_kit::test]
+fn the_closed_page_fits_a_full_screen_window(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::FourFans, cx);
+    for height in WIDE_PAGE_HEIGHTS {
+        cx.simulate_resize(size(px(1920.), px(height)));
+        cx.run_until_parked();
+
+        page.read_with(cx, |page, _| {
+            assert!(!page.sensors_open);
+            assert_eq!(page.reveal.scroll.max_offset().y, px(0.), "at {height}");
+        });
+    }
+    assert!(cx.debug_bounds("sensor-list").is_none());
+}
+
+#[gpui_kit::test]
+fn the_keyboard_opens_and_closes_the_sensor_list(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::FourFans, cx);
+    cx.update(|window, _| window.activate_window());
+    cx.run_until_parked();
+    // A key press makes the focus changes keyboard ones.
+    cx.simulate_keystrokes("a");
+    for _ in 0..STEPS {
+        page.update(cx, |page, _| page.reveal.focused_block.set(None));
+        cx.update(|window, cx| window.focus_next(cx));
+        cx.run_until_parked();
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        let section = cx.debug_bounds("sensor-section");
+        if page.read_with(cx, |page, _| page.reveal.focused_block.get()) == section {
+            break;
+        }
+    }
+
+    for open in [true, false] {
+        cx.simulate_keystrokes("enter");
+        // A button acts when the key is let go.
+        if let Ok(keystroke) = Keystroke::parse("enter") {
+            cx.simulate_event(KeyUpEvent { keystroke });
+        }
+        cx.run_until_parked();
+        page.read_with(cx, |page, _| assert_eq!(page.sensors_open, open));
+        assert_eq!(cx.debug_bounds("sensor-list").is_some(), open);
+    }
 }
 
 /// The mock, until told that the hardware tool is gone.

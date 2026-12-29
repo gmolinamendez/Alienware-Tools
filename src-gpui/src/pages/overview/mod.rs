@@ -5,6 +5,7 @@
 mod cards;
 mod chart;
 mod data;
+mod sensors;
 #[cfg(test)]
 mod tests;
 mod view;
@@ -46,6 +47,8 @@ pub struct Page {
     age: Option<String>,
     monitoring: bool,
     reveal: Reveal,
+    /// Whether the list of all sensors is open, kept while the app runs.
+    sensors_open: bool,
     choices: Entity<ChoicePanel>,
     _age_check: Task<()>,
     _service: Subscription,
@@ -75,6 +78,7 @@ impl Page {
             age: None,
             monitoring: true,
             reveal: Reveal::default(),
+            sensors_open: false,
             choices: cx.new(|cx| ChoicePanel::new(Custom::OnFans, cx)),
             _age_check: age_check,
             _service: changed,

@@ -15,6 +15,8 @@ use super::Service;
 use super::control::other_apps::light_refusal;
 use super::processes::Processes;
 
+const OTHER_COPY: &str = "another copy of the app may be running";
+
 /// How the latest confirmation or write ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LightResult {
@@ -119,6 +121,11 @@ impl Service {
             return;
         };
         if self.lights.session.is_some() {
+            return;
+        }
+        if !self.is_single_copy() {
+            self.lights.result = Some(LightResult::NotSent(OTHER_COPY.to_owned()));
+            cx.notify();
             return;
         }
         let control = Arc::new(LightingControl::new(writer));

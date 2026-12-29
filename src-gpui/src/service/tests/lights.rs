@@ -27,6 +27,7 @@ fn light_up(mock: MockBackend, cx: &mut TestAppContext) -> Arc<MockBackend> {
         crate::backend::init_with_writer(shared.clone(), cx);
         crate::backend::set_light_writer(shared, cx);
         crate::service::init(None, cx);
+        crate::service::single_copy_held(cx);
     });
     cx.run_until_parked();
     ask(Request::ReadLighting, cx);
@@ -352,6 +353,7 @@ fn nothing_is_sent_while_the_old_light_app_runs(cx: &mut TestAppContext) {
         crate::backend::set_light_writer(shared, cx);
         crate::backend::set_processes(Arc::new(|| vec!["AlienRGB-GUI.exe".to_owned()]), cx);
         crate::service::init(None, cx);
+        crate::service::single_copy_held(cx);
     });
 
     confirm(cx);
@@ -359,4 +361,25 @@ fn nothing_is_sent_while_the_old_light_app_runs(cx: &mut TestAppContext) {
 
     assert_eq!(backend.light_writes(), []);
     assert_eq!(said(cx), "Nothing was sent: close AlienRGB Control first.");
+}
+
+#[gpui_kit::test]
+fn a_second_copy_of_the_app_cannot_change_the_lights(cx: &mut TestAppContext) {
+    let backend = Arc::new(MockBackend::default());
+    let shared = backend.clone();
+    cx.update(|cx| {
+        crate::backend::init_with_writer(shared.clone(), cx);
+        crate::backend::set_light_writer(shared, cx);
+        crate::service::init(None, cx);
+    });
+
+    confirm(cx);
+    ask(set(100), cx);
+
+    assert_eq!(phase(cx), LightPhase::Off);
+    assert_eq!(backend.light_writes(), []);
+    assert_eq!(
+        said(cx),
+        "Nothing was sent: another copy of the app may be running."
+    );
 }

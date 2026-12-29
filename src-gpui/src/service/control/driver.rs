@@ -124,6 +124,12 @@ impl Service {
         self.driver.single_copy = true;
     }
 
+    /// Whether this is known to be the only running copy. Without that nothing
+    /// is written, to fans or lights.
+    pub(in crate::service) fn is_single_copy(&self) -> bool {
+        self.driver.single_copy
+    }
+
     /// Why control cannot be turned on now. `None` once it is on, so that the
     /// way back is never locked.
     pub fn turn_on_blocked(&self) -> Option<&'static str> {

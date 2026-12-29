@@ -209,6 +209,11 @@ impl Service {
 
     /// Disabling drops whatever is still waiting, so that it wins.
     pub(in crate::service) fn push(&mut self, operation: Operation, cx: &mut Context<Self>) {
+        // Control going off takes the light confirmation along, whatever turned
+        // it off.
+        if matches!(operation, Operation::Disable) {
+            self.drop_light_writes(cx);
+        }
         if self.driver.session.is_none() {
             return;
         }

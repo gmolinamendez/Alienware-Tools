@@ -23,6 +23,7 @@ pub use control::{
     StopRequest, TccConfirmation, ThermalWriter, Written, XmpConfirmation, codes_on_start,
     effect_refusal, power_button_refusal, power_button_warning,
 };
+pub use known_models::is_light_controller;
 pub use mock::{MockBackend, MockScenario};
 pub use process::{OutputStream, ProcessError, ProcessLimits, clean_command};
 pub(crate) use process::{ProcessOutput, ProcessRunner};

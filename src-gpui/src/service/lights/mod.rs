@@ -16,6 +16,8 @@ use super::control::other_apps::light_refusal;
 use super::processes::Processes;
 
 const OTHER_COPY: &str = "another copy of the app may be running";
+const NO_WRITER: &str = "this run of the app cannot change lights";
+const CHANGED: &str = "the lights changed, look again and confirm once more";
 
 /// How the latest confirmation or write ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,6 +66,8 @@ struct Confirmed {
 /// stops only what it asked for.
 struct Session {
     control: Arc<LightingControl>,
+    /// What the question was asked about.
+    shown: Option<LightPlan>,
     confirmed: Option<Arc<Confirmed>>,
 }
 
@@ -108,8 +112,11 @@ impl Service {
     }
 
     /// From the confirmed lights, or else from the latest read. `None` before
-    /// either.
+    /// either. A run that cannot write lights says only that.
     pub fn light_plan(&self) -> Option<LightPlan> {
+        if self.lights.writer.is_none() {
+            return Some(LightPlan::refused(NO_WRITER));
+        }
         let session = self.lights.session.as_ref();
         let confirmed = session.and_then(|session| session.confirmed.as_deref());
         let chosen = confirmed.map(|confirmed| &confirmed.chosen);
@@ -129,8 +136,10 @@ impl Service {
             return;
         }
         let control = Arc::new(LightingControl::new(writer));
+        let shown = self.lighting.inventory().map(plan::plan);
         self.lights.session = Some(Session {
             control: control.clone(),
+            shown,
             confirmed: None,
         });
         self.lights.result = None;
@@ -158,7 +167,15 @@ impl Service {
             return;
         };
         match read {
-            Ok(confirmed) => session.confirmed = Some(Arc::new(confirmed)),
+            // What the user agreed to counts, not what is there now.
+            Ok(confirmed) if session.shown == Some(plan::plan(&confirmed.chosen)) => {
+                session.confirmed = Some(Arc::new(confirmed));
+            }
+            Ok(confirmed) => {
+                self.lighting.replace(confirmed.chosen);
+                self.lights.session = None;
+                self.lights.result = Some(LightResult::NotSent(CHANGED.to_owned()));
+            }
             Err(result) => {
                 self.lights.session = None;
                 self.lights.result = Some(result);

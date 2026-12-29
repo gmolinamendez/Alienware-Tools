@@ -286,10 +286,7 @@ impl Service {
             Request::KeepOldAndStartNew => self.keep_old_and_start_new(cx),
             Request::DismissKeptFile => self.dismiss_kept_file(cx),
             Request::EnableControl => self.enable_control(cx),
-            Request::DisableControl => {
-                self.drop_light_writes(cx);
-                self.push(Operation::Disable, cx);
-            }
+            Request::DisableControl => self.push(Operation::Disable, cx),
             Request::ForgetLastWrite => {
                 self.control.forget_last_write();
                 self.control.forget_boost_failure();

@@ -55,8 +55,14 @@ pub trait LightingWriter: ReadBackend {
     /// Reads without writing. Waits for a running read.
     fn state_for_write(&self) -> Result<LightingState, BackendError>;
 
-    /// Sends one command. Success means only that the tool finished normally.
-    fn send(&self, command: &LightCommand) -> Result<(), BackendError>;
+    /// Sends one command. `stopped` is asked after any waiting, right before
+    /// the tool starts: `Ok(false)` means it said yes and nothing was run.
+    /// `Ok(true)` means only that the tool finished normally.
+    fn send(
+        &self,
+        command: &LightCommand,
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<bool, BackendError>;
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -201,11 +207,10 @@ impl LightingControl {
             .map_err(LightWriteError::NotSent)?;
         rules::unchanged(chosen, &state.inventory, write)?;
         let command = LightCommand(build(&state.inventory)?);
-        // Looked at last: the read above may have waited.
-        if self.stopped.load(Ordering::SeqCst) {
+        let stopped = || self.stopped.load(Ordering::SeqCst);
+        if !self.writer.send(&command, &stopped).map_err(send_error)? {
             return Err(LightWriteError::Off);
         }
-        self.writer.send(&command).map_err(send_error)?;
         Ok(LightsSent {
             dell_software_loaded: state.dell_software_loaded,
             skipped_power_buttons: write.skipped_power_buttons().to_vec(),

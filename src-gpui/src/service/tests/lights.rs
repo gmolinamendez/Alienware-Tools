@@ -20,7 +20,7 @@ const RED: Rgb = Rgb {
     blue: 0,
 };
 
-fn light_up(mock: MockBackend, cx: &mut TestAppContext) -> Arc<MockBackend> {
+pub(super) fn light_up(mock: MockBackend, cx: &mut TestAppContext) -> Arc<MockBackend> {
     let backend = Arc::new(mock);
     let shared = backend.clone();
     cx.update(|cx| {
@@ -34,30 +34,30 @@ fn light_up(mock: MockBackend, cx: &mut TestAppContext) -> Arc<MockBackend> {
     backend
 }
 
-fn confirm(cx: &mut TestAppContext) {
+pub(super) fn confirm(cx: &mut TestAppContext) {
     ask(Request::EnableLightWrites, cx);
 }
 
-fn set(brightness: u8) -> Request {
+pub(super) fn set(brightness: u8) -> Request {
     Request::SetLights {
         colour: RED,
         brightness,
     }
 }
 
-fn phase(cx: &mut TestAppContext) -> LightPhase {
+pub(super) fn phase(cx: &mut TestAppContext) -> LightPhase {
     cx.update(|cx| state(cx).read(cx).light_phase())
 }
 
-fn result(cx: &mut TestAppContext) -> Option<LightResult> {
+pub(super) fn result(cx: &mut TestAppContext) -> Option<LightResult> {
     cx.update(|cx| state(cx).read(cx).light_result().cloned())
 }
 
-fn said(cx: &mut TestAppContext) -> String {
+pub(super) fn said(cx: &mut TestAppContext) -> String {
     result(cx).map_or_else(String::new, |result| result.message())
 }
 
-fn red_to_the_rear_ring(red: u8) -> SentLights {
+pub(super) fn red_to_the_rear_ring(red: u8) -> SentLights {
     SentLights {
         lights: vec![(0, 0)],
         colour: Some(Rgb { red, ..RED }),
@@ -65,7 +65,7 @@ fn red_to_the_rear_ring(red: u8) -> SentLights {
 }
 
 /// The mock's usual lights, changed for one test.
-fn lights(change: impl FnOnce(&mut LightingInventory)) -> Result<MockBackend, BoxError> {
+pub(super) fn lights(change: impl FnOnce(&mut LightingInventory)) -> Result<MockBackend, BoxError> {
     let mut inventory = MockBackend::default().lighting_inventory()?;
     change(&mut inventory);
     Ok(MockBackend::with_lights(inventory))
@@ -124,6 +124,7 @@ fn profile_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     assert_eq!(backend.light_writes(), [], "at startup");
 
     ask(Request::EnableControl, cx);
+    ask(Request::ReadLighting, cx);
     confirm(cx);
     let name = "Work".into();
     ask(Request::ApplyProfile { name }, cx);

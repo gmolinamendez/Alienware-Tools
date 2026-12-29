@@ -210,10 +210,14 @@ impl Page {
             .update(cx, |choices, _| choices.take_focus_modes())
         {
             let list = menu.state.focus_handle(cx);
-            // Pressed with the pointer as a rule, which alone scrolls nothing.
-            self.reveal.show_at_top();
+            let reveal = self.reveal.clone();
             // Once the list is on screen.
-            window.defer(cx, move |window, cx| list.focus(window, cx));
+            window.defer(cx, move |window, cx| {
+                // Pressed with the pointer as a rule, which alone scrolls
+                // nothing. Asked here, so that no earlier draw uses it up.
+                reveal.show_at_top();
+                list.focus(window, cx);
+            });
         }
         let picked = menu.picked(cx);
         let select = Select::new(&menu.state)

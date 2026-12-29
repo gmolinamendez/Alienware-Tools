@@ -555,7 +555,6 @@ fn unknown_modes_give_one_line_that_says_how_to_set_them_up(cx: &mut TestAppCont
     let (_, cx) = open(cx);
 
     assert!(cx.debug_bounds("modes-hint").is_some());
-    assert!(cx.debug_bounds("card-reason").is_some());
     assert!(cx.debug_bounds("card-note").is_none(), "no curve is saved");
 }
 

@@ -90,15 +90,28 @@ impl ChoicePanel {
     }
 }
 
-/// Whether a power state is still to be used once before its mode is known.
-/// With all of them known, setting up would help no card.
-fn modes_unknown(cx: &App) -> bool {
+/// The mode each power state leads to, as far as known. State 0 is manual mode.
+fn learned_codes(cx: &App) -> Vec<Option<u8>> {
     let service = service::state(cx);
     let service = service.read(cx);
     let capabilities = service.telemetry().capabilities();
-    capabilities.is_some_and(|known| {
-        (1..known.power_state_count).any(|index| service.control().mode_code(index).is_none())
-    })
+    let count = capabilities.map_or(0, |known| known.power_state_count);
+    (1..count)
+        .map(|index| service.control().mode_code(index))
+        .collect()
+}
+
+/// Whether a card refused for `why` is off only until power modes are set up.
+/// `present` is the mode the computer is in, if that can be trusted. A way back
+/// is missing for this reason only while that very mode is still unlearned.
+fn waits_for_setup(why: &str, learned: &[Option<u8>], present: Option<u8>) -> bool {
+    let unknown = learned.contains(&None);
+    if why == NOT_LEARNED {
+        return unknown;
+    }
+    (why == NO_WAY_BACK || why == NO_WAY_BACK_YET)
+        && unknown
+        && present.is_some_and(|code| PowerMode::is_normal(code) && !learned.contains(&Some(code)))
 }
 
 /// The mode of a reading that can still be trusted. G-Mode, while on, is the
@@ -148,12 +161,11 @@ impl Render for ChoicePanel {
         let reasons = SimpleChoice::ALL.map(|choice| request_for(choice, cx).and_then(Result::err));
         // The cards that are off only until the modes are set up. One line
         // under the row says how, for all of them.
-        let unknown = modes_unknown(cx);
+        let learned = learned_codes(cx);
+        let present = mode_code(cx).filter(|_| !reading_is_old(cx) && !g_mode_on(cx));
         let waiting = reasons.each_ref().map(|why| {
-            unknown
-                && why.as_ref().is_some_and(|why| {
-                    why == NOT_LEARNED || why == NO_WAY_BACK || why == NO_WAY_BACK_YET
-                })
+            why.as_ref()
+                .is_some_and(|why| waits_for_setup(why, &learned, present))
         });
         let set_up = waiting.contains(&true);
         // The page's banner says it once for all three.
@@ -220,5 +232,32 @@ impl Render for ChoicePanel {
             .children(explanation)
             .child(mode_lines(self.now(cx), cx))
             .children(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const QUIET: u8 = 163;
+    const BALANCED: u8 = 160;
+
+    #[test]
+    fn a_mode_card_waits_only_while_a_mode_is_unknown() {
+        assert!(waits_for_setup(NOT_LEARNED, &[None, None], None));
+        assert!(!waits_for_setup(NOT_LEARNED, &[Some(QUIET)], None));
+        assert!(!waits_for_setup("Busy.", &[None], Some(BALANCED)));
+    }
+
+    #[test]
+    fn a_missing_way_back_waits_only_if_the_present_mode_is_the_unlearned_one() {
+        let learned = [Some(QUIET), None];
+        let waits = |present| waits_for_setup(NO_WAY_BACK_YET, &learned, present);
+
+        assert!(waits(Some(BALANCED)));
+        // Learned already, not to be trusted, or no mode to go back to.
+        assert!(!waits(Some(QUIET)));
+        assert!(!waits(None));
+        assert!(!waits(Some(PowerMode::G_MODE_RAW)));
     }
 }

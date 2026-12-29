@@ -476,7 +476,8 @@ The page shows the "Change lights" card and, under it, the lights:
 - One button, "Change lights". The first press asks "Change the lights?": the present colours cannot
   be read, so they cannot be put back; each light that is left out, with its reason; and, where the
   names come from a list for the model, that they may not match. Later presses do not ask while the
-  permission holds.
+  permission holds. If what would change differs from what the question showed, nothing is written
+  and the next press asks again with the new list.
 - While it writes the button is off and says "Changing...", then the result shows beside it.
 - Where nothing can be changed the card says why and has no controls.
 

@@ -17,6 +17,7 @@ fn page(mock: MockBackend, cx: &mut TestAppContext) -> (Arc<MockBackend>, &mut V
         crate::backend::init_with_writer(shared.clone(), cx);
         crate::backend::set_light_writer(shared, cx);
         service::init(None, cx);
+        service::single_copy_held(cx);
     });
     let mut page: Option<Entity<Page>> = None;
     let (_, cx) = cx.add_window_view(|window, cx| {
@@ -140,4 +141,34 @@ fn the_card_stands_above_the_lights_and_no_zones_show(cx: &mut TestAppContext) {
     };
     assert!(card.bottom() <= lights.top());
     assert!(cx.debug_bounds("zones").is_none());
+}
+
+#[gpui_kit::test]
+fn lights_that_changed_after_the_question_are_asked_about_again(cx: &mut TestAppContext) {
+    let (backend, cx) = page(MockBackend::default(), cx);
+    click("change-lights-press", cx);
+    let Ok(mut inventory) = backend.lighting_inventory() else {
+        panic!("no mock lights");
+    };
+    // One light more than the question was about.
+    let device = &mut inventory.devices[0];
+    let Some(mut light) = device.lights.first().cloned() else {
+        panic!("no mock light");
+    };
+    light.id = 99;
+    device.lights.push(light);
+    backend.replace_lights(inventory);
+
+    answer_yes(cx);
+
+    assert!(backend.light_writes().is_empty());
+    assert_eq!(phase(cx), LightPhase::Off);
+    assert!(!dialog_open(cx));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("light-result").is_some());
+
+    click("change-lights-press", cx);
+    assert!(dialog_open(cx));
+    assert!(backend.light_writes().is_empty());
 }

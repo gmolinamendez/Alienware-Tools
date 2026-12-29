@@ -112,7 +112,9 @@ impl Page {
         let service = service.read(cx);
         let plan = service.light_plan()?;
         let writing = service.light_writing();
-        let busy = writing || service.light_phase() == LightPhase::Enabling;
+        // A read that is running may change what there is to ask about.
+        let reading = service.lighting().loading();
+        let busy = writing || reading || service.light_phase() == LightPhase::Enabling;
         let result = service.light_result().map(|result| result.message());
         let theme = cx.theme();
         let card = div()
@@ -223,8 +225,14 @@ impl Page {
             destructive: false,
         };
         let page = cx.entity();
-        let yes = move |_: &mut Window, cx: &mut App| {
+        let yes = move |window: &mut Window, cx: &mut App| {
             page.update(cx, |page, cx| {
+                // The service compares with its plan now, not with the one the
+                // question showed: if the two differ, the question comes again.
+                if service::state(cx).read(cx).light_plan().as_ref() != Some(&plan) {
+                    page.press_change(window, cx);
+                    return;
+                }
                 page.change.waiting = Some((colour, brightness));
                 service::send(Request::EnableLightWrites, cx);
             });

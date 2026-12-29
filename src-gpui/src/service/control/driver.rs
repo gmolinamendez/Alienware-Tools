@@ -137,12 +137,21 @@ impl Service {
         (self.control.phase() == super::Phase::Off && !monitoring).then_some(NOT_MONITORING)
     }
 
+    /// Why this run of the app can never turn control on, whatever is pressed.
+    pub fn cannot_turn_on(&self) -> Option<&'static str> {
+        if self.control.phase() != super::Phase::Off {
+            None
+        } else if self.driver.session.is_none() {
+            Some(NOT_AVAILABLE)
+        } else {
+            (!self.driver.single_copy).then_some(OTHER_COPY)
+        }
+    }
+
     pub(in crate::service) fn enable_control(&mut self, cx: &mut Context<Self>) {
         let settings = &self.config.config().settings;
-        let problem = if self.driver.session.is_none() {
-            Some(NOT_AVAILABLE)
-        } else if !self.driver.single_copy {
-            Some(OTHER_COPY)
+        let problem = if let Some(never) = self.cannot_turn_on() {
+            Some(never)
         } else if self.config.loading() {
             // The saved power modes are not there yet.
             Some(STILL_LOADING)

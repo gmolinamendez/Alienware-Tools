@@ -16,7 +16,14 @@ impl LightingWriter for MockBackend {
         })
     }
 
-    fn send(&self, command: &LightCommand) -> Result<(), BackendError> {
+    fn send(
+        &self,
+        command: &LightCommand,
+        stopped: &dyn Fn() -> bool,
+    ) -> Result<bool, BackendError> {
+        if stopped() {
+            return Ok(false);
+        }
         let sent = match &command.0 {
             Steps::Effects {
                 actions, lights, ..
@@ -36,7 +43,7 @@ impl LightingWriter for MockBackend {
         if self.light_sends_fail {
             return Err(BackendError::UnexpectedOutput("write not completed"));
         }
-        Ok(())
+        Ok(true)
     }
 }
 

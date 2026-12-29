@@ -666,9 +666,11 @@ follows what the computer is doing, never the last press; the one in force is no
 cannot be pressed. A press asks once, and with control off also turns it on. Quiet (code 163) and
 Balanced (160) work only once their power state has been seen. While a card is off for that, or
 Maximum fans for want of a mode to go back to, and a power state is still unknown, the card says
-"Not set up yet." and one line under the row says how, with "Set up power modes". That button opens
+"Not set up yet." (the card of the mode in use shows only that it is in use) and one line under the row says how, with "Set up power modes". That button opens
 the Fans tab with Custom open and the power mode list focused; the user picks and confirms each mode,
-and the app never tries them by itself. Other reasons are written inside the card. With control off Maximum fans is offered when a way back
+and the app never tries them by itself. Where control can never be turned on in this run, the line
+says only why, without the button. Other reasons are written inside the card. With every power state known and none of them Quiet or
+Balanced, that card says "This laptop has no Quiet mode." (or Balanced), and Profiles the same. With control off Maximum fans is offered when a way back
 is expected, and is checked again once control is on. Everything else
 opens under Custom and can be closed again; running user curves open it.
 

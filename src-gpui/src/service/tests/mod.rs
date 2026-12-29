@@ -7,6 +7,7 @@ mod curves;
 mod faults;
 mod full_gaming;
 mod lights;
+mod lights_guards;
 mod old_apps;
 mod problems;
 mod remembered;

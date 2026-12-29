@@ -1,6 +1,6 @@
 //! Which lights one colour goes to, and which are left out and why.
 
-use alien_backend::effect_refusal;
+use alien_backend::{effect_refusal, is_light_controller};
 use alien_core::{
     DetectedDevice, DetectedLight, Effect, EffectAction, EffectChain, EffectLength, EffectSpeed,
     LightAddress, LightingError, LightingInventory, Rgb,
@@ -16,7 +16,8 @@ const NO_LIGHT: &str = "no light was found";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LeftOutWhy {
     PowerButton,
-    /// It has no name at all, so it could be anything.
+    /// It has no name, or its device does not say which light is the power
+    /// button.
     Unsure,
     Unsupported,
 }
@@ -47,6 +48,14 @@ pub struct LightPlan {
 }
 
 impl LightPlan {
+    /// A plan that changes nothing, for this reason.
+    pub(super) fn refused(why: &'static str) -> Self {
+        Self {
+            refusal: Some(why),
+            ..Self::default()
+        }
+    }
+
     /// How many lights would be changed.
     pub fn changes(&self) -> usize {
         self.lights.len()
@@ -71,8 +80,9 @@ pub(super) fn plan(inventory: &LightingInventory) -> LightPlan {
     };
     for device in &inventory.devices {
         let supported = takes_one_colour(device);
+        let unguarded = may_hide_a_power_button(device);
         for light in &device.lights {
-            match left_out(light, supported) {
+            match left_out(light, supported, unguarded) {
                 Some(why) => plan.left_out.push(LeftOut {
                     name: name(light),
                     why,
@@ -106,10 +116,19 @@ fn nothing_left(left_out: &[LeftOut]) -> &'static str {
     }
 }
 
-fn left_out(light: &DetectedLight, supported: bool) -> Option<LeftOutWhy> {
+/// On API 4 a chassis controller has a power button among its lights. Without
+/// knowing which it is, any of them could be. APIs 5, 7 and 8 are keyboards and
+/// mice.
+fn may_hide_a_power_button(device: &DetectedDevice) -> bool {
+    device.api_version == Some(4)
+        && !is_light_controller(device)
+        && !device.lights.iter().any(|light| light.power_button)
+}
+
+fn left_out(light: &DetectedLight, supported: bool, unguarded: bool) -> Option<LeftOutWhy> {
     if light.power_button {
         Some(LeftOutWhy::PowerButton)
-    } else if light.name.trim().is_empty() {
+    } else if unguarded || light.name.trim().is_empty() {
         Some(LeftOutWhy::Unsure)
     } else {
         (!supported).then_some(LeftOutWhy::Unsupported)

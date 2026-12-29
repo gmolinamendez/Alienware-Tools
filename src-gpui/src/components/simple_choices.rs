@@ -26,6 +26,22 @@ const CONFIRMS: &str = " You confirm first.";
 pub const QUIET: u8 = 163;
 pub const BALANCED: u8 = 160;
 
+const NO_QUIET: &str = "This laptop has no Quiet mode.";
+const NO_BALANCED: &str = "This laptop has no Balanced mode.";
+
+/// Why the named mode `code` can never be used here, if every power state's
+/// mode is known and none is it. `learned` holds those modes. `None` while
+/// one is still unknown.
+pub fn absent_mode(code: u8, learned: &[Option<u8>]) -> Option<&'static str> {
+    let why = match code {
+        QUIET => NO_QUIET,
+        BALANCED => NO_BALANCED,
+        _ => return None,
+    };
+    let all_known = !learned.is_empty() && learned.iter().all(Option::is_some);
+    (all_known && !learned.contains(&Some(code))).then_some(why)
+}
+
 /// What the marked card means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Marks {
@@ -325,6 +341,18 @@ mod tests {
             reason.is_some_and(|reason| reason.bottom() <= cards[2].bottom()),
             "{reason:?} {cards:?}"
         );
+    }
+
+    #[test]
+    fn a_mode_is_absent_only_when_every_mode_is_known_without_it() {
+        let balanced_only = [Some(BALANCED), Some(161)];
+
+        assert_eq!(absent_mode(QUIET, &balanced_only), Some(NO_QUIET));
+        assert_eq!(absent_mode(BALANCED, &balanced_only), None);
+        assert_eq!(absent_mode(BALANCED, &[Some(QUIET)]), Some(NO_BALANCED));
+        // One still to be used, or nothing read yet: it may be the one.
+        assert_eq!(absent_mode(QUIET, &[Some(BALANCED), None]), None);
+        assert_eq!(absent_mode(QUIET, &[]), None);
     }
 
     #[test]

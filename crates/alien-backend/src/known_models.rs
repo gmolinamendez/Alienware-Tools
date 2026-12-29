@@ -46,7 +46,10 @@ pub(crate) fn complete(model: Option<&str>, inventory: &mut LightingInventory) {
     };
     let mut found = false;
     let mut unlisted_light = false;
-    let controllers = inventory.devices.iter_mut().filter(|d| is_controller(d));
+    let controllers = inventory
+        .devices
+        .iter_mut()
+        .filter(|d| is_light_controller(d));
     for device in controllers.filter(|device| device.is_present()) {
         found = true;
         inventory.names_unchecked |= add_lights(known, device);
@@ -86,7 +89,8 @@ fn same(known: &str, reported: &str) -> bool {
     letters(known) == letters(reported)
 }
 
-fn is_controller(device: &DetectedDevice) -> bool {
+/// Whether this is the light controller whose power button is known.
+pub fn is_light_controller(device: &DetectedDevice) -> bool {
     (device.vendor_id, device.product_id) == CONTROLLER
 }
 
@@ -118,7 +122,11 @@ fn add_lights(known: &KnownModel, device: &mut DetectedDevice) -> bool {
 }
 
 fn flag_power_buttons(inventory: &mut LightingInventory) {
-    for device in inventory.devices.iter_mut().filter(|d| is_controller(d)) {
+    for device in inventory
+        .devices
+        .iter_mut()
+        .filter(|d| is_light_controller(d))
+    {
         for light in device.lights.iter_mut().filter(|l| l.id == POWER_BUTTON) {
             light.power_button = true;
         }

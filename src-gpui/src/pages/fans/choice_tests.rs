@@ -551,11 +551,39 @@ fn all_four_cards_work_at_the_first_start_of_a_measured_model(cx: &mut TestAppCo
 #[gpui_kit::test]
 fn unknown_modes_give_one_line_that_says_how_to_set_them_up(cx: &mut TestAppContext) {
     start(cx, crate::backend::init);
+    cx.update(service::single_copy_held);
 
     let (_, cx) = open(cx);
 
-    assert!(cx.debug_bounds("modes-hint").is_some());
+    assert!(cx.debug_bounds("set-up-modes").is_some());
     assert!(cx.debug_bounds("card-note").is_none(), "no curve is saved");
+}
+
+/// The line stays, as the reason, and offers nothing that cannot work.
+fn assert_only_the_reason(cx: &mut TestAppContext) {
+    let (_, cx) = open(cx);
+
+    assert!(cx.debug_bounds("modes-hint").is_some());
+    assert!(cx.debug_bounds("set-up-modes").is_none());
+    let why = cx.update(|_, cx| service::state(cx).read(cx).cannot_turn_on());
+    assert!(why.is_some());
+}
+
+#[gpui_kit::test]
+fn a_read_only_computer_is_not_asked_to_set_up_modes(cx: &mut TestAppContext) {
+    start(cx, |cx| {
+        crate::backend::init_with(Arc::new(MockBackend::default()), cx);
+    });
+    cx.update(service::single_copy_held);
+
+    assert_only_the_reason(cx);
+}
+
+#[gpui_kit::test]
+fn a_second_copy_is_not_asked_to_set_up_modes(cx: &mut TestAppContext) {
+    start(cx, crate::backend::init);
+
+    assert_only_the_reason(cx);
 }
 
 #[gpui_kit::test]

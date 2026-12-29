@@ -685,3 +685,33 @@ fn a_wide_window_has_the_five_cards_in_one_row(cx: &mut TestAppContext) {
 
     assert!(level(&cards), "{cards:?}");
 }
+
+#[gpui_kit::test]
+fn a_profile_waiting_for_power_modes_offers_to_set_them_up(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    cx.update(|_, cx| service::single_copy_held(cx));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("profile-set-up").is_none());
+
+    // Nothing has been applied yet, so no mode is known.
+    page.update(cx, |page, cx| page.pick_choice(SimpleChoice::Quiet, cx));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    assert!(cx.debug_bounds("profile-set-up").is_some());
+}
+
+/// A second copy can never turn control on, so there is nothing to set up.
+#[gpui_kit::test]
+fn a_second_copy_is_not_asked_to_set_up_modes(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    page.update(cx, |page, cx| page.pick_choice(SimpleChoice::Quiet, cx));
+    cx.run_until_parked();
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let why = cx.update(|_, cx| service::state(cx).read(cx).cannot_turn_on());
+    assert!(why.is_some());
+    assert!(cx.debug_bounds("profile-set-up").is_none());
+}

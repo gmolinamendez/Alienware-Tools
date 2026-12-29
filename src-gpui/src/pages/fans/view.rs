@@ -29,6 +29,7 @@ const MESSAGE_HEIGHT: Pixels = px(160.);
 /// The window height that is not the curve column: title, tabs, status bar,
 /// mode bar and padding.
 const OUTSIDE_COLUMN: Pixels = px(188.);
+const IF_RETRY_FAILS: &str = "If Retry does not help, exit and start the app again.";
 /// Design 6.1.
 const CHOOSE_A_MODE: &str = "Before using manual fan control, choose a normal power mode above and \
                              apply it. The app returns to it when you turn control off.";
@@ -121,7 +122,9 @@ impl Page {
             return Some(monitoring_off(cx));
         }
         let message = match (&self.failure, &self.age) {
-            (Some(error), _) => format!("Last read failed: {error}. Values shown are old."),
+            (Some(error), _) => {
+                format!("Last read failed: {error}. Values shown are old. {IF_RETRY_FAILS}")
+            }
             (None, Some(age)) => format!("The values shown are {age} old."),
             (None, None) => return None,
         };

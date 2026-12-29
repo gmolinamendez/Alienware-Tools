@@ -195,6 +195,8 @@ pub mod profiles {
     pub const NAME: &str = "The name of this profile. Press Enter or leave the field to rename it.";
     pub const USE_PROFILE: &str =
         "Writes this profile's power mode and cooling to the computer. You are asked first.";
+    pub const SET_UP_MODES: &str =
+        "Goes to the list of power modes on the Fans page. Nothing changes until you pick one.";
     pub const USE_FANS_CURVES: &str = "Deletes the curves this profile keeps. You are asked first.";
     pub const PLUGGED_IN: &str =
         "The power mode this profile keeps for when the computer is plugged in.";

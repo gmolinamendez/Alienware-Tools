@@ -47,7 +47,7 @@ fn with_problem(line: Option<(String, bool)>, problem: Option<String>) -> Option
 }
 
 /// How a Full Gaming press went, and whether no part of it went wrong.
-pub(super) fn gaming_result(last: &FullGaming) -> (String, bool) {
+pub(crate) fn gaming_result(last: &FullGaming) -> (String, bool) {
     let parts = [
         ("Fan curves", &last.curves),
         ("CPU boost", &last.cpu_boost),

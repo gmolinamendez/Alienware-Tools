@@ -316,3 +316,31 @@ fn unusable_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     assert_eq!(mode(&backend)?, Some(163));
     Ok(())
 }
+
+#[gpui_kit::test]
+fn a_kept_g_mode_or_manual_mode_is_said_plainly(cx: &mut TestAppContext) {
+    passes(kept_modes_case(cx));
+}
+
+fn kept_modes_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let _backend = learned(cx);
+    for (code, words) in [
+        (PowerMode::G_MODE_RAW, "keeps G-Mode"),
+        (PowerMode::MANUAL_RAW, "keeps manual fan mode"),
+    ] {
+        let modes = PowerModes {
+            ac: code,
+            battery: None,
+        };
+        let fans = FanSettings::new(Some(modes), Vec::new())?;
+        keep(fans.with_cooling(Some(CoolingChoice::Maximum)), cx)?;
+
+        let said = forecast(cx)?.power_mode;
+
+        assert!(
+            matches!(&said, PartForecast::Skip(why) if why.contains(words)),
+            "{said:?}"
+        );
+    }
+    Ok(())
+}

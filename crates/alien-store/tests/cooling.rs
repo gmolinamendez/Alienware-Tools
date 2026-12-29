@@ -50,7 +50,7 @@ fn a_file_of_an_older_version_has_no_choice_and_loses_nothing() -> TestResult {
         !saved.contains("cooling\": null"),
         "an empty key was written"
     );
-    let older = saved.replacen("\"version\": 3", "\"version\": 2", 1);
+    let older = saved.replacen("\"version\": 4", "\"version\": 2", 1);
     assert_ne!(older, saved);
     folder.write(&older)?;
 
@@ -87,6 +87,6 @@ fn only_a_file_that_keeps_full_gaming_has_the_newer_version() -> TestResult {
 
     folder.store.save(&config(Some(CoolingChoice::Custom))?)?;
 
-    assert!(folder.text()?.contains("\"version\": 3"));
+    assert!(folder.text()?.contains("\"version\": 4"));
     Ok(())
 }

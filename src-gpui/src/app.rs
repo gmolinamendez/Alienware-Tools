@@ -110,7 +110,9 @@ fn open(store: Option<Store>, tools: Option<Tools>, guardian: Option<Guardian>, 
     crate::service::init(store, cx);
     bind_tab_keys(cx);
     crate::window::open_or_quit(APP_NAME, cx, |window, cx| {
-        cx.new(|cx| Shell::new(window, cx))
+        let shell = cx.new(|cx| Shell::new(window, cx));
+        crate::tray::init(window, cx);
+        shell
     });
 }
 

@@ -40,6 +40,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::age;
+use super::sensors::shown_degrees;
 
 use alien_backend::BackendError;
 use alien_core::{Capabilities, CurvePoint, ThermalSnapshot};
@@ -103,6 +104,8 @@ pub struct Page {
     drag: Option<Drag>,
     table_scroll: ScrollHandle,
     reveal: Reveal,
+    /// Whether the list shows every sensor, kept while the app runs.
+    sensors_open: bool,
     hover: Option<CurvePoint>,
     /// Plugged in and on battery. Built by the first draw with data.
     boost_menus: Option<[Menu<ModeItem>; 2]>,
@@ -148,6 +151,7 @@ impl Page {
             drag: None,
             table_scroll: ScrollHandle::new(),
             reveal: Reveal::default(),
+            sensors_open: false,
             hover: None,
             boost_menus: None,
             control_busy: false,
@@ -215,7 +219,7 @@ impl Page {
         for (maximum, sensor) in self.maxima.iter_mut().zip(&snapshot.temperatures) {
             *maximum = (*maximum)
                 .into_iter()
-                .chain(sensor.degrees())
+                .chain(shown_degrees(sensor))
                 .reduce(f32::max);
         }
     }

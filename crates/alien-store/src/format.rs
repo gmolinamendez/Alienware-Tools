@@ -1,4 +1,4 @@
-//! The file, at version 3, or 5 where it keeps Full Gaming. Every value goes
+//! The file, at version 4, or 5 where it keeps Full Gaming. Every value goes
 //! through the `alien-core` types, so a loaded file is held to the same rules
 //! as the app.
 //!
@@ -27,7 +27,7 @@ use lights::LightFile;
 use modes::ModesFile;
 
 const FIRST_VERSION: u64 = 1;
-const VERSION: u64 = 3;
+const VERSION: u64 = 4;
 /// Written only if a cooling choice is Full Gaming.
 const FULL_GAMING_VERSION: u64 = 5;
 

@@ -101,6 +101,16 @@ pub struct ApplicationSettings {
     pub switch_profiles_automatically: bool,
     pub ignore_desktop: bool,
     pub caps_lock_blink: bool,
+    /// Closing the window leaves the app running next to the clock. Since
+    /// version 4 of the settings file.
+    #[cfg_attr(feature = "serde", serde(default = "on"))]
+    pub keep_running_when_closed: bool,
+}
+
+/// The value of a switch that older files do not have.
+#[cfg(feature = "serde")]
+fn on() -> bool {
+    true
 }
 
 impl Default for ApplicationSettings {
@@ -112,6 +122,7 @@ impl Default for ApplicationSettings {
             switch_profiles_automatically: false,
             ignore_desktop: false,
             caps_lock_blink: true,
+            keep_running_when_closed: true,
         }
     }
 }

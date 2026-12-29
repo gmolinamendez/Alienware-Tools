@@ -149,7 +149,7 @@ impl Page {
             return column.children(missing).child(empty_state(
                 IconName::Fan,
                 "Select a sensor to create a curve",
-                "Tick a sensor to let it drive this fan.",
+                "Open Sensors and tick one to let it drive this fan.",
                 cx,
             ));
         };
@@ -330,7 +330,7 @@ fn describe(error: &BackendError) -> (&'static str, String) {
         ),
         BackendError::NotAdministrator => (
             "Fan data needs administrator",
-            "Close the app and start it as administrator.".to_string(),
+            "Exit the app and start it as administrator.".to_string(),
         ),
         // The backend reports this when the program it runs is not there.
         BackendError::Unavailable => (

@@ -183,6 +183,51 @@ fn a_hidden_window_pauses_readings(cx: &mut TestAppContext) {
     assert_eq!(reads(&backend), 2);
 }
 
+/// The icon next to the clock shows what is read, but each read starts the
+/// vendor tool, so there are fewer of them.
+#[gpui_kit::test]
+fn a_window_hidden_behind_the_icon_reads_at_most_every_ten_seconds(cx: &mut TestAppContext) {
+    let backend = start(None, cx);
+    let show = |visible, cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            state(cx).update(cx, |service, cx| service.set_window_visible(visible, cx));
+        });
+        cx.run_until_parked();
+    };
+    cx.update(|cx| {
+        state(cx).update(cx, |service, _| service.keep_reading_while_hidden());
+    });
+    show(false, cx);
+
+    // The pause already under way ends first.
+    pass(INTERVAL, cx);
+    assert_eq!(reads(&backend), 2);
+    pass(Duration::from_secs(9), cx);
+    assert_eq!(reads(&backend), 2);
+    pass(Duration::from_secs(1), cx);
+    assert_eq!(reads(&backend), 3);
+
+    // Shown again, it reads at once and at the usual rate.
+    show(true, cx);
+    assert_eq!(reads(&backend), 4);
+    pass(INTERVAL, cx);
+    assert_eq!(reads(&backend), 5);
+}
+
+/// Or the mark and the hover text would go blank between hidden readings.
+#[gpui_kit::test]
+fn a_hidden_reading_grows_old_after_three_of_the_longer_pauses(cx: &mut TestAppContext) {
+    let _backend = start(None, cx);
+    let limit = |cx: &mut TestAppContext| cx.update(|cx| state(cx).read(cx).old_limit().as_secs());
+    let shown = limit(cx);
+
+    cx.update(|cx| {
+        state(cx).update(cx, |service, cx| service.set_window_visible(false, cx));
+    });
+
+    assert_eq!((shown, limit(cx)), (15, 30));
+}
+
 #[gpui_kit::test]
 fn nothing_is_read_while_monitoring_is_off(cx: &mut TestAppContext) {
     let backend = start(None, cx);

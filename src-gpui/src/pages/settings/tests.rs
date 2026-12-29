@@ -164,6 +164,7 @@ fn nothing_is_on_that_the_design_has_off() {
     assert_eq!(
         on,
         [
+            Toggle::KeepRunning,
             Toggle::CheckForUpdates,
             Toggle::CapsLockBlink,
             Toggle::Monitoring,
@@ -216,7 +217,8 @@ fn arrows_move_through_the_sections_and_stop_at_the_ends(cx: &mut TestAppContext
 
     cx.simulate_keystrokes("up down down down");
 
-    // Monitoring, Cooling and About have rows to show: the end is three rows down.
+    // Application, Monitoring, Cooling and About have rows to show: the end is
+    // three rows down.
     page.update(cx, |page, _| assert_eq!(page.section, Section::About));
 }
 
@@ -374,6 +376,7 @@ fn only_rows_with_an_effect_are_listed() {
     assert_eq!(
         listed,
         [
+            "Keep running next to the clock when I close the window",
             "Read temperatures and fan speeds",
             "Update every",
             "Overclocking controls",

@@ -14,7 +14,6 @@ use super::explain::explain;
 use super::explanations;
 use crate::theme::{self, size::*};
 
-/// Wide enough for "Performance", so the bars of a card line up.
 /// One rating with its name and value; three of them fit beside each other.
 const RATING_BAR_WIDTH: Pixels = px(96.);
 

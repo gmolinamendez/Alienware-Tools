@@ -466,8 +466,8 @@ header of its own, because the heights above only fit that way. The side columns
 
 ### 4.3 Lighting
 
-The app cannot write effects yet, so the editor strip and the inspector are hidden. The page shows
-the zones, the lights and, under the lights, the "Change lights" card:
+The app cannot write effects yet, so the zones rail, the editor strip and the inspector are hidden.
+The page shows the "Change lights" card and, under it, the lights:
 
 - Six colour buttons (White, Red, Orange, Green, Blue, Purple), each with a square of the colour and
   its name, and "Own colour" with a picker. The chosen one has a tick and a thicker edge.

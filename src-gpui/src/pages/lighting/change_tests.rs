@@ -126,3 +126,18 @@ fn the_chosen_colour_is_ticked(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("colour-chosen-1").is_some());
     assert!(cx.debug_bounds("colour-chosen-0").is_none());
 }
+
+#[gpui_kit::test]
+fn the_card_stands_above_the_lights_and_no_zones_show(cx: &mut TestAppContext) {
+    let (_, cx) = page(MockBackend::default(), cx);
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let card = cx.debug_bounds("change-lights");
+    let lights = cx.debug_bounds("light-grid");
+    let (Some(card), Some(lights)) = (card, lights) else {
+        panic!("card {card:?}, lights {lights:?}");
+    };
+    assert!(card.bottom() <= lights.top());
+    assert!(cx.debug_bounds("zones").is_none());
+}

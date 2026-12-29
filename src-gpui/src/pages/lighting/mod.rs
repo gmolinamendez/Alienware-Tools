@@ -238,7 +238,10 @@ impl Page {
                 .into_any_element(),
             };
         }
-        let rail = self.zone_rail(layout, window, cx).into_any_element();
+        // Zones are what the editor works on: without it a pick changes nothing.
+        let rail = self
+            .can_write
+            .then(|| self.zone_rail(layout, window, cx).into_any_element());
         let grid = self.light_grid(cx).into_any_element();
         let strip = self.can_write.then(|| {
             let strip = self.strip(layout, window, cx).into_any_element();
@@ -265,10 +268,10 @@ impl Page {
             .flex()
             .flex_col()
             .gap(layout.gap)
-            .child(grid)
             .children(change)
+            .child(grid)
             .children(strip);
-        let columns = div().flex().gap(layout.gap).child(rail).child(main);
+        let columns = div().flex().gap(layout.gap).children(rail).child(main);
         if layout.stacked {
             div()
                 .id("lighting-stack")

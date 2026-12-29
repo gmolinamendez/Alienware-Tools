@@ -1,7 +1,8 @@
 //! Profiles page. It shows the profiles the service holds and asks it to
-//! change and save them. Nothing here is applied to the machine.
+//! change and save them. Only "Use this profile" writes to the machine.
 
 mod actions;
+mod apply_words;
 mod choice;
 mod detail;
 mod edit;
@@ -13,6 +14,7 @@ mod power;
 mod sample;
 #[cfg(test)]
 mod tests;
+mod use_profile;
 mod view;
 mod words;
 
@@ -47,6 +49,7 @@ pub struct Page {
     custom_open: bool,
     /// Scrolls the page to the control the keyboard moved to.
     reveal: Reveal,
+    using: use_profile::Using,
     /// Why the last edit did nothing.
     notice: Option<SharedString>,
     _subscriptions: [Subscription; 3],
@@ -86,6 +89,7 @@ impl Page {
             menu: ModeMenu::new(window, cx),
             custom_open: false,
             reveal: Reveal::default(),
+            using: Default::default(),
             notice: None,
             _subscriptions: subscriptions,
         };
@@ -122,6 +126,8 @@ impl Page {
                 self.show_selected(window, cx);
             }
         }
+        self.forget_result_when_off(cx);
+        self.send_waiting_use(cx);
         cx.notify();
     }
 
@@ -163,6 +169,7 @@ impl Page {
 
     fn select(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
         self.selected = name;
+        self.using.forget_problem();
         self.open_if_custom();
         self.show_selected(window, cx);
     }

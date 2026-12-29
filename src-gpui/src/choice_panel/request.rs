@@ -1,6 +1,6 @@
 //! What each choice would send, and which one the computer is in.
 
-use gpui_kit::App;
+use gpui_kit::{App, SharedString};
 
 use super::result::held_back;
 use crate::components::maximum_fans::flat_out;
@@ -15,8 +15,11 @@ pub(super) const NO_WAY_BACK_YET: &str = "Turn control on, then apply a power mo
 const NO_READING: &str = "No temperature sensor has a reading.";
 
 /// What the computer is doing, read from it and never from the last press.
-pub(super) fn in_force(control: &Control, code: Option<u8>) -> Option<SimpleChoice> {
-    if control.curves_running() {
+pub(super) fn in_force(control: &Control, code: Option<u8>, g_mode: bool) -> Option<SimpleChoice> {
+    // G-Mode runs the fans itself, whatever mode or curves were there before.
+    if g_mode {
+        Some(SimpleChoice::FullGaming)
+    } else if control.curves_running() {
         // No mark until the computer has confirmed which curves these are.
         control.curves_confirmed().then(|| {
             if control.fans_at_full() {
@@ -41,18 +44,18 @@ fn state_of(control: &Control, count: usize, code: u8) -> Option<usize> {
 
 /// What a press on `choice` would send, or why it cannot be used. `None` for
 /// Custom, which only opens the rest of the page, and before the first reading.
-pub(crate) fn request_for(choice: SimpleChoice, cx: &App) -> Option<Result<Request, &'static str>> {
+pub(crate) fn request_for(choice: SimpleChoice, cx: &App) -> Option<Result<Request, SharedString>> {
     let service = service::state(cx);
     let telemetry = service.read(cx).telemetry();
     let (capabilities, snapshot) = telemetry.capabilities().zip(telemetry.snapshot())?;
     let control = service.read(cx).control();
     if let Some(why) = held_back(control.phase()).filter(|_| choice != SimpleChoice::Custom) {
-        return Some(Err(why));
+        return Some(Err(why.into()));
     }
     if let Some(why) = service.read(cx).turn_on_blocked()
         && choice != SimpleChoice::Custom
     {
-        return Some(Err(why));
+        return Some(Err(why.into()));
     }
     let mode = |code| {
         state_of(control, capabilities.power_state_count, code)
@@ -72,12 +75,17 @@ pub(crate) fn request_for(choice: SimpleChoice, cx: &App) -> Option<Result<Reque
                     NO_WAY_BACK_YET
                 },
             )?;
-            Ok(Request::ApplyCurves(curves))
+            Ok::<_, &'static str>(Request::ApplyCurves(curves))
         };
+    let gaming = || match service.read(cx).full_gaming_refusal() {
+        Some(why) => Err(SharedString::from(why.to_owned())),
+        None => Ok(Request::ApplyFullGaming),
+    };
     match choice {
-        SimpleChoice::Quiet => Some(mode(QUIET)),
-        SimpleChoice::Balanced => Some(mode(BALANCED)),
-        SimpleChoice::MaximumFans => Some(full()),
+        SimpleChoice::Quiet => Some(mode(QUIET).map_err(Into::into)),
+        SimpleChoice::Balanced => Some(mode(BALANCED).map_err(Into::into)),
+        SimpleChoice::FullGaming => Some(gaming()),
+        SimpleChoice::MaximumFans => Some(full().map_err(Into::into)),
         SimpleChoice::Custom => None,
     }
 }

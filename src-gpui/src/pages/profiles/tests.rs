@@ -457,6 +457,20 @@ fn a_confirmed_profile_turns_control_on_and_is_used(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_profile_keeps_full_gaming(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    page.update(cx, |page, cx| {
+        page.pick_choice(SimpleChoice::FullGaming, cx);
+    });
+    cx.run_until_parked();
+
+    let kept = page.update(cx, |page, _| {
+        marked(page.profile().and_then(|profile| profile.fans.as_ref()))
+    });
+    assert_eq!(kept, Some(SimpleChoice::FullGaming));
+}
+
+#[gpui_kit::test]
 fn a_menu_is_chosen_from_and_closed_with_the_keyboard(cx: &mut TestAppContext) {
     let (page, cx) = page(cx);
     let stored = |page: &Entity<Page>, cx: &mut VisualTestContext| {

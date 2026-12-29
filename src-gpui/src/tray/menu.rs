@@ -114,7 +114,7 @@ mod tests {
     fn only_the_choice_in_force_is_marked_and_locked_ones_are_greyed() {
         let state = State {
             in_force: Some(SimpleChoice::Balanced),
-            locked: [true, false, true, false],
+            locked: [true, false, false, true, false],
             ..State::default()
         };
         let flags: Vec<(bool, bool)> = entries(state)
@@ -131,7 +131,13 @@ mod tests {
 
         assert_eq!(
             flags,
-            [(false, true), (true, false), (false, true), (false, false)]
+            [
+                (false, true),
+                (true, false),
+                (false, false),
+                (false, true),
+                (false, false)
+            ]
         );
     }
 

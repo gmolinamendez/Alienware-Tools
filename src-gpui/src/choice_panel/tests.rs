@@ -9,7 +9,9 @@ use gpui_kit::component::{Root, WindowExt as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{Entity, KeyUpEvent, Keystroke, TestAppContext, VisualTestContext};
 
+use super::view::present_mode;
 use super::{ChoicePanel, Custom, apply_now, choice_in_force};
+use crate::components::power_mode::{Ratings, Scores};
 use crate::components::simple_choices::SimpleChoice;
 use crate::service::{self, Control, Phase, Request};
 
@@ -162,6 +164,35 @@ fn a_choice_without_a_panel_is_sent_only_with_control_on(cx: &mut TestAppContext
         panel.update(cx, |panel, cx| panel.result_below_cards(cx)),
         Some(("Maximum fans applied.".to_owned(), true))
     );
+}
+
+#[gpui_kit::test]
+fn full_gaming_is_asked_for_used_and_left(cx: &mut TestAppContext) {
+    start(cx);
+    let (panel, cx) = open(Custom::OnFans, cx);
+    pick(&panel, SimpleChoice::FullGaming, cx);
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+    press("tab enter", cx);
+    let marked = |cx: &mut VisualTestContext| cx.update(|_, cx| choice_in_force(cx));
+    let asked = Instant::now();
+    let said = Some(("Full Gaming applied.".to_owned(), true));
+    while panel.update(cx, |panel, cx| panel.result_below_cards(cx)) != said
+        || marked(cx) != Some(SimpleChoice::FullGaming)
+    {
+        assert!(asked.elapsed() < Duration::from_secs(20), "not applied");
+        cx.executor().advance_clock(Duration::from_millis(200));
+        cx.run_until_parked();
+        thread::sleep(Duration::from_millis(5));
+    }
+
+    let ratings = cx.update(|_, cx| present_mode(cx).map(|mode| mode.ratings));
+    let g_mode = Scores::new(5, 5, 4).map(Ratings::Estimated);
+    assert_eq!(ratings, g_mode);
+    assert!(cx.debug_bounds("ratings").is_some());
+
+    cx.update(|_, cx| apply_now(SimpleChoice::MaximumFans, cx));
+    until(&mut cx.cx, Control::fans_at_full);
+    assert_ne!(marked(cx), Some(SimpleChoice::FullGaming));
 }
 
 #[gpui_kit::test]

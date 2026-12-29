@@ -3,14 +3,38 @@
 use gpui_kit::{App, Context, SharedString, Window};
 
 use super::presses::{Presses, shared};
+use super::result::gaming_result;
 use super::{ChoicePanel, Custom, request_for};
 use crate::app::ShowFans;
 use crate::components::confirm::{Confirmation, confirm};
 use crate::components::simple_choices::SimpleChoice;
 use crate::service::{self, Phase, Request};
 
+const G_MODE_LINE: &str = "Turns G-Mode on, which runs the fans at the highest speed.";
+const BOOST_LINE: &str = "Sets the CPU boost to Aggressive. That part works only when the \
+                          computer is plugged in.";
 const HANDS_BACK: &str = "Turning control off or exiting the app gives the fans back to the \
                           computer, and says so if it cannot.";
+
+/// What the question says will be written.
+fn change_lines(choice: SimpleChoice, curves_running: bool, on: bool) -> Vec<SharedString> {
+    let mut lines: Vec<SharedString> = if choice == SimpleChoice::FullGaming {
+        vec![G_MODE_LINE.into(), BOOST_LINE.into()]
+    } else {
+        vec![choice.sentence().into()]
+    };
+    let ends_curves = matches!(
+        choice,
+        SimpleChoice::Quiet | SimpleChoice::Balanced | SimpleChoice::FullGaming
+    );
+    if curves_running && ends_curves {
+        lines.push("The fan curves stop.".into());
+    }
+    if !on {
+        lines.push(HANDS_BACK.into());
+    }
+    lines
+}
 
 impl ChoicePanel {
     /// "Custom" opens the rest of the Fans page, from here or from elsewhere.
@@ -43,7 +67,8 @@ impl ChoicePanel {
         let service = service::state(cx);
         let control = service.read(cx).control();
         let on = control.phase() == Phase::On;
-        let (busy, curves_running) = (control.in_flight(), control.curves_running());
+        let busy = control.in_flight() || service.read(cx).full_gaming_running();
+        let curves_running = control.curves_running();
         if busy || !matches!(request_for(choice, cx), Some(Ok(_))) {
             return;
         }
@@ -56,13 +81,7 @@ impl ChoicePanel {
                 "Turn control on".to_owned(),
             )
         };
-        let mut lines: Vec<SharedString> = vec![choice.sentence().into()];
-        if curves_running && matches!(choice, SimpleChoice::Quiet | SimpleChoice::Balanced) {
-            lines.push("The fan curves stop.".into());
-        }
-        if !on {
-            lines.push(HANDS_BACK.into());
-        }
+        let lines = change_lines(choice, curves_running, on);
         let confirmation = Confirmation {
             title: title.into(),
             changes: lines,
@@ -82,7 +101,8 @@ impl ChoicePanel {
 pub(crate) fn apply_now(choice: SimpleChoice, cx: &mut App) {
     let service = service::state(cx);
     let control = service.read(cx).control();
-    if control.phase() != Phase::On || control.in_flight() {
+    let busy = control.in_flight() || service.read(cx).full_gaming_running();
+    if control.phase() != Phase::On || busy {
         return;
     }
     shared(cx).update(cx, |presses, cx| presses.confirmed(choice, true, cx));
@@ -119,7 +139,10 @@ impl Presses {
             return;
         }
         let ended = control.phase() == Phase::Off && !control.in_flight();
-        if ended && std::mem::take(&mut self.was_on) && control.last_write().is_none() {
+        let gaming_failed = service.read(cx).last_full_gaming();
+        let gaming_failed = gaming_failed.is_some_and(|last| !gaming_result(last).1);
+        let quiet = control.last_write().is_none() && !gaming_failed;
+        if ended && std::mem::take(&mut self.was_on) && quiet {
             self.pressed = None;
         }
     }
@@ -140,5 +163,19 @@ impl Presses {
             self.pending = Some(choice);
             service::send(Request::EnableControl, cx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn full_gaming_says_what_it_writes_before_asking() {
+        let lines = change_lines(SimpleChoice::FullGaming, true, false);
+        let lines: Vec<&str> = lines.iter().map(|line| line.as_ref()).collect();
+
+        let expected = [G_MODE_LINE, BOOST_LINE, "The fan curves stop.", HANDS_BACK];
+        assert_eq!(lines, expected);
     }
 }

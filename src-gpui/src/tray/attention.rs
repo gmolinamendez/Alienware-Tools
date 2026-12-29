@@ -1,6 +1,7 @@
 //! When a hidden window has to come up: something went wrong that would
 //! otherwise be seen by nobody. And when closing may hide it at all.
 
+use crate::choice_panel::gaming_result;
 use crate::service::{Phase, Service, WriteOutcome};
 
 #[derive(Debug, Default)]
@@ -22,16 +23,27 @@ impl Attention {
     /// Call after every change of the service. `true` once for each new
     /// message, and once for a menu choice that was not confirmed.
     pub(crate) fn needed(&mut self, service: &Service) -> bool {
-        let control = service.control();
         let message = service.control_message();
         let began = message.is_some() && message != self.message;
         self.message = message;
-        // Curves are confirmed by their loop, after the request has ended.
-        let written = control.last_write().map(|write| &write.outcome);
-        let outcome = written.filter(|_| self.choice_pending && !control.in_flight());
-        self.choice_pending &= outcome.is_none();
-        let failed = outcome.is_some_and(|outcome| !matches!(outcome, WriteOutcome::Confirmed));
-        began || failed
+        began || self.choice_failed(service)
+    }
+
+    /// `true` once, when the result of a menu choice is in and it is not good.
+    fn choice_failed(&mut self, service: &Service) -> bool {
+        let control = service.control();
+        if !self.choice_pending || control.in_flight() || service.full_gaming_running() {
+            return false;
+        }
+        // Full Gaming answers part by part. Curves are confirmed by their loop,
+        // after the request has ended.
+        let gaming = service.last_full_gaming();
+        let gaming = gaming.map(|last| gaming_result(last).1);
+        let written = control.last_write();
+        let written = written.map(|write| matches!(write.outcome, WriteOutcome::Confirmed));
+        let worked = gaming.or(written);
+        self.choice_pending = worked.is_none();
+        worked == Some(false)
     }
 
     /// `true` once when the writes end, not between the steps of a profile or

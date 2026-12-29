@@ -1,6 +1,6 @@
 //! What the panel shows: the cards, the mode the computer is in and the result.
 
-use alien_core::CurveData;
+use alien_core::{CurveData, PowerMode};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Context, IntoElement, Window, div};
@@ -55,7 +55,13 @@ pub(crate) fn choice_in_force(cx: &App) -> Option<SimpleChoice> {
     }
     let code = mode_code(cx);
     let service = service::state(cx);
-    in_force(service.read(cx).control(), code)
+    in_force(service.read(cx).control(), code, g_mode_on(cx))
+}
+
+fn g_mode_on(cx: &App) -> bool {
+    let service = service::state(cx);
+    let snapshot = service.read(cx).telemetry().snapshot();
+    snapshot.is_some_and(|snapshot| snapshot.g_mode == Some(true))
 }
 
 impl ChoicePanel {
@@ -81,21 +87,27 @@ impl ChoicePanel {
     }
 }
 
-/// The mode of a reading that can still be trusted.
-fn present_mode(cx: &App) -> Option<PowerModeOption> {
-    mode_code(cx)
-        .filter(|_| !reading_is_old(cx))
+/// The mode of a reading that can still be trusted. G-Mode, while on, is the
+/// mode whatever code is read beside it.
+pub(super) fn present_mode(cx: &App) -> Option<PowerModeOption> {
+    let code = if g_mode_on(cx) {
+        Some(PowerMode::G_MODE_RAW)
+    } else {
+        mode_code(cx)
+    };
+    code.filter(|_| !reading_is_old(cx))
         .map(PowerModeOption::from_raw)
 }
 
 /// The "Now:" line, which explains the mode, and the ratings of that mode.
-/// Curves have no estimate, whatever the last reading says.
+/// Curves have no estimate, whatever the last reading says, unless G-Mode has
+/// taken the fans from them.
 fn mode_lines(now: String, cx: &App) -> impl IntoElement + use<> {
     let mode = present_mode(cx);
     let curves_run = service::state(cx).read(cx).control().curves_running();
     let ratings = mode
         .as_ref()
-        .filter(|_| !curves_run)
+        .filter(|_| !curves_run || g_mode_on(cx))
         .and_then(|mode| compact_ratings(mode, cx));
     let line = match &mode {
         Some(mode) => explain(
@@ -121,11 +133,13 @@ impl Render for ChoicePanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let reasons = SimpleChoice::ALL.map(|choice| request_for(choice, cx).and_then(Result::err));
         // One line under the row instead of the same text on two cards.
-        let neither = reasons[..2] == [Some(NOT_LEARNED); 2];
+        let neither = reasons[..2]
+            .iter()
+            .all(|why| why.as_ref().is_some_and(|why| why == NOT_LEARNED));
         // The page's banner says it once for all three.
         let off = service::state(cx).read(cx).turn_on_blocked();
         // The line then covers the way back too, so that there is one hint.
-        let said = |why| why == NOT_LEARNED || why == NO_WAY_BACK || why == NO_WAY_BACK_YET;
+        let said = |why: &str| why == NOT_LEARNED || why == NO_WAY_BACK || why == NO_WAY_BACK_YET;
         let on = service::state(cx).read(cx).control().phase() == Phase::On;
         let panel = cx.entity();
         let shown = Shown {
@@ -135,11 +149,12 @@ impl Render for ChoicePanel {
         let cards = simple_choices(
             shown,
             |choice| {
-                let why = reasons[choice as usize]?;
-                Some(if Some(why) == off || (neither && said(why)) {
+                let why = reasons[choice as usize].clone()?;
+                let said_off = off.is_some_and(|off| why == off);
+                Some(if said_off || (neither && said(&why)) {
                     Blocked::SaidElsewhere
                 } else {
-                    Blocked::Because(why.into())
+                    Blocked::Because(why)
                 })
             },
             saved_curve_note(cx),

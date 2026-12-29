@@ -17,6 +17,7 @@ use self::presses::Presses;
 pub(crate) use press::apply_now;
 pub(crate) use presses::forget as forget_press;
 pub(crate) use request::request_for;
+pub(crate) use result::{boost_problem, gaming_result};
 pub(crate) use view::choice_in_force;
 
 /// Where "Custom" leads from the panel's page.

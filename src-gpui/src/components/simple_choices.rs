@@ -1,4 +1,4 @@
-//! The four big choices: Quiet, Balanced, Maximum fans and Custom. They show
+//! The big choices: Quiet, Balanced, Full Gaming, Maximum fans and Custom. They show
 //! which one is in force, or which one a profile keeps, and report presses.
 //! Nothing here sends anything, so any page can use them.
 
@@ -38,17 +38,25 @@ pub enum Marks {
 pub enum SimpleChoice {
     Quiet,
     Balanced,
+    FullGaming,
     MaximumFans,
     Custom,
 }
 
 impl SimpleChoice {
-    pub const ALL: [Self; 4] = [Self::Quiet, Self::Balanced, Self::MaximumFans, Self::Custom];
+    pub const ALL: [Self; 5] = [
+        Self::Quiet,
+        Self::Balanced,
+        Self::FullGaming,
+        Self::MaximumFans,
+        Self::Custom,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Quiet => "Quiet",
             Self::Balanced => "Balanced",
+            Self::FullGaming => "Full Gaming",
             Self::MaximumFans => "Maximum fans",
             Self::Custom => "Custom",
         }
@@ -58,6 +66,7 @@ impl SimpleChoice {
         match self {
             Self::Quiet => "Less noise. The computer may run warmer.",
             Self::Balanced => "Everyday use. The computer sets the fan speed.",
+            Self::FullGaming => "Fastest and loudest. For games, plugged in.",
             Self::MaximumFans => "Every fan at 100 %. Not G-Mode. Same power limits.",
             Self::Custom => "Your own fan curve and all other settings.",
         }
@@ -76,6 +85,7 @@ impl SimpleChoice {
         match self {
             Self::Quiet => texts::QUIET,
             Self::Balanced => texts::BALANCED,
+            Self::FullGaming => texts::FULL_GAMING,
             Self::MaximumFans => texts::MAXIMUM_FANS,
             Self::Custom => texts::CUSTOM,
         }
@@ -94,6 +104,7 @@ impl SimpleChoice {
         match self {
             Self::Quiet => IconName::Leaf,
             Self::Balanced => IconName::Scale,
+            Self::FullGaming => IconName::Gamepad2,
             Self::MaximumFans => IconName::Fan,
             Self::Custom => IconName::SlidersHorizontal,
         }
@@ -144,14 +155,14 @@ pub fn simple_choices(
     }))
 }
 
-/// The four cards, for a page that wraps each one before laying them out.
+/// The cards, for a page that wraps each one before laying them out.
 pub fn choice_cards(
     marks: Marks,
     shown: Shown,
     blocked: impl Fn(SimpleChoice) -> Option<Blocked>,
     on_pick: impl Fn(SimpleChoice, &mut Window, &mut App) + 'static,
     cx: &App,
-) -> [(SimpleChoice, Button); 4] {
+) -> [(SimpleChoice, Button); 5] {
     cards(marks, shown, blocked, None, on_pick, cx)
 }
 
@@ -162,7 +173,7 @@ fn cards(
     custom_note: Option<&'static str>,
     on_pick: impl Fn(SimpleChoice, &mut Window, &mut App) + 'static,
     cx: &App,
-) -> [(SimpleChoice, Button); 4] {
+) -> [(SimpleChoice, Button); 5] {
     let on_pick = Rc::new(on_pick);
     SimpleChoice::ALL.map(|choice| {
         let why = blocked(choice);
@@ -253,6 +264,7 @@ mod tests {
         for choice in [
             SimpleChoice::Quiet,
             SimpleChoice::Balanced,
+            SimpleChoice::FullGaming,
             SimpleChoice::MaximumFans,
         ] {
             assert!(choice.hover_text(false).ends_with("You confirm first."));

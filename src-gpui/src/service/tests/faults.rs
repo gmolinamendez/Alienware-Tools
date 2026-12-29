@@ -479,11 +479,11 @@ fn times_brought_up(attention: Attention, cx: &mut TestAppContext) -> Arc<Atomic
     times
 }
 
-fn choose_from_the_menu(cx: &mut TestAppContext) -> Arc<AtomicU32> {
+fn choose_from_the_menu(choice: SimpleChoice, cx: &mut TestAppContext) -> Arc<AtomicU32> {
     let mut attention = Attention::default();
     attention.chose();
     let times = times_brought_up(attention, cx);
-    cx.update(|cx| crate::choice_panel::apply_now(SimpleChoice::MaximumFans, cx));
+    cx.update(|cx| crate::choice_panel::apply_now(choice, cx));
     cx.run_until_parked();
     times
 }
@@ -515,7 +515,7 @@ fn failed_choice_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     let backend = ready(cx);
     backend.refuses.store(true, Ordering::SeqCst);
 
-    let times = choose_from_the_menu(cx);
+    let times = choose_from_the_menu(SimpleChoice::MaximumFans, cx);
     until(cx, |control| {
         !control.in_flight() && control.last_write().is_some()
     })?;
@@ -533,10 +533,58 @@ fn a_menu_choice_that_works_leaves_the_window_hidden(cx: &mut TestAppContext) {
 fn working_choice_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
     let _backend = ready(cx);
 
-    let times = choose_from_the_menu(cx);
+    let times = choose_from_the_menu(SimpleChoice::MaximumFans, cx);
     until(cx, |control| confirmed(control, Setting::Curves))?;
 
     assert_eq!(times.load(Ordering::SeqCst), 0);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_full_gaming_choice_that_fails_brings_the_hidden_window_up_once(cx: &mut TestAppContext) {
+    passes(failed_gaming_case(cx));
+}
+
+fn failed_gaming_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = ready(cx);
+    backend.refuses.store(true, Ordering::SeqCst);
+
+    let times = choose_from_the_menu(SimpleChoice::FullGaming, cx);
+    gaming_ended(cx)?;
+    pass(Duration::from_secs(30), cx);
+
+    assert_eq!(times.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+#[gpui_kit::test]
+fn a_full_gaming_choice_that_works_is_done_with(cx: &mut TestAppContext) {
+    passes(working_gaming_case(cx));
+}
+
+fn working_gaming_case(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let backend = ready(cx);
+
+    let times = choose_from_the_menu(SimpleChoice::FullGaming, cx);
+    gaming_ended(cx)?;
+    // A later failure is not the menu's: it was asked for in the window.
+    backend.refuses.store(true, Ordering::SeqCst);
+    ask(Request::ApplyPowerMode { index: 1 }, cx);
+    pass(Duration::from_secs(30), cx);
+
+    assert_eq!(times.load(Ordering::SeqCst), 0);
+    Ok(())
+}
+
+fn gaming_ended(cx: &mut TestAppContext) -> Result<(), BoxError> {
+    let asked = Instant::now();
+    while cx.update(|cx| state(cx).read(cx).last_full_gaming().is_none()) {
+        if asked.elapsed() > DEADLINE {
+            return Err("Full Gaming did not end".into());
+        }
+        pass(Duration::from_millis(200), cx);
+        thread::sleep(Duration::from_millis(5));
+    }
     Ok(())
 }
 

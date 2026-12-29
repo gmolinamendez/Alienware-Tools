@@ -109,7 +109,7 @@ fn run(command: Command, cx: &mut App) {
         Command::TurnControlOff => service::send(Request::DisableControl, cx),
         // With control on it was confirmed for this session: nothing to ask.
         Command::Choose(choice) if on && choice != SimpleChoice::Custom => {
-            crate::choice_panel::apply_confirmed(choice, cx);
+            crate::choice_panel::apply_now(choice, cx);
         }
         _ => {
             // Fails only if the window is closing.
@@ -166,7 +166,7 @@ fn read(cx: &App) -> State {
     });
     State {
         in_force: fresh
-            .then(|| crate::choice_panel::in_force_now(cx))
+            .then(|| crate::choice_panel::choice_in_force(cx))
             .flatten(),
         locked,
         control_on: control.phase() == Phase::On,

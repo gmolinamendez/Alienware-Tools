@@ -34,14 +34,6 @@ pub(super) fn in_force(control: &Control, code: Option<u8>) -> Option<SimpleChoi
     }
 }
 
-/// The choice in force on the computer, by the latest reading.
-pub(crate) fn in_force_now(cx: &App) -> Option<SimpleChoice> {
-    let service = service::state(cx);
-    let service = service.read(cx);
-    let mode = service.telemetry().snapshot()?.power_mode.as_ref();
-    in_force(service.control(), mode.map(|mode| mode.raw))
-}
-
 /// The power state that leads to `code`, if it has been seen to.
 fn state_of(control: &Control, count: usize, code: u8) -> Option<usize> {
     (1..count).find(|&index| control.mode_code(index) == Some(code))

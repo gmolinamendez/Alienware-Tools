@@ -31,10 +31,13 @@ pub(super) fn shared(cx: &mut App) -> Entity<Presses> {
     presses
 }
 
-/// Applies a choice with no question, for a caller that knows control is on
-/// and so has been confirmed. The panels name its result.
-pub(crate) fn apply_confirmed(choice: SimpleChoice, cx: &mut App) {
-    shared(cx).update(cx, |presses, cx| presses.confirmed(choice, true, cx));
+/// Something else is writing now, so the line under the cards is no longer
+/// about the card pressed before it.
+pub(crate) fn forget(cx: &mut App) {
+    shared(cx).update(cx, |presses, cx| {
+        presses.pressed = None;
+        cx.notify();
+    });
 }
 
 impl Presses {

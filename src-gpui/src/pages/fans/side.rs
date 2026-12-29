@@ -20,6 +20,11 @@ use crate::theme::size::*;
 const FORCES_FULL_SPEED: &str =
     "No reading. While curves run, this sensor keeps every fan at full speed.";
 
+/// Said of a ticked sensor that is not read: the fan loop needs it, and ends
+/// for all fans after a few steps without it.
+const STOPS_CURVES: &str =
+    "No reading. While this sensor drives a fan, all curves stop after a few tries.";
+
 impl Page {
     pub(super) fn fan_list(
         &self,
@@ -135,7 +140,10 @@ impl Page {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let maximum = self.maxima.get(index).copied().flatten();
-        let reading = reading_line(sensor, maximum);
+        let warning = warning(sensor, self.draft.is_active(index));
+        // A warning is a long line.
+        let long = warning.is_some();
+        let reading = warning.map_or_else(|| reading_line(sensor, maximum), str::to_owned);
         let drives = Checkbox::new(("drives", index))
             .checked(self.draft.is_active(index))
             .label(sensor.name.clone())
@@ -178,9 +186,9 @@ impl Page {
             .child(
                 div()
                     .min_w_0()
-                    // The long line about a nonsense value takes the whole
-                    // width, or it runs out of the narrow list.
-                    .map(|line| match sensor.is_nonsense() {
+                    // A warning takes the whole width, or it runs out of
+                    // the narrow list.
+                    .map(|line| match long {
                         true => line.w_full(),
                         false => line.flex_1(),
                     })
@@ -202,12 +210,19 @@ impl Page {
     }
 }
 
+/// What a sensor's row warns of, if the fan loop would act on what it reads.
+fn warning(sensor: &TemperatureReading, ticked: bool) -> Option<&'static str> {
+    // The fan loop takes a nonsense value as it is, ticked here or not.
+    if sensor.is_nonsense() {
+        return Some(FORCES_FULL_SPEED);
+    }
+    (ticked && sensor.degrees().is_none()).then_some(STOPS_CURVES)
+}
+
 /// What a sensor's row says it reads.
 fn reading_line(sensor: &TemperatureReading, maximum: Option<f32>) -> String {
     match sensor.shown_degrees() {
         Some(now) => format!("{} · max {}", degrees(Some(now)), degrees(maximum)),
-        // The fan loop takes the raw value, ticked here or not.
-        None if sensor.is_nonsense() => FORCES_FULL_SPEED.to_owned(),
         None => "No reading".to_owned(),
     }
 }
@@ -231,16 +246,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_nonsense_value_says_that_the_fans_run_at_full_speed() {
-        let reading = |temperature: f32| {
+    fn a_row_warns_of_a_nonsense_value_and_of_a_ticked_sensor_without_one() {
+        let warned = |temperature: f32, ticked: bool| {
             let sensor = TemperatureReading {
                 name: "Board".to_owned(),
                 temperature: Celsius::new(temperature).ok(),
             };
-            reading_line(&sensor, None)
+            warning(&sensor, ticked)
         };
 
-        assert_eq!(reading(130.), FORCES_FULL_SPEED);
-        assert_eq!(reading(0.), "No reading");
+        assert_eq!(warned(130., false), Some(FORCES_FULL_SPEED));
+        assert_eq!(warned(0., true), Some(STOPS_CURVES));
+        assert_eq!(warned(0., false), None);
+        assert_eq!(warned(50., true), None);
     }
 }

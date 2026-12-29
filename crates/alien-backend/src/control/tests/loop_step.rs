@@ -225,6 +225,19 @@ fn three_missed_readings_in_a_row_leave_manual_mode() -> TestResult {
 }
 
 #[test]
+fn a_needed_sensor_never_read_ends_the_loop_on_the_third_step() -> TestResult {
+    let mut bench = bench()?;
+
+    assert_eq!(bench.step([50.0, 0.0]), write([50, 100]));
+    bench.step([50.0, 0.0]);
+    assert_eq!(
+        bench.step([50.0, 0.0]),
+        Decision::Leave(LoopExit::ReadFailed)
+    );
+    Ok(())
+}
+
+#[test]
 fn any_sensor_at_the_limit_sends_every_fan_to_full() -> TestResult {
     let plan = FanPlan::new(vec![vec![follow(0)], vec![follow(0)]]).ok_or("plan")?;
     let mut bench = bench()?;

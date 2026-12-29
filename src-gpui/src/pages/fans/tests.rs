@@ -94,6 +94,26 @@ fn a_nonsense_sensor_stays_listed_and_is_no_point_on_the_plot(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
+fn the_warning_of_a_ticked_unread_sensor_wraps_inside_its_row(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::FourFans, cx);
+    // The last sensor of this computer is never read.
+    page.update_in(cx, |page, window, cx| {
+        page.draft.set_active(10, true);
+        page.after_edit(Ok(()), window, cx);
+    });
+    cx.run_until_parked();
+
+    let row = cx.debug_bounds("sensor-row-10").map(|row| row.right());
+    let line = cx
+        .debug_bounds("sensor-reading-10")
+        .map(|line| line.right());
+    assert!(
+        row.is_some() && line.is_some() && line <= row,
+        "{line:?} {row:?}"
+    );
+}
+
+#[gpui_kit::test]
 fn a_long_hottest_name_does_not_move_the_sensor_rows(cx: &mut TestAppContext) {
     let (page, cx) = page(MockScenario::FourFans, cx);
     cx.simulate_resize(size(px(1024.), px(900.)));

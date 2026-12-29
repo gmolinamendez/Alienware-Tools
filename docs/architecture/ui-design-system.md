@@ -419,6 +419,8 @@ sideways and keeps the selected point visible.
 selected fan, without tick boxes. Open, all sensors with their tick boxes, in the order the
 computer gives them, so that a tick box never moves. A sensor with a nonsense reading says "No
 reading. While curves run, this sensor keeps every fan at full speed." and stays listed when closed.
+A ticked sensor without a reading says "No reading. While this sensor drives a fan, all curves stop
+after a few tries.", as the fan loop gives the fans back after three steps without it.
 
 **Power mode list.** Names follow the raw firmware ID, never the list position. See
 [power-modes.md](power-modes.md) for the ID table and what is not yet proven on the owner's PC.

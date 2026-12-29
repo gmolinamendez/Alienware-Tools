@@ -142,6 +142,11 @@ impl ModeMenu {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn focus_handle(&self, cx: &gpui_kit::App) -> gpui_kit::FocusHandle {
+        self.state.focus_handle(cx)
+    }
+
     /// The power state the menu shows.
     pub(super) fn picked(&self, cx: &Context<Page>) -> Option<usize> {
         let row = self.state.read(cx).selected_index(cx)?.row;
@@ -200,6 +205,20 @@ impl Page {
         let running = cooling(cx).curves_running;
         let present = code.filter(|_| !running);
         menu.follow(entries, self.chosen_state, present, window, cx);
+        if self
+            .choices
+            .update(cx, |choices, _| choices.take_focus_modes())
+        {
+            let list = menu.state.focus_handle(cx);
+            let reveal = self.reveal.clone();
+            // Once the list is on screen.
+            window.defer(cx, move |window, cx| {
+                // Pressed with the pointer as a rule, which alone scrolls
+                // nothing. Asked here, so that no earlier draw uses it up.
+                reveal.show_at_top();
+                list.focus(window, cx);
+            });
+        }
         let picked = menu.picked(cx);
         let select = Select::new(&menu.state)
             .accessibility_label("Power mode")

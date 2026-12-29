@@ -81,6 +81,11 @@ impl Driver {
         }
     }
 
+    pub(in crate::service) fn drop_queued_full_gaming(&mut self) {
+        self.queue
+            .retain(|(operation, _)| !matches!(operation, Operation::FullGaming));
+    }
+
     pub(in crate::service) fn forget_pending_curves(&mut self) {
         self.curves_pending = None;
     }
@@ -250,6 +255,7 @@ impl Service {
         control.guarded = report.guarded;
         control.curves_running = report.curves_running;
         let restored = report.disabled.is_some();
+        let boost_changed = report.boost_changed;
         if report.start_problem.is_some() {
             control.start_problem = report.start_problem;
         }
@@ -292,6 +298,18 @@ impl Service {
             }
             control.wrote(write);
         }
+        if let Some(write) = report.boost_left {
+            control.wrote(write);
+        }
+        if report.full_gaming.is_some() {
+            control.full_gaming = report.full_gaming;
+        }
+        if report.curves_running || !report.enabled {
+            // A loop holds the state, so the question waits; off has none.
+            control.g_mode_problem.take_if(|_| !report.enabled);
+        } else {
+            control.g_mode_problem = report.g_mode_problem;
+        }
         if let Some(events) = report.events {
             self.driver.events = Some(events);
             self.watch_loop(cx);
@@ -305,7 +323,7 @@ impl Service {
         self.control.settle();
         self.remember_modes(remembered, cx);
         // Turning control off puts the old values back.
-        if restored {
+        if restored || boost_changed {
             self.reread_cpu_boost(cx);
         }
         self.advance_profile(cx);

@@ -14,6 +14,7 @@ use alien_backend::{
 };
 use alien_core::{PowerMode, Readback, RememberedModes};
 
+mod full_gaming;
 mod tuning;
 
 use super::{LastWrite, Setting, WriteOutcome, other_apps};
@@ -44,6 +45,8 @@ pub(in crate::service) enum Operation {
     PowerMode(usize),
     Curves(FanPlan),
     Tune(Tuning),
+    /// The writes of Full Gaming. Curves have been left before.
+    FullGaming,
     /// The loop has ended by itself: let go of it.
     Reap,
 }
@@ -73,6 +76,14 @@ pub(super) struct Report {
     pub(super) plan: Option<u32>,
     /// The loop was asked to leave for a power mode and has not yet.
     pub(super) leaving: bool,
+    /// How the writes of Full Gaming went.
+    pub(super) full_gaming: Option<full_gaming::Parts>,
+    /// A boost mode that could not be put back on leaving Full Gaming.
+    pub(super) boost_left: Option<LastWrite>,
+    /// A boost mode was written, or may have been.
+    pub(super) boost_changed: bool,
+    /// Why G-Mode could not be turned on, asked while control is on.
+    pub(super) g_mode_problem: Option<String>,
 }
 
 pub(super) struct Session {
@@ -89,6 +100,8 @@ pub(super) struct Session {
     leaving: bool,
     /// Raised each time the computer is about to sleep.
     sleeps: Arc<AtomicU64>,
+    /// The sleep count when the running operation was asked for.
+    asked: u64,
 }
 
 impl Session {
@@ -111,6 +124,7 @@ impl Session {
             processes,
             leaving: false,
             sleeps,
+            asked: 0,
         }
     }
 
@@ -128,6 +142,7 @@ impl Session {
         asked: u64,
         restore_previous: bool,
     ) -> Report {
+        self.asked = asked;
         let stale = asked != self.sleeps.load(Ordering::SeqCst);
         if let Some(guardian) = &self.guardian {
             guardian.restores_previous(restore_previous);
@@ -150,6 +165,7 @@ impl Session {
             Operation::PowerMode(index) => self.power_mode(index, &mut report),
             Operation::Curves(plan) => self.curves(plan, restore_previous, &mut report),
             Operation::Tune(tuning) => self.tune(tuning, &mut report),
+            Operation::FullGaming => self.full_gaming(&mut report),
         }
         report.enabled = self.permit.is_some();
         report.guarded = self.confirmer.is_some();
@@ -162,6 +178,10 @@ impl Session {
         }
         // A running loop may hold the state for as long as a write takes.
         report.modes = self.fans.is_none().then(|| self.control.known_state());
+        if let Some(permit) = self.permit.as_ref().filter(|_| self.fans.is_none()) {
+            let problem = self.control.check_g_mode(permit).err();
+            report.g_mode_problem = problem.map(full_gaming::plain_refusal);
+        }
         report
     }
 
@@ -263,7 +283,10 @@ impl Session {
                 }
                 Err(error) => not_started(error),
             },
-            None => self.set_power_mode(index, report),
+            None => match self.leave_full_gaming(report) {
+                Ok(()) => self.set_power_mode(index, report),
+                Err(outcome) => outcome,
+            },
         };
         report.write = Some(power_write(outcome));
     }
@@ -337,6 +360,9 @@ impl Session {
                 }
                 Err(error) => Some(not_started(error)),
             };
+        }
+        if let Err(outcome) = self.leave_full_gaming(report) {
+            return Some(outcome);
         }
         let permit = self.permit.as_ref()?;
         let settings = LoopSettings {

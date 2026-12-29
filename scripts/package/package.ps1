@@ -2,9 +2,10 @@
 # the programs it packs.
 # Run:  powershell -ExecutionPolicy Bypass -File scripts\package\package.ps1
 # Without cargo-about, -SkipNotices makes a package for testing that must not be handed out.
+# A release gives -PreviewNumber (or ALIEN_PREVIEW), which the app compares to find newer ones.
 
 [CmdletBinding()]
-param([switch]$SkipNotices)
+param([switch]$SkipNotices, [string]$PreviewNumber = $env:ALIEN_PREVIEW)
 
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
@@ -93,6 +94,13 @@ function Assert-Package([string]$program) {
     if ($difference.Count) { throw "unexpected package contents: $($found -join ', ')" }
 }
 
+# A release must be able to check the updates after it, so it needs the owner's public key.
+if ($PreviewNumber) {
+    if ($PreviewNumber -notmatch '^[1-9][0-9]{0,3}$') { throw 'the preview number must be a whole number from 1.' }
+    Assert-PublicKey (Join-Path $root 'crates\alien-update\release-key.hex')
+    $env:ALIEN_PREVIEW = $PreviewNumber
+}
+
 New-Item -ItemType Directory -Force -Path $work | Out-Null
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 New-Item -ItemType Directory -Path $stage | Out-Null
@@ -132,6 +140,12 @@ if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip }
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $root 'Cargo.toml')
 if ($manifest -notmatch '(?m)^version = "(?<version>[0-9]+\.[0-9]+\.[0-9]+)"') { throw 'the version was not found.' }
 $version = $Matches.version
+$numberFile = Join-Path $work 'preview-number.txt'
+if (Test-Path -LiteralPath $numberFile) { Remove-Item -LiteralPath $numberFile }
+if ($PreviewNumber) {
+    $version = "$version.$PreviewNumber"
+    Set-Content -LiteralPath $numberFile -Value $PreviewNumber -Encoding ASCII
+}
 if (Test-Path -LiteralPath $setup) { Remove-Item -LiteralPath $setup }
 $compiler = Get-InnoCompiler $work
 Invoke-Checked 'Inno Setup' {

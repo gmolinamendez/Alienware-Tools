@@ -5,11 +5,12 @@ mod common;
 use alien_core::{AppConfig, CoolingChoice, FanSettings, PowerModes, Profile, Profiles};
 use common::{Folder, TestResult};
 
-const CHOICES: [CoolingChoice; 4] = [
+const CHOICES: [CoolingChoice; 5] = [
     CoolingChoice::Quiet,
     CoolingChoice::Balanced,
     CoolingChoice::Maximum,
     CoolingChoice::Custom,
+    CoolingChoice::FullGaming,
 ];
 
 /// The same choice for the shared settings and for one profile.
@@ -72,5 +73,20 @@ fn a_value_the_app_does_not_know_is_no_choice_and_costs_nothing_else() -> TestRe
         assert_eq!(loaded.config, config(None)?, "{bad}");
         assert_eq!(loaded.lost_curves, 0, "{bad}");
     }
+    Ok(())
+}
+
+/// An app that would read Full Gaming as no choice must not save over it.
+#[test]
+fn only_a_file_that_keeps_full_gaming_has_the_newer_version() -> TestResult {
+    let folder = Folder::new()?;
+    folder
+        .store
+        .save(&config(Some(CoolingChoice::FullGaming))?)?;
+    assert!(folder.text()?.contains("\"version\": 5"));
+
+    folder.store.save(&config(Some(CoolingChoice::Custom))?)?;
+
+    assert!(folder.text()?.contains("\"version\": 4"));
     Ok(())
 }

@@ -2,6 +2,13 @@
 
 This is a preview for testing, with you at the computer. It is **not for everyday fan control**.
 
+## What is new
+
+- One setup program installs everything with a double-click.
+- The four choices are on Overview too, with a short explanation of each.
+- The processor boost mode, temperature limit and memory profile can be set on the Fans page.
+- Plainer words on several pages.
+
 ## Install
 
 1. Download `alienware-tools-setup.exe` below.
@@ -29,7 +36,8 @@ on this app, because that ends the helper too.
   fan curves.
 - After you turn control on: the processor boost mode, and, with Overclocking controls on in
   Settings, the temperature limit and the memory profile. The last two stay when control is turned
-  off. After a crash the boost mode is not put back.
+  off. After a crash the app does not put the boost mode back by itself: the Fans page offers it,
+  with control on.
 - Saving settings and keeping profiles. A profile can be kept, but not used.
 
 It has been tested with made-up data. Only reading the values was tried on one Alienware m16 R1,
@@ -53,7 +61,8 @@ Two programs must not control the fans at the same time.
 
 ## Uninstall
 
-1. Turn control off and close Alienware Tools.
+1. Turn control off and close Alienware Tools. If it has an icon next to the clock, right-click it
+   and choose Exit.
 2. Open Windows Settings > Apps > Installed apps, find "Alienware Tools (preview)" and choose
    Uninstall.
 3. It asks whether to remove your settings. "No" keeps them.

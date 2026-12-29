@@ -5,10 +5,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use super::*;
 
 #[derive(Default)]
-struct Told(Mutex<Vec<(&'static str, Option<ManualHold>)>>, AtomicUsize);
+pub(super) struct Told(Mutex<Vec<(&'static str, Option<ManualHold>)>>, AtomicUsize);
 
 impl Told {
-    fn said(&self) -> Vec<(&'static str, Option<ManualHold>)> {
+    pub(super) fn said(&self) -> Vec<(&'static str, Option<ManualHold>)> {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -20,7 +20,7 @@ impl Told {
         said.push((what, hold.cloned()));
     }
 
-    fn last(&self) -> Option<&'static str> {
+    pub(super) fn last(&self) -> Option<&'static str> {
         self.said().last().map(|&(what, _)| what)
     }
 }

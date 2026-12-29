@@ -1,9 +1,15 @@
-//! The file, at version 4. Every value goes through the `alien-core` types, so
-//! a loaded file is held to the same rules as the app.
+//! The file, at version 4, or 5 where it keeps Full Gaming. Every value goes
+//! through the `alien-core` types, so a loaded file is held to the same rules
+//! as the app.
 //!
 //! To add to the file later, raise `VERSION` and give each new field
 //! `#[serde(default)]`, so that older files still load. An older app then
 //! refuses the newer file and leaves it alone.
+//!
+//! A new value of an old field needs the same, if an app that reads it as
+//! "not chosen" could save the file without it. The version is then raised
+//! only for a file that holds the value, so that others stay readable.
+//! Version 4 belongs to the settings of the tray icon.
 
 mod cooling;
 mod lights;
@@ -22,6 +28,8 @@ use modes::ModesFile;
 
 const FIRST_VERSION: u64 = 1;
 const VERSION: u64 = 4;
+/// Written only if a cooling choice is Full Gaming.
+const FULL_GAMING_VERSION: u64 = 5;
 
 /// Read first, so that a newer file is not reported as damaged.
 #[derive(Deserialize)]
@@ -104,7 +112,8 @@ pub struct Loaded {
 
 pub(crate) fn decode(bytes: &[u8]) -> Result<Loaded, LoadError> {
     let header: Header = serde_json::from_slice(bytes).map_err(damaged)?;
-    if !(FIRST_VERSION..=VERSION).contains(&header.version) {
+    let known = (FIRST_VERSION..=VERSION).contains(&header.version);
+    if !known && header.version != FULL_GAMING_VERSION {
         return Err(LoadError::UnknownVersion(header.version));
     }
     let file: ConfigFile = serde_json::from_slice(bytes).map_err(damaged)?;
@@ -114,13 +123,24 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Loaded, LoadError> {
 pub(crate) fn encode(config: &AppConfig) -> Result<Vec<u8>, serde_json::Error> {
     let profiles = &config.profiles;
     serde_json::to_vec_pretty(&ConfigFile {
-        version: VERSION,
+        version: version_of(config),
         settings: config.settings.clone(),
         shared_fans: FansFile::from(&config.shared_fans),
         default_profile: profiles.default_name().to_owned(),
         profiles: profiles.list().iter().map(ProfileFile::from).collect(),
         remembered_modes: config.remembered_modes.as_ref().map(ModesFile::from),
     })
+}
+
+fn version_of(config: &AppConfig) -> u64 {
+    let profiles = config.profiles.list().iter();
+    let own = profiles.filter_map(|profile| profile.fans.as_ref());
+    let mut all = own.chain([&config.shared_fans]);
+    if all.any(|fans| fans.cooling() == Some(CoolingChoice::FullGaming)) {
+        FULL_GAMING_VERSION
+    } else {
+        VERSION
+    }
 }
 
 fn damaged(error: impl std::fmt::Display) -> LoadError {

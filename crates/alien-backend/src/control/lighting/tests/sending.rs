@@ -96,12 +96,13 @@ fn nothing_is_written_after_control_is_turned_off() -> TestResult {
 fn the_power_warning_says_the_colours_stay_in_the_laptop() -> TestResult {
     let stored = "The laptop uses these colours for charging, sleep and low battery too. \
                   This is saved in the laptop and stays after a restart.";
-    let charging = " While charging, the battery colour can look different on this laptop.";
+    let mixes = " On this laptop the button may change between the two colours. For one steady \
+                 colour, choose the same colour twice.";
 
     assert_eq!(power_button_warning(&chain(&colours())?, Some(3))?, stored);
     assert_eq!(
         power_button_warning(&chain(&colours())?, Some(4))?,
-        format!("{stored}{charging}")
+        format!("{stored}{mixes}")
     );
     Ok(())
 }

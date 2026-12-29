@@ -67,6 +67,10 @@ fn the_section_is_closed_and_saves_nothing_until_both_colours(cx: &mut TestAppCo
 
     click("power-button-header", cx);
     assert!(
+        shown("power-advice", cx),
+        "API 4 says how to get one colour"
+    );
+    assert!(
         !shown("plugged-chosen-0", cx),
         "nothing is chosen beforehand"
     );

@@ -513,7 +513,9 @@ laptop whose power button the app can name and write. Two rows, "Plugged in" and
 with the same colours as Change lights and none chosen beforehand. "Save to power button" stays
 off until both are chosen. Every save asks, naming both colours, and says that they are kept in
 the laptop, are also used for charging, sleep and low battery, and that the old ones cannot be
-read or put back. The result is only "Sent. Look at the button to check." or why it was not.
+read or put back. On API 4 the button may change between the two colours, so the section says
+beforehand, and the question again, to choose the same colour twice for one steady colour.
+The result is only "Sent. Look at the button to check." or why it was not.
 
 | Mode | Editor strip | Inspector |
 |---|---|---|

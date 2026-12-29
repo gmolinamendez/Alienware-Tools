@@ -66,12 +66,16 @@ What works
 Reading temperatures, fan speeds and the power mode. After you turn control on: Quiet, Balanced,
 Full Gaming, Maximum fans and Custom, where you pick a power mode and make your own fan curves.
 Full Gaming needs a computer with G-Mode, and raises the processor boost only when plugged in.
-The lights can be given one colour and brightness on the Lighting page. The app asks first. It
-cannot read the old colours, so it cannot put them back. Change lights leaves the power button light
-as it is. It includes the m16 R1's one-zone keyboard; other keyboards may not change.
-Where the app knows the power button, as on the m16 R1, its colour can be saved separately, one colour for plugged in and one
-for battery. It stays in the laptop, is also used for charging, sleep and low battery, and the app
-asks every time. Nobody has tried this on a real laptop yet.
+The lights can be given one colour and brightness on the Lighting page. The
+app asks first. It cannot read the old colours, so it cannot put them back.
+Change lights leaves the power button light as it is. It includes the m16 R1's
+one-zone keyboard; other keyboards may not change. That keyboard light was found
+in a separate live test, but changing it from the app was not tried yet.
+Where the app knows the power button, as on the m16 R1, its colour can be saved
+separately, one colour for plugged in and one for battery. It stays in the
+laptop, is also used for charging, sleep and low battery, and the app asks every
+time. The button may change between the two colours; for one steady colour,
+choose the same colour twice. Saving it has not been tried on a real laptop yet.
 A profile can be kept and used: it sets its power mode and its fan choice, not its other settings.
 The processor boost mode can be changed, and, with Overclocking controls on in Settings, the
 temperature limit and the memory profile. The last two stay when control is turned off. After a

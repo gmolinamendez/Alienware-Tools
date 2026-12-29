@@ -26,6 +26,8 @@ use crate::theme::size::*;
 const TITLE: &str = "Power button colour";
 const SAVE: &str = "Save to power button";
 const SAVING: &str = "Saving...";
+/// On API 4 every state of the button holds both colours.
+const ONE_STEADY: &str = "For one steady colour, choose the same colour twice.";
 const CHOOSE_BOTH: &str = "Choose both colours first.";
 const QUESTION: &str = "Save these colours to the power button?";
 const ACTION: &str = "Save colours";
@@ -135,7 +137,12 @@ impl Page {
         let button = explain("explain-power-save", SAVE, texts::SAVE_POWER, button);
         let muted = cx.theme().muted_foreground;
         let hint = missing.then(|| div().text_color(muted).child(CHOOSE_BOTH));
-        body.children(rows)
+        let advice = (plan.api_version == Some(4)).then(|| {
+            let line = note(ONE_STEADY.to_owned(), cx);
+            div().debug_selector(|| "power-advice".into()).child(line)
+        });
+        body.children(advice)
+            .children(rows)
             .child(
                 div()
                     .flex()

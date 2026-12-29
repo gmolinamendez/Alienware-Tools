@@ -79,11 +79,12 @@ Fans page offers to put it back, with control on.
   with control on.
 - One colour and brightness for the lights, on the Lighting page. The app asks first. It cannot
   read the old colours, so it cannot put them back. Change lights leaves the power button light as
-  it is. It includes the m16 R1's one-zone keyboard; other keyboards may not change.
+  it is. It includes the m16 R1's one-zone keyboard; other keyboards may not change. That keyboard
+  light was found in a separate live test, but changing it from the app was not tried yet.
 - Where the app knows the power button, as on the m16 R1, its colour: one for plugged in and one
-  for battery. It stays in the
-  laptop, is also used for charging, sleep and low battery, and the app asks every time. Nobody
-  has tried this on a real laptop yet.
+  for battery. It stays in the laptop, is also used for charging, sleep and low battery, and the
+  app asks every time. The button may change between the two colours; for one steady colour,
+  choose the same colour twice. Saving it has not been tried on a real laptop yet.
 - Saving settings and keeping profiles. "Use this profile" sets its power mode and its fan
   choice, not its other settings.
 

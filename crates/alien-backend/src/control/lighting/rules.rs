@@ -147,9 +147,13 @@ pub fn power_button_warning(
     let mut warning = "The laptop uses these colours for charging, sleep and low battery too. \
                        This is saved in the laptop and stays after a restart."
         .to_owned();
-    // While charging, the battery colour is the fourth action of a packet.
+    // Each state of APIv4 gets both colours in its list of actions
+    // (AlienRGB_SDK.cpp:657-694).
     if api_version == Some(4) {
-        warning.push_str(" While charging, the battery colour can look different on this laptop.");
+        warning.push_str(
+            " On this laptop the button may change between the two colours. For one steady \
+             colour, choose the same colour twice.",
+        );
     }
     Ok(warning)
 }

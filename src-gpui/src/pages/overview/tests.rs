@@ -93,6 +93,29 @@ fn tabbing_to_a_control_below_the_fold_scrolls_it_into_view(cx: &mut TestAppCont
     });
 }
 
+/// Title, tabs and status bar, which the page does not get.
+const BARS_HEIGHT: f32 = 112.;
+
+#[gpui_kit::test]
+fn the_closed_page_fits_a_full_screen_window(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::FourFans, cx);
+    cx.simulate_resize(size(px(1920.), px(1080. - BARS_HEIGHT)));
+    cx.run_until_parked();
+
+    page.read_with(cx, |page, _| {
+        assert!(!page.sensors_open);
+        assert_eq!(page.reveal.scroll.max_offset().y, px(0.));
+    });
+    assert!(cx.debug_bounds("sensor-list").is_none());
+
+    page.update(cx, |page, cx| {
+        page.sensors_open = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("sensor-list").is_some());
+}
+
 /// The mock, until told that the hardware tool is gone.
 struct Failing {
     mock: MockBackend,

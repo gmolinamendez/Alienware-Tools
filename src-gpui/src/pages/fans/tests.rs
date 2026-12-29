@@ -36,6 +36,26 @@ fn a_working_backend_gives_data(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_closed_sensor_list_keeps_the_sensors_that_drive_the_fan(cx: &mut TestAppContext) {
+    let (page, cx) = page(MockScenario::FourFans, cx);
+    page.update_in(cx, |page, window, cx| {
+        assert!(!page.sensors_open);
+        page.draft.set_active(10, true);
+        page.after_edit(Ok(()), window, cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("sensor-row-10").is_some());
+    assert!(cx.debug_bounds("sensor-row-0").is_none());
+
+    page.update(cx, |page, cx| {
+        page.sensors_open = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("sensor-row-0").is_some());
+}
+
+#[gpui_kit::test]
 fn no_fan_device_leaves_no_data(cx: &mut TestAppContext) {
     let (page, cx) = page(MockScenario::NoFanDevice, cx);
     page.update(cx, |page, _| {

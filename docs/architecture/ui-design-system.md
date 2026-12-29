@@ -349,18 +349,27 @@ still reports control.
 
 ```
 | tile CPU | tile GPU | tile Board | tile Fans |        row A
-| four choices                                 |        row B
-| temperature history (8 cols)   | cooling summary |    row C
-| lighting summary               | (4 cols)        |    row D
+| > Sensors: 11, hottest CPU at 72 °C          |        row B
+| four choices                                 |        row C
+| temperature history (8 cols)   | cooling summary |    row D
+| lighting summary               | (4 cols)        |    row E
 ```
 
 | | 1280 x 720 | 1920 x 1080 |
 |---|---|---|
-| Row A | 4 tiles 303 x 132 | 4 tiles 456 x 176 |
-| Row C and D left | width 828 | width 1240 |
+| Row A | 4 tiles 303 x 108 | 4 tiles 456 x 108 |
+| Row D and E left | width 828 | width 1240 |
 | Right column | 408 wide | 616 wide |
+| History plot | 173 high | 173 or more: what the window has left |
 
-The four choices come second because they matter most; the page scrolls.
+With the sensor list closed, the page fits 1920 x 1080. At 1280 x 720 the history and cooling
+cards start below the fold and the page scrolls.
+
+**Sensor list.** One button, closed at first: "Sensors: 11, hottest CPU at 72 °C", with an arrow
+that points right when closed and down when open; a screen reader hears expanded or collapsed. Open,
+it lists every sensor, hottest first, name left and temperature right, in 2, 3 or 4 columns by
+window width. A sensor without a reading says "No reading" and comes last. Whether it is open is
+kept while the app runs.
 
 The "Power mode" card holds the four choices of the Fans tab (section 4.2), with the same one
 confirmation and result line. Under the cards, "Now:" names the mode the computer is in, also when
@@ -397,6 +406,10 @@ count; lights on/off, brightness and effects once they can be read. Both link to
 The point table is horizontal: a 72 wide label column ("°C", "%"), then one 56 wide column per
 point with two 28 high number inputs and a remove button in a 24 high footer. It scrolls
 sideways and keeps the selected point visible.
+
+**Sensor list.** Closed at first: the count, the hottest sensor, and only the sensors that drive the
+selected fan. Open, all sensors, in the order the computer gives them, so that a tick box never
+moves.
 
 **Power mode list.** Names follow the raw firmware ID, never the list position. See
 [power-modes.md](power-modes.md) for the ID table and what is not yet proven on the owner's PC.

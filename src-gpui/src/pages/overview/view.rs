@@ -17,20 +17,12 @@ use crate::components::metric_tile::{Metric, metric_tile};
 use crate::service::{self, Request};
 use crate::theme::{self, size::*};
 
-/// Heights of the design at 1280x720 and, when wide, at 1920x1080.
-struct Heights {
-    tile: Pixels,
-    plot: Pixels,
-}
-
-const NORMAL: Heights = Heights {
-    tile: px(104.),
-    plot: px(173.),
-};
-const WIDE: Heights = Heights {
-    tile: px(176.),
-    plot: px(399.),
-};
+const TILE_HEIGHT: Pixels = px(104.);
+/// The history plot below the legend takes what a tall window has left.
+const MIN_PLOT_HEIGHT: Pixels = px(173.);
+const MAX_PLOT_HEIGHT: Pixels = px(399.);
+/// Window height that is not the plot, with the list of sensors closed.
+const AROUND_PLOT: Pixels = px(880.);
 
 const NEEDS_ADMINISTRATOR: &str = "Fan data needs administrator";
 const NO_FANS: &str = "No supported fan hardware";
@@ -40,20 +32,23 @@ const NO_READING: &str = "No reading";
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let wide = window.viewport_size().width >= WIDE_WINDOW;
-        let (heights, padding, gap) = if wide {
-            (&WIDE, SPACE_5, SPACE_4)
+        let (padding, gap) = if wide {
+            (SPACE_5, SPACE_4)
         } else {
-            (&NORMAL, SPACE_4, SPACE_3)
+            (SPACE_4, SPACE_3)
         };
+        let plot =
+            (window.viewport_size().height - AROUND_PLOT).clamp(MIN_PLOT_HEIGHT, MAX_PLOT_HEIGHT);
         let banner = self.problem_banner(cx);
         // A banner takes its height from the history plot.
         let plot = if banner.is_some() {
-            heights.plot - BANNER_HEIGHT
+            plot - BANNER_HEIGHT
         } else {
-            heights.plot
+            plot
         };
-        let tiles = self.tiles(heights.tile, gap, cx);
+        let tiles = self.tiles(TILE_HEIGHT, gap, cx);
         let tiles = self.reveal.block("reveal-tiles", window, cx).child(tiles);
+        let sensors = self.sensor_section(window, cx);
         let mode = self.power_mode(cx);
         let mode = self.reveal.block("reveal-mode", window, cx).child(mode);
         let content = div()
@@ -67,6 +62,7 @@ impl Render for Page {
             .flex_col()
             .gap(gap)
             .child(tiles)
+            .children(sensors)
             .child(mode)
             .child(self.middle_rows(plot, gap, window, cx));
         div()

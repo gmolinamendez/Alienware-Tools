@@ -12,6 +12,8 @@ use crate::components::button::secondary_button;
 use crate::components::card::{CardState, card};
 use crate::components::explain::explain;
 use crate::components::explanations::{fans as texts, overview};
+use crate::components::section::section_header;
+use crate::pages::sensors::hottest;
 use crate::theme::size::*;
 
 impl Page {
@@ -64,13 +66,17 @@ impl Page {
             let message = "No temperature sensors".into();
             return card("Sensors", CardState::Empty(message), cx).into_any_element();
         }
+        // Closed, only the sensors that drive this fan stay. The order never
+        // changes, so that a tick cannot land on another sensor.
         let rows: Vec<_> = sensors
             .iter()
             .enumerate()
+            .filter(|&(index, _)| self.sensors_open || self.draft.is_active(index))
             .map(|(index, sensor)| {
                 let row = self.sensor_row(index, sensor, cx);
                 self.reveal
                     .block(("sensor-row", index), window, cx)
+                    .debug_selector(move || format!("sensor-row-{index}"))
                     .child(row)
             })
             .collect();
@@ -81,10 +87,28 @@ impl Page {
                 .text_color(cx.theme().muted_foreground)
                 .child("Switched-off curves are not saved.")
         });
+        let label = format!("Sensors: {}", sensors.len());
+        let header = section_header("sensors", label.clone(), self.sensors_open, cx).on_click(
+            cx.listener(|page, _, _, cx| {
+                page.sensors_open = !page.sensors_open;
+                cx.notify();
+            }),
+        );
+        let header = explain(("sensors", 0usize), label, texts::SENSOR_LIST, header);
+        let header = self
+            .reveal
+            .block("sensors-header", window, cx)
+            .child(header);
+        let summary = div()
+            .text_size(TYPE_LABEL)
+            .text_color(cx.theme().muted_foreground)
+            .child(capitalized(hottest(sensors)));
         let body = div()
             .flex()
             .flex_col()
             .gap(SPACE_2)
+            .child(header)
+            .child(summary)
             .children(rows)
             .children(dropped);
         card("Sensors", CardState::Ready(body.into_any_element()), cx).into_any_element()
@@ -148,6 +172,14 @@ impl Page {
             .child(title.child(dot).child(drives))
             .child(detail)
     }
+}
+
+/// The words stand on a line of their own here.
+fn capitalized(mut words: String) -> String {
+    if let Some(first) = words.get_mut(0..1) {
+        first.make_ascii_uppercase();
+    }
+    words
 }
 
 fn degrees(value: Option<f32>) -> String {

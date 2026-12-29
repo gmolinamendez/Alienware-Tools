@@ -1,18 +1,19 @@
 //! The line under the cards: how the latest press went.
 
-use gpui_kit::App;
+use gpui_kit::{App, SharedString};
 
 use super::{ChoicePanel, request_for};
 use crate::components::simple_choices::SimpleChoice;
 use crate::control_ui::{written, written_as};
-use crate::service::{self, Control, Phase, Setting, WriteOutcome};
+use crate::service::{self, Control, FullGaming, PartResult, Phase, Setting, WriteOutcome};
 
 /// What a press on `choice` writes.
 fn setting_of(choice: SimpleChoice) -> Option<Setting> {
     match choice {
         SimpleChoice::Quiet | SimpleChoice::Balanced => Some(Setting::PowerMode),
         SimpleChoice::MaximumFans => Some(Setting::Curves),
-        SimpleChoice::Custom => None,
+        // It has its own result, part by part.
+        SimpleChoice::FullGaming | SimpleChoice::Custom => None,
     }
 }
 
@@ -25,6 +26,29 @@ pub(super) fn held_back(phase: Phase) -> Option<&'static str> {
         Phase::Starting => Some("Control is turning on."),
         Phase::Stopping => Some("Control is turning off."),
         Phase::Off | Phase::On => None,
+    }
+}
+
+/// How a Full Gaming press went, and whether no part of it went wrong.
+pub(super) fn gaming_result(last: &FullGaming) -> (String, bool) {
+    let parts = [
+        ("Fan curves", &last.curves),
+        ("CPU boost", &last.cpu_boost),
+        ("G-Mode", &last.g_mode),
+    ];
+    let problems: Vec<String> = parts
+        .into_iter()
+        .filter_map(|(part, result)| match result {
+            PartResult::Skipped(why) => Some(format!("{part} not changed. {why}")),
+            PartResult::Failed(why) => Some(format!("{part} failed. {why}")),
+            PartResult::Done | PartResult::Nothing => None,
+        })
+        .collect();
+    let name = SimpleChoice::FullGaming.name();
+    if problems.is_empty() {
+        (format!("{name} applied."), true)
+    } else {
+        (format!("{name}: {}", problems.join(" ")), false)
     }
 }
 
@@ -65,6 +89,15 @@ impl ChoicePanel {
         cx: &App,
     ) -> Option<(String, bool)> {
         let name = choice.name();
+        if choice == SimpleChoice::FullGaming {
+            let service = service::state(cx);
+            let service = service.read(cx);
+            if !service.full_gaming_running()
+                && let Some(last) = service.last_full_gaming()
+            {
+                return Some(gaming_result(last));
+            }
+        }
         let write = control
             .last_write()
             .filter(|write| Some(write.setting) == setting_of(choice));
@@ -80,7 +113,9 @@ impl ChoicePanel {
         // Curves answer with their first step, and leaving them takes one too.
         let curves_busy = control.curves_running()
             && (choice != SimpleChoice::MaximumFans || !control.curves_confirmed());
-        if self.presses.read(cx).pending.is_some() || control.in_flight() || curves_busy {
+        let gaming = service::state(cx).read(cx).full_gaming_running();
+        let waiting = self.presses.read(cx).pending.is_some() || gaming;
+        if waiting || control.in_flight() || curves_busy {
             // Shown in the plain colour; `worth_saying` needs control on or a
             // failure, and control may still be coming on.
             return Some((format!("Applying {name}…"), control.phase() != Phase::On));
@@ -89,6 +124,7 @@ impl ChoicePanel {
         let refusal = || request_for(choice, cx)?.err();
         let why = control
             .start_problem()
+            .map(|problem| SharedString::from(problem.to_owned()))
             .or_else(refusal)
             .map_or_else(String::new, |problem| format!(" {problem}"));
         Some((format!("{name} was not applied.{why}"), false))
@@ -108,6 +144,20 @@ mod tests {
         assert!(held_back(Phase::Stopping).is_some());
         assert_eq!(held_back(Phase::Off), None);
         assert_eq!(held_back(Phase::On), None);
+    }
+
+    #[test]
+    fn full_gaming_names_only_the_parts_that_went_wrong() {
+        let mut last = FullGaming {
+            curves: PartResult::Nothing,
+            cpu_boost: PartResult::Done,
+            g_mode: PartResult::Done,
+        };
+        assert_eq!(gaming_result(&last), ("Full Gaming applied.".into(), true));
+
+        last.cpu_boost = PartResult::Failed("Not sent.".into());
+        let said = "Full Gaming: CPU boost failed. Not sent.";
+        assert_eq!(gaming_result(&last), (said.into(), false));
     }
 
     #[test]

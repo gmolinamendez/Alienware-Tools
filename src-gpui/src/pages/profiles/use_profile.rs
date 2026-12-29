@@ -15,7 +15,9 @@ use crate::components::button::secondary_button;
 use crate::components::confirm::{Confirmation, confirm};
 use crate::components::explain::explain;
 use crate::components::explanations::profiles as texts;
-use crate::service::{self, Forecast, Phase, ProfileApply, Request};
+use crate::service::{
+    self, FULL_GAMING_CPU_NOTE, Forecast, PartForecast, Phase, ProfileApply, Request,
+};
 
 const USE: &str = "Use this profile";
 /// The same promise the Fans cards make when they turn control on.
@@ -104,8 +106,12 @@ impl Page {
         let parts = [
             confirm_line("Power mode", &forecast.power_mode),
             confirm_line("Fans", &forecast.fans),
+            confirm_line("CPU boost", &forecast.cpu_boost),
         ];
         let mut changes: Vec<SharedString> = parts.into_iter().flatten().map(Into::into).collect();
+        if matches!(forecast.cpu_boost, PartForecast::Write(_)) {
+            changes.push(FULL_GAMING_CPU_NOTE.into());
+        }
         let (title, action) = if on {
             (format!("Use {name}?"), format!("Use {name}"))
         } else {
@@ -189,6 +195,7 @@ fn result_lines(last: &ProfileApply) -> Vec<(String, bool)> {
     let parts = [
         result_line("Power mode", &last.power_mode),
         result_line("Fans", &last.fans),
+        result_line("CPU boost", &last.cpu_boost),
     ];
     parts.into_iter().flatten().collect()
 }

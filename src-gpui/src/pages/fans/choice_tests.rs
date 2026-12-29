@@ -190,7 +190,10 @@ fn maximum_fans_is_refused_when_no_sensor_reads(cx: &mut TestAppContext) {
         request_for(SimpleChoice::MaximumFans, cx)?.err()
     });
 
-    assert_eq!(refused, Some("No temperature sensor has a reading."));
+    assert_eq!(
+        refused.as_deref(),
+        Some("No temperature sensor has a reading.")
+    );
 }
 
 #[gpui_kit::test]
@@ -267,10 +270,13 @@ fn every_card_is_reached_and_pressed_with_the_keyboard(cx: &mut TestAppContext) 
     enter_on(2, cx);
     assert!(asking(cx), "Balanced");
     close(cx);
+    // Full Gaming is refused by the service for now, so it asks nothing.
     enter_on(3, cx);
+    assert!(!asking(cx), "Full Gaming");
+    enter_on(4, cx);
     assert!(asking(cx), "Maximum fans");
     close(cx);
-    enter_on(4, cx);
+    enter_on(5, cx);
     assert!(page.update(cx, |page, cx| page.custom_open(cx)), "Custom");
 }
 
@@ -525,10 +531,15 @@ fn all_four_cards_work_at_the_first_start_of_a_measured_model(cx: &mut TestAppCo
     let (page, cx) = open(cx);
 
     let refused = page.update(cx, |_, cx| {
-        SimpleChoice::ALL.map(|choice| request_for(choice, cx)?.err())
+        // Full Gaming has its own rule for when it is offered.
+        SimpleChoice::ALL
+            .into_iter()
+            .filter(|&choice| choice != SimpleChoice::FullGaming)
+            .filter_map(|choice| request_for(choice, cx)?.err())
+            .collect::<Vec<_>>()
     });
     assert!(page.update(cx, |page, _| page.data.is_some()));
-    assert_eq!(refused, [None; 4]);
+    assert!(refused.is_empty(), "{refused:?}");
     pick(&page, SimpleChoice::MaximumFans, cx);
     press("tab enter", cx);
     assert!(!asking(cx), "a second confirmation");
@@ -544,7 +555,12 @@ fn unknown_modes_give_one_hint_and_no_card_repeats_it(cx: &mut TestAppContext) {
     let (_, cx) = open(cx);
 
     assert!(cx.debug_bounds("modes-hint").is_some());
-    assert!(cx.debug_bounds("card-reason").is_none());
+    // Only Full Gaming may give a reason of its own.
+    let own_reason = cx.update(|_, cx| {
+        let service = service::state(cx);
+        service.read(cx).full_gaming_refusal().is_some()
+    });
+    assert_eq!(cx.debug_bounds("card-reason").is_some(), own_reason);
     assert!(cx.debug_bounds("card-note").is_none(), "no curve is saved");
 }
 

@@ -73,6 +73,9 @@ pub mod choices {
         "Asks the computer to keep fan noise low. Heavy work can take longer. You confirm first.";
     pub const BALANCED: &str =
         "The everyday setting: the computer decides how fast the fans spin. You confirm first.";
+    pub const FULL_GAMING: &str = "Turns G-Mode on, runs the fans at the highest speed and sets \
+                                   the CPU boost to Aggressive. Choosing another button puts the \
+                                   old CPU setting back. You confirm first.";
     pub const MAXIMUM_FANS: &str = "Holds every fan at full speed until you pick something else \
                                     or turn control off. Loud. You confirm first.";
     pub const CUSTOM: &str = "Goes to the detailed settings. That alone changes nothing.";

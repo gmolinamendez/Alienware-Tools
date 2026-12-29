@@ -210,7 +210,6 @@ fn lights_chosen_in_the_app_cannot_be_power_buttons() -> TestResult {
             api_version: Some(4),
             lights: vec![light(0, false), light(1, true)],
         }],
-        keyboard_not_found: false,
         names_unchecked: false,
         zones: Vec::new(),
     };

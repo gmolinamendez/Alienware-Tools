@@ -66,7 +66,6 @@ fn a_refusal_names_the_connected_device_that_refuses() {
             ..device(api_version)
         }],
         zones: Vec::new(),
-        keyboard_not_found: false,
         names_unchecked: false,
     };
     let chain = ChainDraft::default();
@@ -86,7 +85,6 @@ fn only_connected_power_button_lights_are_offered() {
     let inventory = |api_version| LightingInventory {
         devices: vec![device(api_version)],
         zones: Vec::new(),
-        keyboard_not_found: false,
         names_unchecked: false,
     };
 

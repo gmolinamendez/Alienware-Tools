@@ -3,6 +3,8 @@ use std::sync::Arc;
 use alien_backend::{MockBackend, MockScenario};
 use alien_core::{AppConfig, Profile, ProfileLights};
 use alien_store::Store;
+use gpui_kit::AppContext as _;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::{Entity, TestAppContext, VisualTestContext, px, size};
 
 use super::choice::marked;
@@ -11,7 +13,7 @@ use super::hardware::Hardware;
 use super::menus::stored as stored_mode;
 use super::{Page, Source};
 use crate::components::simple_choices::SimpleChoice;
-use crate::service::{self, Request};
+use crate::service::{self, PartResult, Request};
 
 /// The library, the theme and a service that saves nowhere unless given a
 /// store.
@@ -356,6 +358,91 @@ fn a_closed_custom_stays_closed_while_the_profile_is_edited(cx: &mut TestAppCont
         page.select("Gaming".into(), window, cx);
         assert!(page.custom_open);
     });
+}
+
+#[gpui_kit::test]
+fn own_curves_are_deleted_only_after_asking(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        start(None, cx);
+        load_sample(cx);
+    });
+    let mut page = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|cx| Page::new(window, cx));
+        page = Some(view.clone());
+        gpui_kit::component::Root::new(view, window, cx)
+    });
+    cx.run_until_parked();
+    let Some(page) = page else {
+        panic!("no page");
+    };
+
+    page.update_in(cx, |page, window, cx| {
+        page.select("Gaming".into(), window, cx);
+        page.ask_to_drop_curves(window, cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.update(|window, cx| window.has_active_dialog(cx)));
+    page.update(cx, |page, cx| {
+        assert_eq!(kept(page), (Some(SimpleChoice::Custom), Some(160), 2));
+
+        page.drop_curves(cx);
+        assert_eq!(kept(page), (Some(SimpleChoice::Custom), Some(160), 0));
+    });
+}
+
+#[gpui_kit::test]
+fn a_locked_profile_asks_and_sends_nothing(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        start(None, cx);
+        load_sample(cx);
+    });
+    let mut page = None;
+    let (_, cx) = cx.add_window_view(|window, cx| {
+        let view = cx.new(|cx| Page::new(window, cx));
+        page = Some(view.clone());
+        gpui_kit::component::Root::new(view, window, cx)
+    });
+    cx.run_until_parked();
+    let Some(page) = page else {
+        panic!("no page");
+    };
+
+    page.update_in(cx, |page, window, cx| page.press_use(window, cx));
+    cx.run_until_parked();
+
+    assert!(!cx.update(|window, cx| window.has_active_dialog(cx)));
+}
+
+#[gpui_kit::test]
+fn a_confirmed_profile_turns_control_on_and_is_used(cx: &mut TestAppContext) {
+    let (page, cx) = page(cx);
+    cx.update(|_, cx| service::single_copy_held(cx));
+    // A named mode can be kept once each power mode has been used.
+    let learn = [
+        Request::EnableControl,
+        Request::ApplyPowerMode { index: 3 },
+        Request::ApplyPowerMode { index: 1 },
+        Request::DisableControl,
+    ];
+    for request in learn {
+        cx.update(|_, cx| service::send(request, cx));
+        cx.run_until_parked();
+    }
+
+    page.update(cx, |page, cx| {
+        page.pick_choice(SimpleChoice::Quiet, cx);
+    });
+    cx.run_until_parked();
+    page.update(cx, |page, cx| page.confirmed_use("Default".into(), cx));
+    cx.run_until_parked();
+
+    let used = cx.update(|_, cx| {
+        let service = service::state(cx);
+        let last = service.read(cx).last_profile_apply();
+        last.map(|last| (last.name.clone(), last.power_mode.clone()))
+    });
+    assert_eq!(used, Some(("Default".into(), PartResult::Done)));
 }
 
 #[gpui_kit::test]

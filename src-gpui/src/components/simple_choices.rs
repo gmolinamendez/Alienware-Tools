@@ -18,6 +18,8 @@ const CARD_WIDTH: Pixels = px(220.);
 /// Room for the name, two lines of text and three of a reason.
 const CARD_HEIGHT: Pixels = px(132.);
 const NAME_SIZE: Pixels = px(18.);
+/// How the hover of a choice that writes ends.
+const CONFIRMS: &str = " You confirm first.";
 
 /// The firmware's codes for the two named power modes.
 pub const QUIET: u8 = 163;
@@ -79,6 +81,15 @@ impl SimpleChoice {
         }
     }
 
+    /// A locked card asks nothing, so its hover must not promise a question.
+    fn hover_text(self, locked: bool) -> &'static str {
+        let text = self.explanation();
+        match text.strip_suffix(CONFIRMS) {
+            Some(without) if locked => without,
+            _ => text,
+        }
+    }
+
     fn icon(self) -> IconName {
         match self {
             Self::Quiet => IconName::Leaf,
@@ -125,10 +136,11 @@ pub fn simple_choices(
     on_pick: impl Fn(SimpleChoice, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> impl IntoElement {
-    let cards = cards(Marks::InForce, shown, blocked, custom_note, on_pick, cx);
+    let cards = cards(Marks::InForce, shown, &blocked, custom_note, on_pick, cx);
     choice_row(cards.map(|(choice, card)| {
         let id = ("explain-choice", choice as usize);
-        explain(id, choice.name(), choice.explanation(), card)
+        let text = choice.hover_text(blocked(choice).is_some());
+        explain(id, choice.name(), text, card)
     }))
 }
 
@@ -230,4 +242,21 @@ fn card(
         .when(chosen, |card| card.border_2().border_color(theme.primary))
         .accessibility_label(spoken.into_iter().flatten().collect::<Vec<_>>().join(", "))
         .child(content)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SimpleChoice;
+
+    #[test]
+    fn a_locked_card_does_not_promise_a_question() {
+        for choice in [
+            SimpleChoice::Quiet,
+            SimpleChoice::Balanced,
+            SimpleChoice::MaximumFans,
+        ] {
+            assert!(choice.hover_text(false).ends_with("You confirm first."));
+            assert!(!choice.hover_text(true).contains("confirm"));
+        }
+    }
 }

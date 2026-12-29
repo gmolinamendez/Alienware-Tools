@@ -31,6 +31,15 @@ pub(super) fn shared(cx: &mut App) -> Entity<Presses> {
     presses
 }
 
+/// Something else is writing now, so the line under the cards is no longer
+/// about the card pressed before it.
+pub(crate) fn forget(cx: &mut App) {
+    shared(cx).update(cx, |presses, cx| {
+        presses.pressed = None;
+        cx.notify();
+    });
+}
+
 impl Presses {
     fn new(cx: &mut Context<Self>) -> Self {
         let service = service::state(cx);

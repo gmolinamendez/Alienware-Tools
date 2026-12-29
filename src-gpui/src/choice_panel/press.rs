@@ -2,7 +2,7 @@
 
 use gpui_kit::{App, Context, SharedString, Window};
 
-use super::presses::Presses;
+use super::presses::{Presses, shared};
 use super::{ChoicePanel, Custom, request_for};
 use crate::app::ShowFans;
 use crate::components::confirm::{Confirmation, confirm};
@@ -75,6 +75,18 @@ impl ChoicePanel {
         };
         confirm(confirmation, apply, window, cx);
     }
+}
+
+/// A choice made without a panel or a question, such as from the tray. Only
+/// with control on; turning it on is always asked about, through `pick`.
+#[allow(dead_code)]
+pub(crate) fn apply_now(choice: SimpleChoice, cx: &mut App) {
+    let service = service::state(cx);
+    let control = service.read(cx).control();
+    if control.phase() != Phase::On || control.in_flight() {
+        return;
+    }
+    shared(cx).update(cx, |presses, cx| presses.confirmed(choice, true, cx));
 }
 
 impl Presses {

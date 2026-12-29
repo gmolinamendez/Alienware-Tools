@@ -61,6 +61,25 @@ Test-Case 'no secret is refused' $false -key ''
 Test-Case 'no public key is refused' $false -public (Join-Path $folder 'missing.hex')
 Test-Case 'another number than the built one is refused' $false -preview '4'
 
+# As release.yml calls it: Windows PowerShell, -File and no -PublicKey, so that the script's own
+# default is used. It runs from a copy that holds the made-up public key.
+$tree = Join-Path $folder 'tree'
+$package = Join-Path $tree 'scripts\package'
+New-Item -ItemType Directory -Path $package, (Join-Path $tree 'dist'), (Join-Path $tree 'crates\alien-update') | Out-Null
+Copy-Item -LiteralPath $sign, (Join-Path $PSScriptRoot '..\package\common.ps1') -Destination $package
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\..\Cargo.toml') -Destination $tree
+Copy-Item -LiteralPath $setup, $number -Destination (Join-Path $tree 'dist')
+Copy-Item -LiteralPath $mine.Public -Destination (Join-Path $tree 'crates\alien-update\release-key.hex')
+$env:UPDATE_SIGNING_KEY = $mine.Private
+$ErrorActionPreference = 'Continue'
+Push-Location -LiteralPath $tree
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/package/sign-update.ps1 -Setup dist/alienware-tools-setup.exe -NumberFile dist/preview-number.txt -PreviewNumber '3' -OutputFolder signed *> $null
+$exit = $LASTEXITCODE
+Pop-Location
+$ErrorActionPreference = 'Stop'
+if ($exit -eq 0) { Write-Host 'ok   as the workflow calls it, a release is signed' }
+else { Write-Host "FAIL as the workflow calls it (exit $exit)"; $failures++ }
+
 Remove-Item Env:\UPDATE_SIGNING_KEY -ErrorAction SilentlyContinue
 [IO.Directory]::Delete($folder, $true)
 if ($failures) { Write-Host "$failures failed"; exit 1 }

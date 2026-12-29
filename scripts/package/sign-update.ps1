@@ -8,14 +8,18 @@ param(
     [Parameter(Mandatory)][string]$NumberFile,
     [Parameter(Mandatory)][string]$PreviewNumber,
     [Parameter(Mandatory)][string]$OutputFolder,
-    # For tests: a made-up public key.
-    [string]$PublicKey = (Join-Path $PSScriptRoot '..\..\crates\alien-update\release-key.hex'),
+    # For tests: a made-up public key. Without it, the one in the app.
+    [string]$PublicKey,
     [string]$OpenSsl = (Join-Path $env:ProgramFiles 'Git\usr\bin\openssl.exe')
 )
 
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
+# Not a default in param(): Windows PowerShell leaves $PSScriptRoot empty there under -File.
+if (-not $PSBoundParameters.ContainsKey('PublicKey')) {
+    $PublicKey = Join-Path $PSScriptRoot '..\..\crates\alien-update\release-key.hex'
+}
 
 if ($PreviewNumber -notmatch '^[1-9][0-9]{0,3}$') { throw 'the preview number must be a whole number from 1.' }
 if ((Get-Content -Raw -LiteralPath $NumberFile).Trim() -cne $PreviewNumber) { throw 'the package was built with another preview number.' }

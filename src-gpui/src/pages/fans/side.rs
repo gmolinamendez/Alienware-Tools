@@ -13,7 +13,7 @@ use crate::components::card::{CardState, card};
 use crate::components::explain::explain;
 use crate::components::explanations::{fans as texts, overview};
 use crate::components::section::{section_frame, section_header};
-use crate::pages::sensors::hottest;
+use crate::pages::sensors::{hottest, shown_degrees};
 use crate::theme::size::*;
 
 impl Page {
@@ -103,6 +103,8 @@ impl Page {
             .px(SPACE_3)
             .text_size(TYPE_LABEL)
             .text_color(cx.theme().muted_foreground)
+            // One line: a long name must not push the tick boxes down.
+            .truncate()
             .child(capitalized(hottest(sensors)));
         let body = div()
             .flex()
@@ -126,7 +128,7 @@ impl Page {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let maximum = self.maxima.get(index).copied().flatten();
-        let reading = match sensor.degrees() {
+        let reading = match shown_degrees(sensor) {
             Some(now) => format!("{} · max {}", degrees(Some(now)), degrees(maximum)),
             None => "No reading".to_owned(),
         };

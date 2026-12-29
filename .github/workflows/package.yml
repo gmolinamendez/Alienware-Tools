@@ -45,9 +45,25 @@ jobs:
       # Checks the SHA-256 of the vendor tools and the contents and manifest of the package.
       - name: Build the package
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package/package.ps1
+      # Installs, reinstalls and removes on this computer, which is thrown away afterwards.
+      - name: Try the setup program
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package/test-setup.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: alienware-tools-preview
-          path: target/package/alienware-tools-preview.zip
+          path: |
+            target/package/alienware-tools-setup.exe
+            target/package/alienware-tools-preview.zip
           if-no-files-found: error
+          retention-days: 14
+      # Pictures for review. A screen that cannot be captured does not fail the build.
+      - name: Picture the setup pages
+        continue-on-error: true
+        timeout-minutes: 5
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package/screenshot-setup.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: setup-screens
+          path: target/package/screens
+          if-no-files-found: warn
           retention-days: 14

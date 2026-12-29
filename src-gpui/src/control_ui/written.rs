@@ -55,6 +55,9 @@ fn failed(setting: Setting, error: &BackendError) -> String {
     let maybe_sent = setting == Setting::CpuBoost;
     match error {
         BackendError::ControlOff => "Cooling control is off.".into(),
+        BackendError::NotRecorded => {
+            "The old CPU boost mode could not be saved, so nothing was changed.".into()
+        }
         BackendError::GModeOn => "Turn G-Mode off first.".into(),
         BackendError::GModeNeedsKeyboard => {
             "Turn G-Mode off with the G-Mode key on the keyboard.".into()

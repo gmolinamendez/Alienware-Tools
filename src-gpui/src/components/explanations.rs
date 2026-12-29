@@ -30,8 +30,9 @@ pub mod overview {
         "Recent temperatures of each sensor. Use it to see if heat is rising or falling.";
     pub const G_MODE: &str =
         "The computer's maximum setting: fans at full speed and faster performance. It is loud.";
-    pub const FAN: &str = "How fast this fan spins. A percentage compares it with the highest \
-                           speed the computer reports, and can pass 100.";
+    pub const FAN: &str = "How fast this fan spins. The BIOS lists a lower speed than these \
+                           fans can reach, so full speed can read above it. The app never asks \
+                           for more than 100 % fan power.";
     pub const LIGHT_DEVICES: &str =
         "How many lighting devices the app found. One device can hold many lights.";
     pub const OPEN_FANS: &str = "Goes to the Fans page. Nothing on the computer changes.";
@@ -63,6 +64,18 @@ pub fn power_mode(raw: u8) -> &'static str {
         }
         _ => "The app has no information on how loud, fast or hot this level is.",
     }
+}
+
+/// For the four big choices: more than the sentence on each card says. They
+/// are read on the Fans page and on Overview.
+pub mod choices {
+    pub const QUIET: &str =
+        "Asks the computer to keep fan noise low. Heavy work can take longer. You confirm first.";
+    pub const BALANCED: &str =
+        "The everyday setting: the computer decides how fast the fans spin. You confirm first.";
+    pub const MAXIMUM_FANS: &str = "Holds every fan at full speed until you pick something else \
+                                    or turn control off. Loud. You confirm first.";
+    pub const CUSTOM: &str = "Goes to the detailed settings. That alone changes nothing.";
 }
 
 /// For the Fans page, design section 4.2.

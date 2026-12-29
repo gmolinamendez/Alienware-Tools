@@ -7,6 +7,7 @@
 //!
 //! [`Request::SaveConfig`]: super::Request::SaveConfig
 
+use super::save_words::save_problem;
 use super::{NameDraft, renamed};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -19,8 +20,9 @@ use gpui_kit::{AppContext as _, Context, Task};
 use super::{Operation, Phase, Service};
 
 const NO_FOLDER: &str =
-    "Windows gives no app data folder inside your profile, so nothing can be saved.";
-const NOT_MOVED: &str = "The old file could not be moved. Another program may have it open.";
+    "Your changes are not saved: Windows gives the app no folder to keep them in.";
+const NOT_MOVED: &str = "The old settings file could not be moved. Close programs that may be using \
+                         it, then try again.";
 /// How long after the last change the settings are saved.
 pub(super) const AUTOSAVE_DELAY: Duration = Duration::from_secs(1);
 
@@ -391,7 +393,7 @@ impl Service {
             Err(SaveError::ExistingFile(error)) => state.load_problem = Some(Arc::new(error)),
             Err(error) => {
                 state.failed = state.failed.max(Some(scope));
-                state.save_problem = Some(describe(&error));
+                state.save_problem = Some(save_problem(&error).to_owned());
             }
         }
         if let Some(scope) = state.save_next.take() {

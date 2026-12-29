@@ -57,7 +57,10 @@ impl ControlUi {
             Phase::Stopping => "Turning cooling control off.",
             Phase::StuckInManual { .. } => "Manual fan mode could not be left.",
         };
-        let problem = control.start_problem().map(str::to_owned);
+        let blocked = service.read(cx).turn_on_blocked();
+        let problem = blocked
+            .or_else(|| control.start_problem())
+            .map(str::to_owned);
         div()
             .w(WIDTH)
             .flex()
@@ -68,7 +71,7 @@ impl ControlUi {
             .when(phase == Phase::Off, |content| {
                 content.child(
                     secondary_button("enable-cooling", "Turn control on", cx)
-                        .disabled(busy)
+                        .disabled(busy || blocked.is_some())
                         .on_click(cx.listener(|ui, _, window, cx| {
                             ui.set_popover(false, cx);
                             enable::open(window, cx);

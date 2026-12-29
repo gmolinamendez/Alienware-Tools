@@ -414,14 +414,19 @@ could not be read.
 fastest and hottest. Ratings say "Estimated" until measured on this machine. An unknown ID has no
 rating. "Max" is G-Mode, shown as "Max (G-Mode)" and only if supported; it is not a separate mode.
 
-**Fan readings.** A fan reads "2400 RPM · 46 % of BIOS maximum". The percentage is speed
-relative to the maximum the BIOS reports and can exceed 100. It is not the boost value, and the
-interface never calls it calibrated. Without a maximum, show the RPM alone.
+**Fan readings.** A fan reads "2400 RPM · 46 % of listed speed". The percentage is speed
+relative to the maximum the BIOS lists. Fans can spin faster than that, so from 100 on a fan reads
+"8982 RPM · Full speed" and no percentage, and its explanation says why. It is not the boost value,
+and the interface never calls it calibrated. Without a maximum, show the RPM alone.
 
 **CPU boost mode** is a Windows power plan setting with one value plugged in and one on battery.
 It is read with `powercfg`, read back after a write, and turning control off puts the old values
 back unless something else changed them. Windows has values beyond the five offered; show one of
 those as it is, without offering it. The safety helper of 6.6 does not put it back after a crash.
+Before writing, the app saves the old values in `cpu-boost.json` in its data folder, and writes
+nothing if that fails. After a crash nothing is changed at startup: while the plan still holds what
+the app set, the Processor card says so and offers one button that puts the old mode back, with
+control on.
 A write runs beside the other control requests, so a slow `powercfg` never holds up turning control
 off.
 
@@ -509,7 +514,7 @@ Tabs are never hidden. A missing capability shows an empty state in place.
 
 | State | Overview | Fans | Lighting | Profiles | Settings |
 |---|---|---|---|---|---|
-| Loading (probing) | skeleton tiles; "Monitoring is off" if it is off | skeleton lists and plot | skeleton grid | skeleton list | renders at once |
+| Loading (probing) | skeleton tiles; if monitoring is off, one banner with "Open Settings" and "No reading" in the cards | skeleton lists and plot | skeleton grid | skeleton list | renders at once |
 | Empty | "No history yet" | No curve: "Select a sensor to create a curve" | No zones: "Add a zone" | only Default: hint to add one | n/a |
 | Read error | last values with their age, a gap in the chart; "--" plus Retry before the first reading | banner, last values marked stale | banner, preview frozen | inline error | row error |
 | Backend unavailable | banner "Hardware tool not found" | read and write disabled | same | profiles still editable | hardware rows disabled |

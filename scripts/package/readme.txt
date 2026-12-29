@@ -3,11 +3,31 @@ Alienware Tools (preview)
 
 An unofficial project, not from Dell. This is a test version.
 
+Install
+-------
+1. Double-click alienware-tools-setup.exe.
+2. The program is not signed, so Windows may show "Windows protected your PC", unknown publisher.
+   Click "More info", then "Run anyway", only for the file from the project's download page.
+3. Windows asks whether to allow changes, from an unknown publisher. Click Yes.
+4. Press Install. On the last page leave "Open Alienware Tools" ticked and press Finish.
+
+You should see the app window, with "Read-only" at the bottom right. Later, open it from the Start
+menu: "Alienware Tools (preview)". Nothing is set to start with Windows.
+
+To compare the download first: open the Downloads folder, right-click an empty space, choose "Open
+in Terminal", paste this line and press Enter. The result must be the SHA-256 on the download page
+(capital and small letters do not matter):
+
+    (Get-FileHash .\alienware-tools-setup.exe).Hash
+
 IMPORTANT
 ---------
-Use it for testing with you at the computer, not for everyday fan control. The helper that gives
-the fans back after a crash is not in yet. If the app crashes or is killed while Maximum fans or
-fan curves run: open the old AlienFan app at once, or restart the computer.
+Use it for testing with you at the computer, not for everyday fan control.
+
+If the app crashes or is killed while Maximum fans or fan curves run, a small helper gives the fans
+back. It has been tried only with made-up data. If the fans do not calm down within a minute: open
+the old AlienFan app, or restart the computer. In Task Manager never use "End process tree" on this
+app, because that ends the helper too.
 
 Turn control off before you close the lid or let the computer sleep.
 
@@ -19,35 +39,8 @@ What works
 Reading temperatures, fan speeds and the power mode. After you turn control on: Quiet, Balanced,
 Maximum fans, the other power modes, and your own fan curves. A profile can be kept, but not used.
 The processor boost mode can be changed, and, with Overclocking controls on in Settings, the
-temperature limit and the memory profile. The last two stay when control is turned off.
-
-Install
--------
-If you did not compare the SHA-256 of the zip with the one on the download page, do that first:
-open the Downloads folder, right-click an empty space, choose "Open in Terminal", paste this line
-and press Enter:
-
-    (Get-FileHash .\alienware-tools-preview.zip).Hash
-
-Capital and small letters do not matter. If it differs, stop and delete the download.
-
-1. Right-click the Start button, choose "Terminal (Admin)" and click Yes.
-   You should see a window whose title says Administrator.
-2. Paste this line and press Enter:
-
-    cd "$HOME\Downloads\alienware-tools-preview\Alienware Tools"
-
-   The line should now end in  Alienware Tools>
-3. Paste this line and press Enter:
-
-    powershell -ExecutionPolicy Bypass -File .\install.ps1
-
-   You should see "Installed to C:\Program Files\Alienware Tools" and "DONE". Close the window.
-   You are done.
-
-Red text at step 2 or 3? Nothing was installed. If the folder is not in Downloads: open the folder
-that holds this file, click the empty part of the address bar and press Ctrl+C. In the
-administrator window type  cd "  then press Ctrl+V, type  "  and press Enter. Then do step 3.
+temperature limit and the memory profile. The last two stay when control is turned off. After a
+crash the boost mode is not put back.
 
 Before every start
 ------------------
@@ -58,16 +51,6 @@ Two programs must not control the fans at the same time.
    disappear.
 4. If AlienRGB Control is open, choose "Exit" there too.
 
-Start
------
-1. Open the Start menu and click "Alienware Tools (preview)".
-2. The program is not signed, so Windows may show "Windows protected your PC", unknown publisher.
-   Only if the SHA-256 matched: click "More info", then "Run anyway".
-3. Windows asks whether to allow changes, from an unknown publisher. Click Yes.
-4. You should see the app window, with "Read-only" at the bottom right. You are done.
-
-Nothing is set to start with Windows.
-
 When you are done with the app
 ------------------------------
 1. Turn control off, if it is on.
@@ -77,12 +60,21 @@ When you are done with the app
 
 Uninstall
 ---------
-1. Close Alienware Tools.
+1. Turn control off and close Alienware Tools.
+2. Open Windows Settings > Apps > Installed apps, find "Alienware Tools (preview)" and choose
+   Uninstall.
+3. It asks whether to remove your settings. "No" keeps them.
+
+The second way to install, from the zip
+---------------------------------------
+Only if you cannot use the setup program.
+1. Unzip alienware-tools-preview.zip.
 2. Right-click the Start button, choose "Terminal (Admin)" and click Yes.
-3. Paste this line and press Enter:
+3. Paste these two lines, pressing Enter after each:
+
+    cd "$HOME\Downloads\alienware-tools-preview\Alienware Tools"
+    powershell -ExecutionPolicy Bypass -File .\install.ps1
+
+You should see "DONE". To remove such a copy, run this in "Terminal (Admin)":
 
     powershell -ExecutionPolicy Bypass -File "$env:ProgramFiles\Alienware Tools\uninstall.ps1"
-
-4. If it asks whether to remove your settings, type n to keep them or y to remove them, and press
-   Enter.
-5. You should see "Alienware Tools was removed." and "DONE". You are done.

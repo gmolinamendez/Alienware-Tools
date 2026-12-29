@@ -10,6 +10,8 @@ use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Div, Pixels, SharedString, Window, div, px};
 
+use crate::components::explain::explain;
+use crate::components::explanations::choices as texts;
 use crate::theme::size::*;
 
 const CARD_WIDTH: Pixels = px(220.);
@@ -67,6 +69,16 @@ impl SimpleChoice {
         }
     }
 
+    /// Shown on hover and keyboard focus, where the choice is used at once.
+    fn explanation(self) -> &'static str {
+        match self {
+            Self::Quiet => texts::QUIET,
+            Self::Balanced => texts::BALANCED,
+            Self::MaximumFans => texts::MAXIMUM_FANS,
+            Self::Custom => texts::CUSTOM,
+        }
+    }
+
     fn icon(self) -> IconName {
         match self {
             Self::Quiet => IconName::Leaf,
@@ -105,14 +117,19 @@ pub struct Shown {
     pub custom_open: bool,
 }
 
+/// `custom_note` is a line of its own on the "Custom" card.
 pub fn simple_choices(
     shown: Shown,
     blocked: impl Fn(SimpleChoice) -> Option<Blocked>,
+    custom_note: Option<&'static str>,
     on_pick: impl Fn(SimpleChoice, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> impl IntoElement {
-    let cards = choice_cards(Marks::InForce, shown, blocked, on_pick, cx);
-    choice_row(cards.map(|(_, card)| card))
+    let cards = cards(Marks::InForce, shown, blocked, custom_note, on_pick, cx);
+    choice_row(cards.map(|(choice, card)| {
+        let id = ("explain-choice", choice as usize);
+        explain(id, choice.name(), choice.explanation(), card)
+    }))
 }
 
 /// The four cards, for a page that wraps each one before laying them out.
@@ -123,11 +140,23 @@ pub fn choice_cards(
     on_pick: impl Fn(SimpleChoice, &mut Window, &mut App) + 'static,
     cx: &App,
 ) -> [(SimpleChoice, Button); 4] {
+    cards(marks, shown, blocked, None, on_pick, cx)
+}
+
+fn cards(
+    marks: Marks,
+    shown: Shown,
+    blocked: impl Fn(SimpleChoice) -> Option<Blocked>,
+    custom_note: Option<&'static str>,
+    on_pick: impl Fn(SimpleChoice, &mut Window, &mut App) + 'static,
+    cx: &App,
+) -> [(SimpleChoice, Button); 4] {
     let on_pick = Rc::new(on_pick);
     SimpleChoice::ALL.map(|choice| {
         let why = blocked(choice);
         let on_pick = on_pick.clone();
-        let card = card(choice, marks, shown, why, cx)
+        let note = custom_note.filter(|_| choice == SimpleChoice::Custom);
+        let card = card(choice, marks, shown, why, note, cx)
             .on_click(move |_, window, cx| on_pick(choice, window, cx));
         (choice, card)
     })
@@ -148,6 +177,7 @@ fn card(
     marks: Marks,
     shown: Shown,
     why: Option<Blocked>,
+    note: Option<&'static str>,
     cx: &App,
 ) -> Button {
     let theme = cx.theme();
@@ -177,6 +207,7 @@ fn card(
         Some(choice.name().to_owned()),
         chosen.then(|| marks.said().to_owned()),
         reason.as_ref().map(ToString::to_string),
+        note.map(str::to_owned),
     ];
     let small = |text: SharedString| div().text_size(TYPE_LABEL).child(text);
     let content = div()
@@ -188,7 +219,8 @@ fn card(
         .whitespace_normal()
         .child(name)
         .child(small(sentence.into()).text_color(muted))
-        .children(reason.map(small));
+        .children(reason.map(|why| small(why).debug_selector(|| "card-reason".into())))
+        .children(note.map(|note| small(note.into()).debug_selector(|| "card-note".into())));
     Button::new(choice.name())
         .w_full()
         .h(CARD_HEIGHT)

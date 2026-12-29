@@ -57,5 +57,6 @@ jobs:
           PREVIEW: ${{ inputs.preview }}
         run: >
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package/publish.ps1
+          -Setup dist/alienware-tools-setup.exe
           -Zip dist/alienware-tools-preview.zip -PreviewNumber "$env:PREVIEW"
           -Repository "$env:GITHUB_REPOSITORY" -Ref "$env:GITHUB_REF" -Commit "$env:GITHUB_SHA"

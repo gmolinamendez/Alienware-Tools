@@ -57,6 +57,16 @@ function Assert-NotRunning {
     }
 }
 
+# A copy made by the setup program has its own uninstaller and its entry in Windows Settings. The
+# scripts would take away the first and leave the second, so they keep off it.
+$SetupKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{8E0B7C52-3F4A-4B8E-9D55-2A6C1E7F4B19}_is1'
+
+function Assert-NotFromSetup {
+    if (Test-Path -LiteralPath $SetupKey) {
+        throw 'Alienware Tools was installed by alienware-tools-setup.exe. To update it, run the newer setup. To remove it, use Windows Settings > Apps.'
+    }
+}
+
 # A 32-bit shell is sent to "Program Files (x86)", from where the app refuses to start.
 function Assert-SixtyFourBit {
     if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {

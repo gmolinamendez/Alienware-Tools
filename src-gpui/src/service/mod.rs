@@ -11,6 +11,7 @@
 
 mod apply_profile;
 mod banner;
+mod boost_record;
 mod closing;
 mod config;
 mod control;
@@ -20,6 +21,7 @@ pub mod instance;
 mod lighting;
 pub mod options;
 pub(crate) mod processes;
+mod save_words;
 mod telemetry;
 #[cfg(test)]
 mod tests;
@@ -104,6 +106,8 @@ pub enum Request {
     ApplyProfile {
         name: String,
     },
+    /// Put back the boost mode an earlier run changed and never restored.
+    RestoreCpuBoost,
 }
 
 pub struct Service {
@@ -203,6 +207,7 @@ impl Service {
             reading: false,
             polling: Task::ready(()),
         };
+        boost_record::keep(&service.driver, service.store.clone());
         service.load_config(cx);
         service
     }
@@ -263,6 +268,7 @@ impl Service {
             Request::ApplyXmp { profile } => self.apply_tuning(Tuning::Xmp(profile), cx),
             Request::ReadCpuBoost => self.read_cpu_boost(cx),
             Request::ApplyProfile { name } => self.apply_profile(name, cx),
+            Request::RestoreCpuBoost => self.restore_cpu_boost(cx),
         }
     }
 }

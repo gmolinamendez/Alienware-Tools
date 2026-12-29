@@ -12,6 +12,7 @@ pub(super) enum CoolingFile {
     Balanced,
     Maximum,
     Custom,
+    FullGaming,
 }
 
 /// `None` if the value is not one of the choices.
@@ -29,6 +30,7 @@ impl From<CoolingFile> for CoolingChoice {
             CoolingFile::Balanced => Self::Balanced,
             CoolingFile::Maximum => Self::Maximum,
             CoolingFile::Custom => Self::Custom,
+            CoolingFile::FullGaming => Self::FullGaming,
         }
     }
 }
@@ -40,6 +42,7 @@ impl From<CoolingChoice> for CoolingFile {
             CoolingChoice::Balanced => Self::Balanced,
             CoolingChoice::Maximum => Self::Maximum,
             CoolingChoice::Custom => Self::Custom,
+            CoolingChoice::FullGaming => Self::FullGaming,
         }
     }
 }

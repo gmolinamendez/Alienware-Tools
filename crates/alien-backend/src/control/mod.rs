@@ -4,6 +4,7 @@
 mod boost_record;
 mod cpu_boost;
 mod fan_loop;
+mod full_gaming;
 mod g_mode;
 mod hurry;
 mod known_modes;

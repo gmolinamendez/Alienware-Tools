@@ -84,6 +84,7 @@ impl CoolingControl {
             previous: hold.previous,
             mode: true,
             boost: true,
+            g_mode: false,
         });
         GivenBack::Restored(self.restore(state, restore_previous_mode))
     }

@@ -11,6 +11,7 @@ pub(super) fn marked(fans: Option<&FanSettings>) -> Option<SimpleChoice> {
         CoolingChoice::Balanced => SimpleChoice::Balanced,
         CoolingChoice::Maximum => SimpleChoice::MaximumFans,
         CoolingChoice::Custom => SimpleChoice::Custom,
+        CoolingChoice::FullGaming => return None,
     })
 }
 

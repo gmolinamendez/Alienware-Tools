@@ -176,7 +176,11 @@ impl CoolingControl {
         let restores = restore_previous && changes.mode;
         let mut current = self.current_mode();
         let mut applied = None;
-        if restores && current == Some(PowerMode::G_MODE_RAW) && previous != PowerMode::G_MODE_RAW {
+        // G-mode that was asked for here goes with control, whatever the
+        // setting says, unless it is also the mode to return to.
+        let to_leave = restores || changes.g_mode;
+        let was_on_before = restores && previous == PowerMode::G_MODE_RAW;
+        if to_leave && !was_on_before && current == Some(PowerMode::G_MODE_RAW) {
             let capabilities = changes.capabilities;
             if !self.can_leave_g_mode(state, capabilities) {
                 return ModeOutcome::NeedsKeyboard;
@@ -184,6 +188,11 @@ impl CoolingControl {
             // A failure shows in the read-back.
             let _ = self.send(Action::GMode(false));
             current = self.current_mode();
+            // Still on: the restore setting must not turn that into success.
+            if current.is_none_or(|mode| mode == PowerMode::G_MODE_RAW) {
+                return ModeOutcome::Failed;
+            }
+            state.forget_g_mode_request();
             if current == Some(previous) {
                 applied = Some((previous, ModeSource::Previous));
             }

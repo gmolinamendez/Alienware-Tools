@@ -177,3 +177,22 @@ logged; T4 result recorded as "obeyed", "ignored" or "unclear", never guessed.
 - Run the plan, then update the ratings and tags in section 3.
 - Backend: map known raw IDs to the kernel names for display; keep `Level N` for unknown IDs.
 - UI: show the BIOS mode list as read, hide modes the BIOS does not list.
+
+## 7. Full Gaming
+
+The fifth choice turns G-Mode on, which runs the fans itself, and sets the CPU boost mode to
+Aggressive while plugged in. The app writes no fan curve and no fan value with it.
+
+- Order: running curves end first, by a change to a normal power mode. Then the boost mode, then
+  G-Mode. A boost mode that fails does not hold G-Mode back; each part is reported.
+- Any other choice, a profile, and turning control off leave it: G-Mode goes off through its own
+  command, then the chosen mode is written. A boost mode that is still the one Full Gaming wrote
+  goes back to what it was. Turning control off puts back the values from before control.
+- It counts as on only while the computer reports G-Mode on.
+- The app cannot read the power source. On battery the boost part has no effect.
+- With index 0 stored by the vendor tool, turning G-Mode off passes through manual mode. The crash
+  helper is told before that command and released once a normal mode is read.
+- If the app dies while G-Mode is on, G-Mode stays on: it is a firmware mode that cools itself, so
+  the crash helper does nothing. The raised boost mode is offered back by the boost crash record.
+- A profile may keep this choice. Such a settings file has version 5, so that an app that does not
+  know the value leaves the file alone.

@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use alien_backend::{BackendError, DisableError, DisableReport, LoopExit, codes_on_start};
 use alien_core::{CpuBoost, PowerMode, SavedCurve, ThermalSnapshot};
 
-use super::Service;
+use super::{PartResult, Service};
 pub(super) use driver::Driver;
 pub use outcome::{CurveRefusal, LastWrite, Setting, WriteOutcome};
 pub(super) use session::{Operation, Tuning};
@@ -102,6 +102,10 @@ pub struct Control {
     /// Of the power mode or the curves, which the pages report together. Each
     /// other setting has its own slot, so that it cannot hide this one.
     last_write: Option<LastWrite>,
+    /// How the writes of the latest Full Gaming went, until the service
+    /// takes them.
+    full_gaming: Option<(PartResult, PartResult)>,
+    g_mode_problem: Option<String>,
     tcc_write: Option<LastWrite>,
     xmp_write: Option<LastWrite>,
     boost_write: Option<LastWrite>,
@@ -235,6 +239,7 @@ impl Control {
     /// What the app itself just did decides which mode to expect.
     fn expect_mode(&mut self, report: &session::Report) {
         let wrote_mode = report.leaving
+            || report.full_gaming.is_some()
             || report.plan.is_some()
             || report.disabled.is_some()
             || matches!(
@@ -290,6 +295,15 @@ impl Control {
     }
 
     /// Of the power mode or the curves.
+    /// Why G-Mode could not be turned on, as far as control has asked.
+    pub(super) fn g_mode_problem(&self) -> Option<&str> {
+        self.g_mode_problem.as_deref()
+    }
+
+    pub(super) fn take_full_gaming(&mut self) -> Option<(PartResult, PartResult)> {
+        self.full_gaming.take()
+    }
+
     pub fn last_write(&self) -> Option<&LastWrite> {
         self.last_write.as_ref()
     }

@@ -13,7 +13,9 @@ use crate::components::button::secondary_button;
 use crate::components::explain::explain;
 use crate::components::explanations::choices as texts;
 use crate::components::power_mode::{PowerModeOption, compact_ratings, mode_explanation};
-use crate::components::simple_choices::{Blocked, Shown, SimpleChoice, simple_choices};
+use crate::components::simple_choices::{
+    BALANCED, Blocked, QUIET, Shown, SimpleChoice, simple_choices,
+};
 use crate::service::{self, Phase};
 use crate::theme::size::*;
 
@@ -23,6 +25,7 @@ const SET_EACH: &str = "This app does not know all power modes of this laptop ye
 const THEN_WITH_CONTROL_OFF: &str = "Turn control on, then set them up.";
 /// What such a card says itself.
 const NOT_SET_UP: &str = "Not set up yet.";
+const TO_LEAVE: &str = "To leave, turn control off.";
 /// Says that there is one, not that it runs.
 const SAVED_CURVE: &str = "You have a saved fan curve, not in use.";
 
@@ -75,7 +78,7 @@ impl ChoicePanel {
     }
 
     /// "Now: ...", also for a mode that is none of the four.
-    fn now(&self, cx: &App) -> String {
+    pub(crate) fn now(&self, cx: &App) -> String {
         if reading_is_old(cx) {
             return "Now: not known, the last reading is old".to_owned();
         }
@@ -88,6 +91,9 @@ impl ChoicePanel {
             },
             |choice| choice.name().to_owned(),
         );
+        if only_control_off_leaves(cx) {
+            return format!("Now: {now}. {TO_LEAVE}");
+        }
         format!("Now: {now}")
     }
 }
@@ -103,6 +109,15 @@ fn waits_for_setup(why: &str, learned: &[Option<u8>], present: Option<u8>) -> bo
     (why == NO_WAY_BACK || why == NO_WAY_BACK_YET)
         && unknown
         && present.is_some_and(|code| PowerMode::is_normal(code) && !learned.contains(&Some(code)))
+}
+
+/// Full Gaming with control on, and neither power mode to go back to is known
+/// yet, so no card leads out of it. A write that is running does not count.
+fn only_control_off_leaves(cx: &App) -> bool {
+    let on = service::state(cx).read(cx).control().phase() == Phase::On;
+    let learned = learned_codes(cx);
+    let unlearned = |code| !learned.contains(&Some(code));
+    on && g_mode_on(cx) && unlearned(QUIET) && unlearned(BALANCED)
 }
 
 /// What a locked card shows of `why`. `said_off`: the page's banner has it.

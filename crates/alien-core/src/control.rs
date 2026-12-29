@@ -72,6 +72,13 @@ pub struct BoostChange {
 /// battery. Kept on disk so that the old values survive a crash.
 pub type BoostRecord = BTreeMap<String, [Option<BoostChange>; 2]>;
 
+/// The values that would come back, `None` where nothing changes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BoostReturn {
+    pub plugged_in: Option<u32>,
+    pub on_battery: Option<u32>,
+}
+
 /// What the machine reported after a write. The tool's own success message is
 /// never taken as proof.
 #[derive(Debug, Clone, PartialEq, Eq)]

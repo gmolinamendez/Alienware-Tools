@@ -172,6 +172,8 @@ impl Render for ChoicePanel {
                 .is_some_and(|why| waits_for_setup(why, &learned, present))
         });
         let set_up = waiting.contains(&true);
+        // Where control can never be turned on, that is all there is to say.
+        let never = service::state(cx).read(cx).cannot_turn_on();
         // The page's banner says it once for all three.
         let off = service::state(cx).read(cx).turn_on_blocked();
         let on = service::state(cx).read(cx).control().phase() == Phase::On;
@@ -186,7 +188,9 @@ impl Render for ChoicePanel {
                 let why = reasons[choice as usize].clone()?;
                 let said_off = off.is_some_and(|off| why == off);
                 let in_use = shown.selected == Some(choice);
-                Some(blocked(why, said_off, waiting[choice as usize], in_use))
+                let waiting = waiting[choice as usize];
+                let said = said_off || (waiting && never.is_some());
+                Some(blocked(why, said, waiting, in_use))
             },
             saved_curve_note(cx),
             move |choice, window, cx| {
@@ -195,19 +199,22 @@ impl Render for ChoicePanel {
             cx,
         );
         let explanation = set_up.then(|| {
-            let line = if on {
-                SET_EACH.to_owned()
-            } else {
-                format!("{SET_EACH} {THEN_WITH_CONTROL_OFF}")
+            let line = match never {
+                Some(why) => why.to_owned(),
+                None if on => SET_EACH.to_owned(),
+                None => format!("{SET_EACH} {THEN_WITH_CONTROL_OFF}"),
             };
-            let button = secondary_button("set-up-modes", "Set up power modes", cx)
-                .on_click(|_, window, cx| set_up_power_modes(window, cx));
-            let button = explain(
-                "explain-set-up-modes",
-                "Set up power modes",
-                texts::SET_UP_MODES,
-                button,
-            );
+            let button = never.is_none().then(|| {
+                let button = secondary_button("set-up-modes", "Set up power modes", cx)
+                    .on_click(|_, window, cx| set_up_power_modes(window, cx));
+                let button = explain(
+                    "explain-set-up-modes",
+                    "Set up power modes",
+                    texts::SET_UP_MODES,
+                    button,
+                );
+                div().debug_selector(|| "set-up-modes".into()).child(button)
+            });
             div()
                 .debug_selector(|| "modes-hint".into())
                 .flex()
@@ -215,7 +222,7 @@ impl Render for ChoicePanel {
                 .items_center()
                 .gap(SPACE_3)
                 .child(div().child(line))
-                .child(button)
+                .children(button)
         });
         let theme = cx.theme();
         let (muted, warning) = (theme.muted_foreground, theme.warning);

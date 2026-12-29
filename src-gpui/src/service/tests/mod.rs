@@ -9,6 +9,7 @@ mod full_gaming;
 mod lights;
 mod lights_guards;
 mod old_apps;
+mod power_button;
 mod problems;
 mod remembered;
 mod tuning;

@@ -1,7 +1,9 @@
 //! Lights of known models that the registry may not list, so that the status
 //! read does not report them. Source: `alienrgb-gui/Mappings/devices.csv`,
 //! section "Alienware m16R1". That list comes from units with a per-key
-//! keyboard: the numbers are not confirmed on a one-zone keyboard.
+//! keyboard. On a one-zone unit the owner confirmed the lid logo and the rear
+//! ring. Ring bottom and ring top were not told apart. The keyboard is light 3
+//! there, by a live test on 2026-12-29; that light is not in the list.
 
 use alien_core::{DetectedDevice, DetectedLight, DetectedZone, LightingInventory};
 
@@ -21,6 +23,9 @@ struct KnownModel {
     name: &'static str,
     /// Light number, name and whether it is the power button.
     lights: &'static [(u8, &'static str, bool)],
+    /// The controller's light for a one-zone keyboard. A per-key keyboard is a
+    /// light device of its own.
+    one_zone_keyboard: (u8, &'static str, bool),
 }
 
 const KNOWN_MODELS: &[KnownModel] = &[KnownModel {
@@ -32,6 +37,7 @@ const KNOWN_MODELS: &[KnownModel] = &[KnownModel {
         (2, "Lid logo", false),
         (POWER_BUTTON, "Power button", true),
     ],
+    one_zone_keyboard: (3, "Keyboard", false),
 }];
 
 /// Adds the names and lights of a known model to what the status read reports,
@@ -44,26 +50,24 @@ pub(crate) fn complete(model: Option<&str>, inventory: &mut LightingInventory) {
     let Some(known) = known else {
         return;
     };
+    let per_key = inventory
+        .devices
+        .iter()
+        .any(|device| device.vendor_id == PER_KEY_KEYBOARD_VENDOR);
+    let keyboard = (!per_key).then_some(known.one_zone_keyboard);
     let mut found = false;
-    let mut unlisted_light = false;
     let controllers = inventory
         .devices
         .iter_mut()
         .filter(|d| is_light_controller(d));
     for device in controllers.filter(|device| device.is_present()) {
         found = true;
-        inventory.names_unchecked |= add_lights(known, device);
-        unlisted_light |= device.lights.iter().any(|light| !known.lists(light.id));
+        let lights = known.lights.iter().copied().chain(keyboard);
+        inventory.names_unchecked |= add_lights(lights, device);
     }
     if !found {
         return;
     }
-    let per_key = inventory
-        .devices
-        .iter()
-        .any(|device| device.vendor_id == PER_KEY_KEYBOARD_VENDOR);
-    // A light outside the table is one the user found and registered.
-    inventory.keyboard_not_found = !per_key && !unlisted_light;
     if inventory.zones.is_empty() {
         let lights = inventory.devices.iter().flat_map(|device| &device.lights);
         let ordinary = lights.filter(|light| !light.power_button).count();
@@ -72,12 +76,6 @@ pub(crate) fn complete(model: Option<&str>, inventory: &mut LightingInventory) {
             name: "All lights".to_owned(),
             light_count: ordinary,
         });
-    }
-}
-
-impl KnownModel {
-    fn lists(&self, light: u8) -> bool {
-        self.lights.iter().any(|&(id, ..)| id == light)
     }
 }
 
@@ -95,9 +93,12 @@ pub fn is_light_controller(device: &DetectedDevice) -> bool {
 }
 
 /// Whether an ordinary light got its name from the table.
-fn add_lights(known: &KnownModel, device: &mut DetectedDevice) -> bool {
+fn add_lights(
+    known: impl Iterator<Item = (u8, &'static str, bool)>,
+    device: &mut DetectedDevice,
+) -> bool {
     let mut named = false;
-    for &(id, name, power_button) in known.lights {
+    for (id, name, power_button) in known {
         match device.lights.iter_mut().find(|light| light.id == id) {
             Some(light) => {
                 if light.name.trim().is_empty() {

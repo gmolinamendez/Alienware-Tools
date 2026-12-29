@@ -170,7 +170,7 @@ Not used: `setall`, `setone`, `setzone`, `setzoneaction`, `setdim`, `setglobal`,
 | 8 | One colour, or 1 or 2 actions of one effect. | Only the first effect and the first and last colour are sent. |
 | Other | Nothing. | Not examined. |
 
-The power button is written on APIv3 and APIv4 only. On APIv4 the charging block has 4 actions and the fourth is the battery colour, so its blue is lost while charging. The write is allowed, and the confirmation says the colour can look different.
+The power button is written on APIv3 and APIv4 only. On APIv4 the charging block has 4 actions and the fourth is the battery colour, so its blue is lost while charging. The write is allowed, and the confirmation says that the button may change between the two colours, because every state holds both (`AlienRGB_SDK.cpp:657-694`).
 
 Two things the tool does are accepted: a single action that is not a colour gets a black second action (`alienrgb-cli/alienrgb-cli.cpp:100-101`), and in an APIv4 chain a later colour action's speed is replaced by `0xfa`.
 

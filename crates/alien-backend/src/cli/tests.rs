@@ -241,7 +241,7 @@ fn a_known_model_is_completed_for_the_page_and_before_a_write() -> Result<(), Ba
 
     assert_eq!(
         shown.devices.first().map(|device| device.lights.len()),
-        Some(4)
+        Some(5)
     );
     assert_eq!(backend.state_for_write()?.inventory, shown);
     Ok(())

@@ -11,7 +11,11 @@ mod data;
 mod draft;
 mod editor;
 mod inspector;
+mod power_button;
+#[cfg(test)]
+mod power_tests;
 mod sizes;
+mod swatches;
 
 use std::collections::HashMap;
 
@@ -30,6 +34,7 @@ use change::Change;
 use controls::Controls;
 use data::{Lights, Status};
 use draft::{ChainDraft, PowerDraft};
+use power_button::PowerCard;
 
 /// Whether the app can write effects. The editor shows only when it can.
 const CAN_WRITE_LIGHTS: bool = false;
@@ -42,6 +47,8 @@ struct Reveals {
     rail: Reveal,
     strip: Reveal,
     inspector: Reveal,
+    /// The middle column, in a window wide enough not to stack.
+    main: Reveal,
 }
 
 pub struct Page {
@@ -54,6 +61,7 @@ pub struct Page {
     effects_open: bool,
     /// [`CAN_WRITE_LIGHTS`], which tests of the editor turn on.
     can_write: bool,
+    power_card: PowerCard,
     controls: Controls,
     change: Change,
     reveals: Reveals,
@@ -102,6 +110,7 @@ impl Page {
             power: PowerDraft::default(),
             effects_open: false,
             can_write: CAN_WRITE_LIGHTS,
+            power_card: PowerCard::new(window, cx),
             controls: Controls::new(window, cx),
             change: Change::new(window, cx),
             reveals: Reveals::default(),
@@ -251,12 +260,19 @@ impl Page {
             let block = self.reveals.stack.block("reveal-strip", window, cx);
             block.flex_none().child(strip).into_any_element()
         });
+        // Stacked, the whole body scrolls; otherwise the middle column does.
+        let cards = if layout.stacked {
+            self.reveals.stack.clone()
+        } else {
+            self.reveals.main.clone()
+        };
         let change = self.change_card(cx).map(|card| {
-            if !layout.stacked {
-                return card;
-            }
-            let block = self.reveals.stack.block("reveal-change", window, cx);
+            let block = cards.block("reveal-change", window, cx);
             block.flex_none().child(card).into_any_element()
+        });
+        let power = self.power_button_section(cx).map(|section| {
+            let block = cards.block("reveal-power-button", window, cx);
+            block.flex_none().child(section).into_any_element()
         });
         let inspector = self
             .can_write
@@ -269,8 +285,21 @@ impl Page {
             .flex_col()
             .gap(layout.gap)
             .children(change)
-            .child(grid)
+            .children(power)
+            .child(
+                cards
+                    .block("reveal-grid", window, cx)
+                    .flex_none()
+                    .child(grid),
+            )
             .children(strip);
+        // With the editor, the canvas and the strip share the height instead.
+        let main = main
+            .id("lighting-main")
+            .when(!layout.stacked && !self.can_write, |main| {
+                main.track_scroll(&self.reveals.main.scroll)
+                    .overflow_y_scroll()
+            });
         let columns = div().flex().gap(layout.gap).children(rail).child(main);
         if layout.stacked {
             div()

@@ -128,8 +128,6 @@ impl DetectedZone {
 pub struct LightingInventory {
     pub devices: Vec<DetectedDevice>,
     pub zones: Vec<DetectedZone>,
-    /// The model is known to have a keyboard light, but its number is not.
-    pub keyboard_not_found: bool,
     /// A light is named after the table of known models, which was made from
     /// other units. The name may be wrong until someone has checked it.
     pub names_unchecked: bool,

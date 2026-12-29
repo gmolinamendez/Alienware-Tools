@@ -2,6 +2,7 @@
 //! the app started, and never because of a saved value.
 
 mod plan;
+mod power_button;
 
 use std::sync::Arc;
 
@@ -10,6 +11,7 @@ use alien_core::{LightWrite, LightingInventory, Rgb};
 use gpui_kit::{AppContext as _, Context};
 
 pub use plan::{LeftOut, LeftOutWhy, LightPlan};
+pub use power_button::{PowerPlan, PowerResult, power_chain};
 
 use super::Service;
 use super::control::other_apps::light_refusal;
@@ -78,6 +80,7 @@ pub(super) struct Lights {
     /// Stays set for a write that outlasts its confirmation.
     writing: bool,
     result: Option<LightResult>,
+    power: power_button::PowerButton,
 }
 
 impl Lights {
@@ -88,6 +91,7 @@ impl Lights {
             session: None,
             writing: false,
             result: None,
+            power: power_button::PowerButton::default(),
         }
     }
 }
@@ -127,7 +131,7 @@ impl Service {
         let Some(writer) = self.lights.writer.clone() else {
             return;
         };
-        if self.lights.session.is_some() {
+        if self.lights.session.is_some() || self.power_saving() {
             return;
         }
         if !self.is_single_copy() {
@@ -238,6 +242,9 @@ impl Service {
     /// Forgets the confirmation. A write already running in the tool finishes;
     /// one that has not started is dropped. Never blocks.
     pub(super) fn drop_light_writes(&mut self, cx: &mut Context<Self>) {
+        if let Some(saving) = &self.lights.power.saving {
+            saving.stop();
+        }
         if let Some(session) = self.lights.session.take() {
             session.control.stop();
             cx.notify();
